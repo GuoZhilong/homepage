@@ -34,6 +34,8 @@ MISSING=""
   - 合成大吕布-掉落版.html（掉落版游戏）"
 [ -f "$APP_DIR/index.html" ] || MISSING="$MISSING
   - index.html（主页）"
+[ -f "$APP_DIR/游戏导览.html" ] || MISSING="$MISSING
+  - 游戏导览.html（小游戏导览页）"
 [ -f "$APP_DIR/合成大吕布.html" ] || MISSING="$MISSING
   - 合成大吕布.html（999挑战）"
 if [ -n "$MISSING" ]; then

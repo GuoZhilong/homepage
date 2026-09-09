@@ -35,6 +35,7 @@ const STATIC_DIR = path.resolve(__dirname, '..');
 const STATIC_PAGES = {
   '/': 'index.html',
   '/index.html': 'index.html',
+  '/游戏导览.html': '游戏导览.html',
   '/合成大吕布-掉落版.html': '合成大吕布-掉落版.html',
   '/合成大吕布.html': '合成大吕布.html',
 };
