@@ -28,6 +28,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT) || 8080;
 const DB_FILE = path.join(__dirname, 'users.json');
 const STATIC_DIR = path.resolve(__dirname, '..');
@@ -141,6 +142,18 @@ function validSnapshot(raw) {
 }
 
 /* ---------- 简易限流：每 IP 每分钟 120 次 ---------- */
+function clientIp(req) {
+  const remote = req.socket.remoteAddress || '?';
+  const isLocalProxy = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+  if (isLocalProxy) {
+    const realIp = String(req.headers['x-real-ip'] || '').trim();
+    if (realIp) return realIp;
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (xff.length) return xff[xff.length - 1];
+  }
+  return remote;
+}
+
 const hits = new Map();
 function rateLimited(ip) {
   const now = Date.now();
@@ -290,7 +303,7 @@ function serveStatic(res, filename) {
 
 /* ---------- HTTP 服务 ---------- */
 const server = http.createServer(async (req, res) => {
-  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '?';
+  const ip = clientIp(req);
   try {
     const url = new URL(req.url, 'http://localhost');
     // 中文路径会以百分号编码到达，需解码后再匹配白名单
@@ -314,8 +327,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`合成大吕布·掉落版 服务已启动: http://localhost:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`合成大吕布·掉落版 服务已启动: http://${HOST}:${PORT}`);
   console.log(`数据文件: ${DB_FILE}`);
   console.log(`游戏页面: ${STATIC_DIR} (index.html + 游戏页白名单)`);
 });
