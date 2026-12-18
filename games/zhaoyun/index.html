@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>赵云与阿斗</title>
+</head>
+<body>
+  <div id="app">
+    <canvas id="game"></canvas>
+
+    <header class="hud-top">
+      <div class="hud-left">
+        <button id="pause-btn" class="icon-btn" type="button" aria-label="暂停">II</button>
+        <div class="bun-pill" aria-label="馒头数量">
+          <span class="bun-dot"></span>
+          <span id="bun-count">10</span>
+        </div>
+      </div>
+      <div class="hud-center">
+        <div id="map-name" class="map-name">巨鹿</div>
+        <div id="wave-label" class="wave-label">第1波</div>
+      </div>
+      <div class="hud-right"></div>
+    </header>
+
+    <div id="fuse-hint" class="fuse-hint hidden"></div>
+
+    <div id="footer-bar" class="hud-bottom">
+      <button id="recruit-btn" class="recruit-btn" type="button">
+        <span id="recruit-fill" class="recruit-fill"></span>
+        <span id="recruit-title" class="recruit-title">征兵</span>
+        <span id="recruit-cost-wrap" class="recruit-cost">
+          <span class="bun-dot sm"></span>
+          <span id="recruit-cost">10</span>
+        </span>
+      </button>
+    </div>
+
+    <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
+      <div class="modal">
+        <div id="modal-badge" class="modal-badge hidden"></div>
+        <h2 id="modal-title" class="modal-title">已暂停</h2>
+        <p id="modal-sub" class="modal-sub"></p>
+        <div class="modal-actions">
+          <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
+          <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

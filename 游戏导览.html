@@ -56,7 +56,7 @@
     line-height: .9;
   }
   .hero p:last-child { max-width: 360px; margin: 32px 0 0; color: var(--muted); font-size: 15px; }
-  .games { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; padding: 54px 0 90px; }
+  .games { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; padding: 54px 0 90px; }
   .game-card {
     display: flex;
     min-height: 380px;
@@ -111,7 +111,7 @@
       <section class="hero">
         <p class="eyebrow">Playground / 001</p>
         <h1>小游戏<br>导览</h1>
-        <p>两个不同的玩法，保留在同一个小小的游戏空间里。选一个，开始玩。</p>
+        <p>几个不同的玩法，保留在同一个小小的游戏空间里。选一个，开始玩。</p>
       </section>
 
       <section class="games" aria-label="小游戏列表">
@@ -128,6 +128,13 @@
           <p>9 张手牌、5×5 棋盘。运筹「遗志」「传承」「换帅」，精打细算每 1 级，把场上的吕布推到 999 级，通关后解锁自由挑战。</p>
           <div class="best" id="best999">历史最佳：<b>—</b></div>
           <a class="play" href="合成大吕布.html">开始游戏</a>
+        </article>
+        <article class="game-card">
+          <div class="icon">03</div>
+          <h2>赵云与阿斗<br>文字塔防</h2>
+          <p>水墨汉字 × 1v1 对称塔防。消耗馒头整批征兵，合成刀枪弓骑、铲子扩地、双字拼出三国名将（含错拼杂牌将），守住己方阿斗。</p>
+          <div class="best">当前版本：<b>Phase 1 · 巨鹿</b></div>
+          <a class="play" href="赵云与阿斗.html">开始游戏</a>
         </article>
       </section>
     </main>

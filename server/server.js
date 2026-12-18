@@ -39,6 +39,7 @@ const STATIC_PAGES = {
   '/游戏导览.html': '游戏导览.html',
   '/合成大吕布-掉落版.html': '合成大吕布-掉落版.html',
   '/合成大吕布.html': '合成大吕布.html',
+  '/赵云与阿斗.html': '赵云与阿斗.html',
 };
 const MAX_BODY = 10 * 1024;          // 请求体上限
 const SESSION_TTL = 30 * 24 * 3600 * 1000;  // 登录令牌 30 天有效

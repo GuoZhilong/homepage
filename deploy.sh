@@ -26,7 +26,7 @@ echo "后端文件: $SERVER_JS"
 echo "游戏页面: $HTML_FILE"
 echo "端口:     $PORT"
 
-# 文件完整性检查（多页面部署：四个文件缺一不可）
+# 文件完整性检查（多页面部署：核心文件缺一不可）
 MISSING=""
 [ -f "$SERVER_JS" ] || MISSING="$MISSING
   - server/server.js（后端）"
@@ -38,6 +38,8 @@ MISSING=""
   - 游戏导览.html（小游戏导览页）"
 [ -f "$APP_DIR/合成大吕布.html" ] || MISSING="$MISSING
   - 合成大吕布.html（999挑战）"
+[ -f "$APP_DIR/赵云与阿斗.html" ] || MISSING="$MISSING
+  - 赵云与阿斗.html（赵云与阿斗）"
 if [ -n "$MISSING" ]; then
   echo "❌ 以下文件缺失:$MISSING"
   echo "   请按部署手册的清单把文件补传后重试"
