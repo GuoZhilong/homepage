@@ -1248,8 +1248,13 @@ export class GameRenderer {
       const emergeScale = 0.72 + 0.28 * emergeT;
       const emergeAlpha = 0.25 + 0.75 * emergeT;
 
+      // Clamp wide Bosses comfortably inside board horizontal edges so 2-char names never clip on c=0 / c=7
+      const drawX = e.isBoss
+        ? Math.max(L.board.x + cs * 0.68, Math.min(L.board.x + L.board.w - cs * 0.68, sp.x))
+        : sp.x;
+
       ctx.save();
-      ctx.translate(sp.x + rx + stunJitter, sp.y + ry);
+      ctx.translate(drawX + rx + stunJitter, sp.y + ry);
       ctx.globalAlpha = emergeAlpha;
       if (emergeScale < 0.999) {
         ctx.scale(emergeScale, emergeScale);
@@ -1322,13 +1327,19 @@ export class GameRenderer {
         ctx.scale(1.1, 0.92);
       }
 
-      const fontSize = Math.round(cs * (e.isBoss ? 0.72 : e.isElite ? 0.64 : 0.6));
+      const isMultiCharBoss = e.isBoss && e.char.length > 1;
+      const fontSize = Math.round(
+        cs * (e.isBoss ? (isMultiCharBoss ? 0.56 : 0.72) : e.isElite ? 0.64 : 0.6),
+      );
       ctx.font = `bold ${fontSize}px ${CALLIGRAPHY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       if (e.isBoss) {
-        ctx.lineWidth = 3.8;
+        if (isMultiCharBoss) {
+          ctx.scale(0.92, 1);
+        }
+        ctx.lineWidth = 3.6;
         ctx.strokeStyle = e.hitFlash > 0.2 ? '#fff' : '#2a0806';
         ctx.fillStyle = e.hitFlash > 0.2 ? '#ffe08a' : e.slowTimer > 0 ? '#7c3aed' : '#c92a2a';
         ctx.strokeText(e.char, 0, 2);
@@ -1429,11 +1440,12 @@ export class GameRenderer {
       }
 
       if (e.isBoss) {
-        // Traditional hand-inked crimson BossTrait seal badge (妖 / 甲 / 疾 / 霸) beside Boss HP bar
+        // Traditional hand-inked crimson BossTrait seal badge (妖 / 甲 / 疾 / 霸) on inward side of HP bar
         if (e.bossTrait) {
           const sealChar = BOSS_SEAL_LABEL[e.bossTrait];
           const sealSize = Math.max(12, Math.round(cs * 0.26));
-          const sx = -bw / 2 - sealSize - 2.5;
+          const sealOnRight = drawX < L.board.x + cs * 1.15;
+          const sx = sealOnRight ? bw / 2 + 2.5 : -bw / 2 - sealSize - 2.5;
           const sy = by + bh / 2 - sealSize / 2;
           ctx.save();
           ctx.fillStyle = '#b91c1c';
