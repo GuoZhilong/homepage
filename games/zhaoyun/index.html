@@ -353,6 +353,11 @@
               <span>神秘商人</span>
               <span id="lobby-merchant-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
             </button>
+            <button id="lobby-backpack-btn" class="lobby-util-btn merchant-entry" type="button">
+              <span>武器背包</span>
+              <span id="lobby-backpack-count" class="lobby-util-count">0/8</span>
+              <span id="lobby-backpack-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
+            </button>
             <button id="lobby-guide-btn" class="lobby-util-btn" type="button">玩法指南</button>
             <button id="lobby-recipes-btn" class="lobby-util-btn" type="button">武将配方</button>
           </div>
@@ -378,6 +383,27 @@
         </div>
         <div id="merchant-toast" class="merchant-toast hidden" role="status" aria-live="polite"></div>
         <div id="merchant-list" class="merchant-list"></div>
+      </div>
+    </div>
+
+    <div id="backpack-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="武器背包">
+      <div class="modal backpack-modal-box">
+        <div class="recipes-head merchant-head">
+          <div>
+            <h3 class="recipes-title">武器背包 · 军械神兵</h3>
+            <div class="merchant-quote">「锻造传世神兵，授于名将破阵杀敌」</div>
+          </div>
+          <button id="backpack-close-btn" class="recipes-back-btn" type="button">关闭</button>
+        </div>
+        <div class="merchant-status-row">
+          <div class="lobby-stat-chip gold">
+            <span class="coin-dot" aria-hidden="true">金</span>
+            <span id="backpack-gold">80</span>
+          </div>
+          <span id="backpack-owned-count" class="merchant-slots-count">已收录 0/8</span>
+        </div>
+        <div id="backpack-toast" class="merchant-toast hidden" role="status" aria-live="polite"></div>
+        <div id="backpack-list" class="merchant-list"></div>
       </div>
     </div>
 
@@ -460,6 +486,10 @@
                 <span class="settlement-unit">功勋</span>
               </div>
             </div>
+            <div id="settlement-loot" class="settlement-loot hidden">
+              <span class="settlement-loot-seal" aria-hidden="true">兵</span>
+              <span id="settlement-loot-text" class="settlement-loot-text"></span>
+            </div>
             <div class="settlement-rank-row">
               <span id="settlement-rank-badge" class="settlement-rank-badge">新兵</span>
               <div class="settlement-rank-track">
@@ -472,12 +502,16 @@
             <div class="map-selector-label">切换战场</div>
             <div id="map-selector-pills" class="map-selector-pills"></div>
           </div>
-          <div class="modal-actions">
+          <div id="modal-actions" class="modal-actions">
             <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
             <button id="recipes-btn" class="modal-btn secondary" type="button">武将配方 (12将)</button>
             <button id="settlement-merchant-btn" class="modal-btn secondary merchant-entry hidden" type="button">
               <span>神秘商人</span>
               <span id="settlement-merchant-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
+            </button>
+            <button id="settlement-backpack-btn" class="modal-btn secondary merchant-entry hidden" type="button">
+              <span>武器背包</span>
+              <span id="settlement-backpack-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
             </button>
             <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
             <button id="lobby-return-btn" class="modal-btn lobby-return-btn" type="button">返回大厅</button>

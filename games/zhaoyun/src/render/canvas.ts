@@ -35,6 +35,7 @@ import {
   soldierAspd,
   soldierDamage,
 } from '../core/units';
+import { getWeaponAtk, getWeaponById, isWeaponPreferredFor } from '../meta/index';
 import { cellToScreen, computeLayout, locationCenter, type BoardLayout } from './layout';
 import {
   drawAdouGoal,
@@ -117,8 +118,10 @@ export interface UnitInspectInfo {
   };
   weapon?: {
     skillId: string;
+    weaponId?: string;
     name: string;
     atk: number;
+    atkLabel?: string;
     desc: string;
   };
   accent: string;
@@ -2765,9 +2768,11 @@ export class GameRenderer {
               drag.hover.r,
               drag.item.char,
             );
+            const eqSpec = state.sides.bottom.heroWeapons?.[recipe.name];
+            const eqDef = eqSpec ? getWeaponById(eqSpec.weaponId) : undefined;
             centerCellX = partner ? partner.minC + 1 : drag.hover.c + 0.5;
             centerCellY = drag.hover.r + 0.5;
-            radiusCells = recipe.range;
+            radiusCells = recipe.range + (eqDef?.rangeBonus ?? 0);
             dragHoverRow = drag.hover.r;
           }
         }
@@ -2783,9 +2788,11 @@ export class GameRenderer {
         const h = state.heroes.get(occ.heroId);
         const recipe = h ? getHeroRecipe(h.name) : undefined;
         if (h && recipe) {
+          const eqSpec = h.side === 'bottom' ? state.sides.bottom.heroWeapons?.[h.name] : undefined;
+          const eqDef = eqSpec ? getWeaponById(eqSpec.weaponId) : undefined;
           centerCellX = h.c + 1;
           centerCellY = h.r + 0.5;
-          radiusCells = recipe.range;
+          radiusCells = recipe.range + (eqDef?.rangeBonus ?? 0);
         }
       }
     }
@@ -3667,9 +3674,43 @@ export function getUnitInspectInfo(
     const h = state.heroes.get(occ.heroId);
     const recipe = h ? getHeroRecipe(h.name) : undefined;
     if (!h || !recipe) return null;
-    const atk = heroDamage(recipe.baseDamage, h.level).toFixed(2);
-    const aspd = heroAspd(recipe.baseAspd, h.level).toFixed(2);
+    const baseAtk = heroDamage(recipe.baseDamage, h.level);
+    const baseAspd = heroAspd(recipe.baseAspd, h.level);
     const nextXp = heroNextXp(h.level);
+
+    const equippedSpec = h.side === 'bottom' ? state.sides.bottom.heroWeapons?.[h.name] : undefined;
+    const equippedDef = equippedSpec ? getWeaponById(equippedSpec.weaponId) : undefined;
+
+    if (equippedSpec && equippedDef) {
+      const bonusAtk = getWeaponAtk(equippedDef, equippedSpec.level, h.name);
+      const preferred = isWeaponPreferredFor(equippedDef, h.name);
+      const totalAtk = (baseAtk + bonusAtk).toFixed(2);
+      const effectiveAspd = (baseAspd * (equippedDef.aspdMult ?? 1)).toFixed(2);
+      return {
+        kind: 'hero',
+        portraitText: `${h.leftChar} ${h.rightChar}`,
+        portraitColor: h.rarity === 'gold' ? '#a97719' : '#967638',
+        title: `${h.name}Lv.${h.level}(${recipe.modeLabel})`,
+        maxLabel: `满级${MAX_HERO_LEVEL}级`,
+        statLine: `攻击力: ${totalAtk}　攻速: ${effectiveAspd}`,
+        xp: {
+          current: h.xp,
+          max: nextXp,
+        },
+        weapon: {
+          skillId: recipe.skillId,
+          weaponId: equippedDef.id,
+          name: `${equippedDef.name} Lv.${equippedSpec.level}${preferred ? ' · 契合' : ''}`,
+          atk: Number(bonusAtk.toFixed(1)),
+          atkLabel: `攻击加成: +${bonusAtk.toFixed(1)}${preferred ? ' (契合+15%)' : ''}`,
+          desc: `${equippedDef.passiveSummary} · ${recipe.skillName}`,
+        },
+        accent: h.rarity === 'gold' ? '#f2b824' : '#9b51e0',
+      };
+    }
+
+    const atk = baseAtk.toFixed(2);
+    const aspd = baseAspd.toFixed(2);
     return {
       kind: 'hero',
       portraitText: `${h.leftChar} ${h.rightChar}`,

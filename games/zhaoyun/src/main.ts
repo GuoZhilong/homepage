@@ -26,14 +26,20 @@ import { ALL_MAPS, getMapById, getPath, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import { HERO_RECIPES } from './core/units';
 import {
+  buildMatchHeroWeapons,
   buyRelic,
   canAffordAnyUnownedRelic,
+  canForgeOrUpgradeAnyWeapon,
+  equipWeaponToHero,
+  forgeWeapon,
   getRelicById,
+  getWeaponById,
   loadProfile,
   markTutorialSeen,
   setSelectedMap,
   settleMatch,
   toggleEquipRelic,
+  upgradeWeapon,
   type MatchSettlement,
   type PlayerProfile,
 } from './meta/index';
@@ -47,6 +53,7 @@ import {
   type ToolDragVisualState,
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
+import { createBackpackController } from './ui/backpack';
 import { createLobbyController } from './ui/lobby';
 import { createMerchantController } from './ui/merchant';
 
@@ -130,9 +137,12 @@ const statBossesEl = document.getElementById('stat-bosses')!;
 const mapSelectorEl = document.getElementById('map-selector') as HTMLElement;
 const mapSelectorPillsEl = document.getElementById('map-selector-pills') as HTMLElement;
 const modalControlsHintEl = document.getElementById('modal-controls-hint') as HTMLElement;
+const modalActionsEl = document.getElementById('modal-actions') as HTMLElement;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
 const settlementMerchantBtn = document.getElementById('settlement-merchant-btn') as HTMLButtonElement;
 const settlementMerchantDotEl = document.getElementById('settlement-merchant-dot') as HTMLElement;
+const settlementBackpackBtn = document.getElementById('settlement-backpack-btn') as HTMLButtonElement;
+const settlementBackpackDotEl = document.getElementById('settlement-backpack-dot') as HTMLElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
 const lobbyReturnBtn = document.getElementById('lobby-return-btn') as HTMLButtonElement;
 
@@ -191,7 +201,10 @@ function renderModalRecord(showNewBadge: boolean): void {
 
 const renderer = new GameRenderer(canvas);
 let currentMap: MapDef = getMapById(profile.selectedMapId);
-let state: GameState = createGameState(currentMap, { playerRelics: profile.equippedRelics });
+let state: GameState = createGameState(currentMap, {
+  playerRelics: profile.equippedRelics,
+  heroWeapons: buildMatchHeroWeapons(profile),
+});
 let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
 let toolDrag: ToolDragVisualState | null = null;
@@ -298,7 +311,7 @@ const SHOVEL_PORTRAIT_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
   </g>
 </svg>`;
 
-/** Hand-drawn ink SVG icons for all 12 generals' weapons (matching frame 241's 三尖刀 box) */
+/** Hand-drawn ink SVG icons for all 12 generals' weapons & 8 backpack weapons */
 function renderWeaponSvg(skillId: string): string {
   switch (skillId) {
     case 'guanping':
@@ -311,6 +324,7 @@ function renderWeaponSvg(skillId: string): string {
       </svg>`;
     case 'zhaoyun':
     case 'machao':
+    case 'liangyin_spear':
       // 亮银枪 / 虎头湛金枪
       return `<svg viewBox="0 0 64 64" aria-hidden="true">
         <rect x="30" y="26" width="4" height="31" rx="1.5" fill="${skillId === 'machao' ? '#b88b3a' : '#7b8794'}" stroke="#181614" stroke-width="2"/>
@@ -320,13 +334,15 @@ function renderWeaponSvg(skillId: string): string {
     case 'guanyu':
     case 'guanxing':
     case 'zhangyi':
+    case 'qinglong_blade':
       // 青龙偃月刀 / 冷艳锯 / 斩马刀
       return `<svg viewBox="0 0 64 64" aria-hidden="true">
         <rect x="30" y="32" width="4.5" height="25" rx="1.5" fill="#7c5638" stroke="#181614" stroke-width="2"/>
-        <path d="M29 33 Q24 16 33 6 Q42 13 38 28 L34 33 Z" fill="${skillId === 'guanyu' ? '#dcfce7' : '#faf9f4'}" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M29 33 Q24 16 33 6 Q42 13 38 28 L34 33 Z" fill="${skillId === 'guanyu' || skillId === 'qinglong_blade' ? '#dcfce7' : '#faf9f4'}" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
       </svg>`;
     case 'zhangfei':
     case 'zhangbao':
+    case 'zhangba_spear':
       // 丈八蛇矛 / 丈八点钢矛
       return `<svg viewBox="0 0 64 64" aria-hidden="true">
         <rect x="30" y="32" width="4" height="25" rx="1.5" fill="#4f4d4b" stroke="#181614" stroke-width="2"/>
@@ -334,15 +350,17 @@ function renderWeaponSvg(skillId: string): string {
       </svg>`;
     case 'huangzhong':
     case 'huangzu':
+    case 'baodiao_bow':
       // 宝雕弓 / 雕翎弓
       return `<svg viewBox="0 0 64 64" aria-hidden="true">
         <path d="M22 10 Q46 32 22 54" fill="none" stroke="#181614" stroke-width="6" stroke-linecap="round"/>
-        <path d="M22 10 Q46 32 22 54" fill="none" stroke="${skillId === 'huangzhong' ? '#c88228' : '#7b589c'}" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M22 10 Q46 32 22 54" fill="none" stroke="${skillId === 'huangzu' ? '#7b589c' : '#c88228'}" stroke-width="2.6" stroke-linecap="round"/>
         <line x1="22" y1="10" x2="22" y2="54" stroke="#181614" stroke-width="1.8"/>
         <line x1="16" y1="32" x2="48" y2="32" stroke="#181614" stroke-width="2.2"/>
         <path d="M51 32 L43 27 L45 32 L43 37 Z" fill="#181614"/>
       </svg>`;
     case 'liubei':
+    case 'shuanggu_sword':
       // 双股剑
       return `<svg viewBox="0 0 64 64" aria-hidden="true">
         <g transform="rotate(-16 32 36)">
@@ -355,6 +373,33 @@ function renderWeaponSvg(skillId: string): string {
           <rect x="32" y="42" width="12" height="3.5" fill="#d4a348" stroke="#181614" stroke-width="1.6"/>
           <rect x="36" y="45.5" width="4" height="9" fill="#5c422c" stroke="#181614" stroke-width="1.6"/>
         </g>
+      </svg>`;
+    case 'qixing_blade':
+      // 七星宝刀
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 7 L39 17 L36 40 L28 40 L25 17 Z" fill="#fff7d6" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
+        <circle cx="32" cy="18" r="1.5" fill="#c83e2b"/>
+        <circle cx="32" cy="24" r="1.5" fill="#c83e2b"/>
+        <circle cx="32" cy="30" r="1.5" fill="#c83e2b"/>
+        <rect x="23" y="40" width="18" height="4.5" rx="1.2" fill="#e0a938" stroke="#181614" stroke-width="2"/>
+        <rect x="29.5" y="44.5" width="5" height="12" rx="1.5" fill="#6b3a24" stroke="#181614" stroke-width="2"/>
+      </svg>`;
+    case 'feather_fan':
+      // 鹅毛羽扇
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M32 42 C16 36 12 20 20 12 C25 15 28 10 32 9 C36 10 39 15 44 12 C52 20 48 36 32 42 Z" fill="#fbfaf4" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
+        <line x1="32" y1="42" x2="32" y2="15" stroke="#8a7e6e" stroke-width="1.5"/>
+        <line x1="32" y1="42" x2="22" y2="21" stroke="#8a7e6e" stroke-width="1.3"/>
+        <line x1="32" y1="42" x2="42" y2="21" stroke="#8a7e6e" stroke-width="1.3"/>
+        <rect x="30" y="42" width="4" height="15" rx="1.5" fill="#a8743c" stroke="#181614" stroke-width="2"/>
+      </svg>`;
+    case 'fangtian_halberd':
+      // 方天画戟
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="30" y="23" width="4" height="34" rx="1.5" fill="#7c281c" stroke="#181614" stroke-width="2"/>
+        <path d="M32 6 L36 22 L32 25 L28 22 Z" fill="#fff7e2" stroke="#181614" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M29 20 C19 17 15 24 19 32 C22 27 25 27 29 28 Z" fill="#f7e3a6" stroke="#181614" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M35 20 C45 17 49 24 45 32 C42 27 39 27 35 28 Z" fill="#f7e3a6" stroke="#181614" stroke-width="2" stroke-linejoin="round"/>
       </svg>`;
     default:
       // 黄盖 铁鞭
@@ -1011,7 +1056,7 @@ function updateHud(): void {
         ? 'max'
         : `${info.xp.current.toFixed(1)}/${info.xp.max}`
       : '';
-    const key = `${info.kind}|${info.title}|${info.statLine}|${info.subNote ?? ''}|${xpStr}|${info.weapon?.name ?? ''}`;
+    const key = `${info.kind}|${info.title}|${info.statLine}|${info.subNote ?? ''}|${xpStr}|${info.weapon?.name ?? ''}|${info.weapon?.atkLabel ?? ''}|${info.weapon?.desc ?? ''}`;
     if (key !== lastPanelKey) {
       lastPanelKey = key;
       unitPortraitEl.classList.toggle('is-hero', info.kind === 'hero');
@@ -1047,9 +1092,9 @@ function updateHud(): void {
       }
 
       if (info.weapon) {
-        unitWeaponPortraitEl.innerHTML = renderWeaponSvg(info.weapon.skillId);
+        unitWeaponPortraitEl.innerHTML = renderWeaponSvg(info.weapon.weaponId ?? info.weapon.skillId);
         unitWeaponNameEl.textContent = info.weapon.name;
-        unitWeaponAtkEl.textContent = `攻击力: ${info.weapon.atk}`;
+        unitWeaponAtkEl.textContent = info.weapon.atkLabel ?? `攻击力: ${info.weapon.atk}`;
         unitWeaponDescEl.textContent = info.weapon.desc;
         unitWeaponRowEl.classList.remove('hidden');
       } else {
@@ -1123,6 +1168,10 @@ function updateHud(): void {
       recipesBtn.classList.add('hidden');
       settlementMerchantBtn.classList.remove('hidden');
       settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+      settlementBackpackBtn.classList.remove('hidden');
+      settlementBackpackDotEl.classList.toggle('hidden', !canForgeOrUpgradeAnyWeapon(profile));
+      modalActionsEl.classList.add('is-settlement');
+      restartBtn.classList.add('primary');
       restartBtn.textContent = '再来一局';
     } else if (state.paused) {
       cancelActiveDrag();
@@ -1140,6 +1189,9 @@ function updateHud(): void {
       resumeBtn.classList.remove('hidden');
       recipesBtn.classList.remove('hidden');
       settlementMerchantBtn.classList.add('hidden');
+      settlementBackpackBtn.classList.add('hidden');
+      modalActionsEl.classList.remove('is-settlement');
+      restartBtn.classList.remove('primary');
       restartBtn.textContent = '重新开始';
     } else {
       showModalMainView();
@@ -1148,6 +1200,9 @@ function updateHud(): void {
       modalRecordEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
       settlementMerchantBtn.classList.add('hidden');
+      settlementBackpackBtn.classList.add('hidden');
+      modalActionsEl.classList.remove('is-settlement');
+      restartBtn.classList.remove('primary');
       modalControlsHintEl.classList.add('hidden');
     }
   }
@@ -1386,6 +1441,11 @@ function startBattleFromLobby(): void {
   updateHud();
 }
 
+function syncMetaDots(): void {
+  settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+  settlementBackpackDotEl.classList.toggle('hidden', !canForgeOrUpgradeAnyWeapon(profile));
+}
+
 const merchant = createMerchantController({
   onBuy(relicId) {
     sfx.unlock();
@@ -1405,7 +1465,7 @@ const merchant = createMerchantController({
     sfx.playMerge(3);
     merchant.sync(profile);
     lobby.sync(profile);
-    settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+    syncMetaDots();
     if (relic) {
       merchant.showNotice(
         equippedNow ? `已购入并装备「${relic.name}」` : `已购入「${relic.name}」（宝物栏已满）`,
@@ -1434,7 +1494,85 @@ const merchant = createMerchantController({
   onClose() {
     sfx.playUiClick(false);
     lobby.sync(profile);
-    settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+    syncMetaDots();
+  },
+});
+
+const backpack = createBackpackController({
+  onForge(weaponId) {
+    sfx.unlock();
+    const res = forgeWeapon(profile, weaponId);
+    if (!res.ok) {
+      sfx.playInvalid();
+      if (res.reason === 'insufficient_gold') {
+        backpack.showNotice('金币不足，征战破敌积攒军饷！', true);
+      } else {
+        backpack.showNotice('无法锻造该武器', true);
+      }
+      return;
+    }
+    profile = res.profile;
+    const weapon = getWeaponById(weaponId);
+    sfx.playMerge(3);
+    backpack.sync(profile);
+    lobby.sync(profile);
+    syncMetaDots();
+    if (weapon) {
+      const autoHero = Object.entries(profile.equippedWeapons).find(([, wid]) => wid === weaponId)?.[0];
+      backpack.showNotice(
+        autoHero
+          ? `锻造成功！「${weapon.name}」已自动授于【${autoHero}】`
+          : `锻造成功！获得「${weapon.name}」Lv.1`,
+      );
+    }
+  },
+  onUpgrade(weaponId) {
+    sfx.unlock();
+    const res = upgradeWeapon(profile, weaponId);
+    if (!res.ok) {
+      sfx.playInvalid();
+      if (res.reason === 'insufficient_gold') {
+        backpack.showNotice('金币不足，无法强化！', true);
+      } else if (res.reason === 'max_level') {
+        backpack.showNotice('该神兵已达满阶 Lv.5', true);
+      }
+      return;
+    }
+    profile = res.profile;
+    const weapon = getWeaponById(weaponId);
+    sfx.playMerge(4);
+    backpack.sync(profile);
+    lobby.sync(profile);
+    syncMetaDots();
+    if (weapon) {
+      backpack.showNotice(`强化成功！「${weapon.name}」晋升至 Lv.${res.newLevel ?? 1}`);
+    }
+  },
+  onEquip(heroName, weaponId) {
+    sfx.unlock();
+    const res = equipWeaponToHero(profile, heroName, weaponId);
+    if (!res.ok) {
+      sfx.playInvalid();
+      backpack.showNotice('授兵失败', true);
+      return;
+    }
+    profile = res.profile;
+    sfx.playUiClick(weaponId !== null);
+    backpack.sync(profile);
+    lobby.sync(profile);
+    if (weaponId === null) {
+      backpack.showNotice(`已卸下【${heroName}】佩戴的武器`);
+    } else {
+      const weapon = getWeaponById(weaponId);
+      backpack.showNotice(
+        weapon ? `已将「${weapon.name}」授于【${heroName}】` : `已授兵于【${heroName}】`,
+      );
+    }
+  },
+  onClose() {
+    sfx.playUiClick(false);
+    lobby.sync(profile);
+    syncMetaDots();
   },
 });
 
@@ -1459,6 +1597,11 @@ const lobby = createLobbyController({
     sfx.unlock();
     sfx.playUiClick(true);
     merchant.open(profile);
+  },
+  onOpenBackpack() {
+    sfx.unlock();
+    sfx.playUiClick(true);
+    backpack.open(profile);
   },
   onOpenRecipes() {
     sfx.unlock();
@@ -1491,7 +1634,10 @@ function resetGame(silent = false): void {
   lastSettlement = null;
   const prevSpeed = state.speedMult;
   activeMatchRelics = [...profile.equippedRelics];
-  state = createGameState(currentMap, { playerRelics: activeMatchRelics });
+  state = createGameState(currentMap, {
+    playerRelics: activeMatchRelics,
+    heroWeapons: buildMatchHeroWeapons(profile),
+  });
   setSpeedMult(state, prevSpeed);
   renderActiveRelicsStrip(activeMatchRelics);
   selected = null;
@@ -1955,6 +2101,12 @@ settlementMerchantBtn.addEventListener('click', () => {
   merchant.open(profile);
 });
 
+settlementBackpackBtn.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playUiClick(true);
+  backpack.open(profile);
+});
+
 restartBtn.addEventListener('click', () => {
   appMode = 'battle';
   lobby.hide();
@@ -1976,6 +2128,13 @@ window.addEventListener('keydown', (e) => {
   if (merchant.isOpen()) {
     if (e.code === 'Escape') {
       merchant.close();
+    }
+    return;
+  }
+
+  if (backpack.isOpen()) {
+    if (e.code === 'Escape') {
+      backpack.close();
     }
     return;
   }

@@ -1,9 +1,11 @@
 import { ALL_MAPS, type MapDef } from '../core/maps';
 import {
   canAffordAnyUnownedRelic,
+  canForgeOrUpgradeAnyWeapon,
   getRankProgress,
   getRelicById,
   MAX_EQUIPPED_RELICS,
+  WEAPON_CATALOG,
   type MatchSettlement,
   type PlayerProfile,
 } from '../meta/index';
@@ -18,6 +20,7 @@ export interface LobbyCallbacks {
   onSelectMap: (map: MapDef) => void;
   onStartBattle: () => void;
   onOpenMerchant: () => void;
+  onOpenBackpack: () => void;
   onOpenRecipes: () => void;
   onOpenGuide: () => void;
   onCloseGuide: () => void;
@@ -48,6 +51,9 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const playBtn = document.getElementById('lobby-play-btn') as HTMLButtonElement;
   const merchantBtn = document.getElementById('lobby-merchant-btn') as HTMLButtonElement;
   const merchantDotEl = document.getElementById('lobby-merchant-dot') as HTMLElement;
+  const backpackBtn = document.getElementById('lobby-backpack-btn') as HTMLButtonElement;
+  const backpackCountEl = document.getElementById('lobby-backpack-count') as HTMLElement;
+  const backpackDotEl = document.getElementById('lobby-backpack-dot') as HTMLElement;
   const guideBtn = document.getElementById('lobby-guide-btn') as HTMLButtonElement;
   const recipesBtn = document.getElementById('lobby-recipes-btn') as HTMLButtonElement;
 
@@ -60,6 +66,8 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const settlementGoldEl = document.getElementById('settlement-gold') as HTMLElement;
   const settlementGoldBonusEl = document.getElementById('settlement-gold-bonus') as HTMLElement;
   const settlementMeritEl = document.getElementById('settlement-merit') as HTMLElement;
+  const settlementLootEl = document.getElementById('settlement-loot') as HTMLElement;
+  const settlementLootTextEl = document.getElementById('settlement-loot-text') as HTMLElement;
   const settlementRankBadgeEl = document.getElementById('settlement-rank-badge') as HTMLElement;
   const settlementRankFillEl = document.getElementById('settlement-rank-fill') as HTMLElement;
   const settlementRankTextEl = document.getElementById('settlement-rank-text') as HTMLElement;
@@ -84,6 +92,10 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
 
   merchantBtn.addEventListener('click', () => {
     callbacks.onOpenMerchant();
+  });
+
+  backpackBtn.addEventListener('click', () => {
+    callbacks.onOpenBackpack();
   });
 
   guideBtn.addEventListener('click', () => {
@@ -208,6 +220,10 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     }
 
     merchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+
+    const ownedWeapons = WEAPON_CATALOG.filter((w) => (profile.weaponInventory[w.id] ?? 0) >= 1).length;
+    backpackCountEl.textContent = `${ownedWeapons}/${WEAPON_CATALOG.length}`;
+    backpackDotEl.classList.toggle('hidden', !canForgeOrUpgradeAnyWeapon(profile));
   }
 
   function renderSettlement(settlement: MatchSettlement | null): void {
@@ -225,6 +241,17 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     }
     settlementMeritEl.textContent = `+${settlement.meritEarned}`;
     settlementRankUpEl.classList.toggle('hidden', !settlement.rankUp);
+
+    if (settlement.lootDrop) {
+      const ld = settlement.lootDrop;
+      settlementLootTextEl.textContent =
+        ld.kind === 'new'
+          ? `战利品：获得【${ld.weaponName}】Lv.${ld.newLevel}`
+          : `战利品：【${ld.weaponName}】晋升至 Lv.${ld.newLevel}`;
+      settlementLootEl.classList.remove('hidden');
+    } else {
+      settlementLootEl.classList.add('hidden');
+    }
 
     const rp = getRankProgress(settlement.profile.merit);
     settlementRankBadgeEl.textContent = rp.current.title;

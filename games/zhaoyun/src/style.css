@@ -1420,6 +1420,17 @@ body {
   gap: 8px;
 }
 
+.modal-actions.is-settlement {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.modal-actions.is-settlement .modal-btn {
+  padding: 7px 8px;
+  font-size: 13.5px;
+}
+
 .modal-btn {
   touch-action: manipulation;
   padding: 8px 14px;
@@ -1516,6 +1527,41 @@ body {
   font-weight: 800;
   color: #9e5608;
   white-space: nowrap;
+}
+
+.settlement-loot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1.5px solid #c58b20;
+  background: linear-gradient(180deg, #fff8de 0%, #f5e2a8 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.settlement-loot-seal {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1.3px solid #1e1c1a;
+  background: #c83e2b;
+  color: #fff6e0;
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
+  font-size: 10.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.settlement-loot-text {
+  font-size: 11px;
+  font-weight: 900;
+  color: #5c3108;
+  line-height: 1.25;
 }
 
 .coin-dot,
@@ -1945,29 +1991,39 @@ body {
 
 .lobby-util-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 7px;
 }
 
 .lobby-util-btn {
   position: relative;
   touch-action: manipulation;
-  padding: 8px 6px;
+  padding: 8px 8px;
   border-radius: 7px;
   border: 2px solid #1e1c1a;
   background: linear-gradient(180deg, #e7e2d3 0%, #d5d9cf 100%);
   box-shadow: 0 2.5px 0 #1e1c1a;
   color: #1e1c1a;
   font-family: inherit;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 900;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
   transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.lobby-util-count {
+  padding: 0.5px 5px;
+  border-radius: 8px;
+  background: rgba(30, 28, 26, 0.11);
+  font-family: sans-serif;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #5c4932;
 }
 
 .lobby-util-btn:active {
@@ -2288,6 +2344,336 @@ body {
 .merchant-action-btn.equipped {
   background: linear-gradient(180deg, #cf834d 0%, #a85c30 100%);
   color: #fffaf0;
+}
+
+/* ---------- Permanent Weapon Backpack Modal (武器背包 · 军械神兵) ---------- */
+#backpack-modal {
+  z-index: 22;
+}
+
+.backpack-modal-box {
+  width: 92%;
+  max-width: 380px;
+  max-height: 89%;
+  padding: 14px 13px 13px;
+  text-align: left;
+  overflow: hidden;
+}
+
+.backpack-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1.6px solid rgba(30, 28, 26, 0.36);
+  background: #fbfaf4;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.backpack-card.owned {
+  border-color: rgba(30, 28, 26, 0.65);
+}
+
+.backpack-card.equipped {
+  border-color: #1e1c1a;
+  background: linear-gradient(180deg, #fff9e8 0%, #f5e6be 100%);
+  box-shadow: inset 0 0 0 1.4px #d99026;
+}
+
+.backpack-card-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.backpack-seal {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2.2px solid #525954;
+  background: linear-gradient(180deg, #f7f4ea 0%, #e4dfd0 100%);
+  color: #181614;
+  font-size: 19px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+}
+
+.backpack-seal.rarity-rare {
+  background: linear-gradient(180deg, #f4edff 0%, #ddd0f7 100%);
+  color: #5a2ca0;
+}
+
+.backpack-seal.rarity-epic {
+  background: linear-gradient(180deg, #fff4cc 0%, #f6cc68 100%);
+  color: #8f2314;
+}
+
+.backpack-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+}
+
+.backpack-info-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.backpack-name {
+  font-size: 14.5px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1.1;
+}
+
+.backpack-rarity {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 9px;
+  font-weight: 900;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.backpack-rarity.rarity-common {
+  background: rgba(82, 89, 84, 0.16);
+  color: #424a44;
+}
+
+.backpack-rarity.rarity-rare {
+  background: rgba(124, 58, 237, 0.16);
+  color: #5b21b6;
+}
+
+.backpack-rarity.rarity-epic {
+  background: rgba(200, 62, 43, 0.16);
+  color: #9e2214;
+}
+
+.backpack-lv {
+  font-family: sans-serif;
+  font-size: 10px;
+  font-weight: 900;
+  padding: 0.5px 4.5px;
+  border-radius: 3px;
+}
+
+.backpack-lv.owned {
+  background: #1e1c1a;
+  color: #ffe799;
+}
+
+.backpack-lv.unowned {
+  background: rgba(30, 28, 26, 0.1);
+  color: #706659;
+}
+
+.backpack-stat {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #362f26;
+  line-height: 1.3;
+}
+
+.backpack-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.backpack-pref {
+  color: #6c6152;
+}
+
+.backpack-holder {
+  padding: 0.5px 5px;
+  border-radius: 4px;
+  font-weight: 900;
+}
+
+.backpack-holder.active {
+  background: rgba(184, 108, 64, 0.2);
+  color: #8f3d14;
+}
+
+.backpack-holder.idle {
+  background: rgba(30, 28, 26, 0.08);
+  color: #6b6458;
+}
+
+.backpack-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+  min-width: 68px;
+}
+
+.backpack-btn {
+  touch-action: manipulation;
+  padding: 5px 7px;
+  border-radius: 5.5px;
+  border: 1.6px solid #1e1c1a;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 1.8px 0 #1e1c1a;
+  white-space: nowrap;
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.backpack-btn:active:not(:disabled) {
+  transform: translateY(1.2px) scale(0.96);
+}
+
+.backpack-btn.forge,
+.backpack-btn.upgrade {
+  background: linear-gradient(180deg, #ffe078 0%, #e09c20 100%);
+  color: #2b1a02;
+}
+
+.backpack-btn.insufficient {
+  background: #d8dcd5;
+  color: #6f7570;
+  box-shadow: none;
+}
+
+.backpack-btn.maxed {
+  background: #e2dfd5;
+  color: #7c7264;
+  border-color: rgba(30, 28, 26, 0.35);
+  box-shadow: none;
+  cursor: default;
+}
+
+.backpack-btn.assign {
+  background: linear-gradient(180deg, #e5e8df 0%, #cbd3c6 100%);
+  color: #1e1c1a;
+}
+
+.backpack-btn.assign.open {
+  background: linear-gradient(180deg, #cf834d 0%, #a85c30 100%);
+  color: #fffaf0;
+}
+
+.backpack-picker {
+  padding-top: 7px;
+  border-top: 1.2px dashed rgba(30, 28, 26, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.backpack-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.backpack-picker-tip {
+  font-size: 10px;
+  font-weight: 800;
+  color: #685d4e;
+}
+
+.backpack-unequip-btn {
+  touch-action: manipulation;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1.3px solid #9e2214;
+  background: rgba(200, 62, 43, 0.12);
+  color: #9e2214;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.backpack-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.backpack-hero-chip {
+  touch-action: manipulation;
+  padding: 4px 3px;
+  border-radius: 5px;
+  border: 1.4px solid rgba(30, 28, 26, 0.35);
+  background: #f6f3e8;
+  color: #1e1c1a;
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  transition: transform 0.08s ease;
+}
+
+.backpack-hero-chip:active {
+  transform: scale(0.95);
+}
+
+.backpack-hero-chip.rarity-gold {
+  border-left: 3px solid #e5a418;
+}
+
+.backpack-hero-chip.rarity-purple {
+  border-left: 3px solid #9b51e0;
+}
+
+.backpack-hero-chip.preferred {
+  background: #fff9e5;
+  border-color: #c88719;
+}
+
+.backpack-hero-chip.active {
+  background: linear-gradient(180deg, #cf834d 0%, #a85c30 100%);
+  border-color: #1e1c1a;
+  color: #fffaf0;
+}
+
+.backpack-hero-name {
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.backpack-hero-tag {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.backpack-hero-tag.current {
+  color: #ffe8a3;
+}
+
+.backpack-hero-tag.pref {
+  color: #b45309;
+}
+
+.backpack-hero-tag.swap {
+  color: #6b6458;
 }
 
 /* ---------- Scrollable Ink-Paper How-To-Play Guide Modal ---------- */
@@ -2646,62 +3032,74 @@ body {
   }
 
   .lobby-screen {
-    padding: 8px 9px 10px;
+    padding: 6px 8px 8px;
   }
 
   .lobby-scroll {
-    padding: 10px 10px 10px;
-    gap: 8px;
+    padding: 8px 10px 9px;
+    gap: 6px;
+  }
+
+  .lobby-header {
+    padding: 2px 0 3px;
   }
 
   .lobby-title {
-    font-size: 28px;
+    font-size: 25px;
     letter-spacing: 2px;
   }
 
   .lobby-subtitle {
-    margin-top: 3px;
-    font-size: 11px;
+    margin-top: 2px;
+    font-size: 10.5px;
   }
 
   .lobby-status-bar {
-    padding: 7px 9px;
+    padding: 6px 8px;
   }
 
   .lobby-map-cards {
-    gap: 6px;
+    gap: 5px;
   }
 
   .lobby-map-card {
-    padding: 7px 10px;
+    padding: 6px 9px;
   }
 
   .lobby-map-name {
-    font-size: 17px;
+    font-size: 16px;
+  }
+
+  .lobby-actions {
+    gap: 6px;
   }
 
   .lobby-play-btn {
-    padding: 9px 14px;
+    padding: 8px 14px;
   }
 
   .lobby-play-title {
-    font-size: 21px;
+    font-size: 20px;
+  }
+
+  .lobby-util-row {
+    gap: 5px;
   }
 
   .lobby-util-btn {
-    padding: 7px 4px;
+    padding: 6px 5px;
     font-size: 12.5px;
   }
 
   .lobby-relic-slot {
-    height: 31px;
+    height: 30px;
     padding: 3px 4px;
   }
 
   .lobby-relic-glyph {
-    width: 18px;
-    height: 18px;
-    font-size: 10.5px;
+    width: 17px;
+    height: 17px;
+    font-size: 10px;
   }
 
   .lobby-relic-name {
