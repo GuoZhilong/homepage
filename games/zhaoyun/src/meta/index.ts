@@ -31,6 +31,15 @@ export {
 } from './weapons';
 
 export {
+  BOSS_CODEX,
+  SOLDIER_CODEX,
+  TACTICAL_CODEX,
+  type BossCodexEntry,
+  type SoldierCodexEntry,
+  type TacticalCodexEntry,
+} from './codex';
+
+export {
   buildMatchHeroWeapons,
   buyRelic,
   calculateRewards,
@@ -39,12 +48,14 @@ export {
   createDefaultProfile,
   equipWeaponToHero,
   forgeWeapon,
+  getCodexProgress,
   getWeaponHolder,
   INITIAL_GOLD,
   LEGACY_RECORDS_STORAGE_KEY,
   loadProfile,
   markTutorialSeen,
   META_STORAGE_KEY,
+  recordCodexDiscoveries,
   saveProfile,
   setSelectedMap,
   settleMatch,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOSS_CODEX,
   buildMatchHeroWeapons,
   buyRelic,
   calculateRewards,
@@ -8,6 +9,7 @@ import {
   createDefaultProfile,
   equipWeaponToHero,
   forgeWeapon,
+  getCodexProgress,
   getNextRank,
   getRankForMerit,
   getRankProgress,
@@ -26,10 +28,13 @@ import {
   MAX_WEAPON_LEVEL,
   META_STORAGE_KEY,
   RANKS,
+  recordCodexDiscoveries,
   RELIC_CATALOG,
   saveProfile,
   setSelectedMap,
   settleMatch,
+  SOLDIER_CODEX,
+  TACTICAL_CODEX,
   toggleEquipRelic,
   upgradeWeapon,
   WEAPON_CATALOG,
@@ -115,6 +120,8 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
       equippedRelics: [],
       weaponInventory: {},
       equippedWeapons: {},
+      discoveredHeroes: [],
+      discoveredBosses: [],
     });
     expect(INITIAL_GOLD).toBe(80);
 
@@ -494,5 +501,91 @@ describe('Permanent Weapon Backpack (src/meta/weapons.ts & profile.ts)', () => {
       () => 0,
     );
     expect(noMoreDrop.lootDrop).toBeUndefined();
+  });
+});
+
+describe('4-Tab Encyclopedia Codex & persistent discovery tracking (src/meta/codex.ts & profile.ts)', () => {
+  it('provides accurate single-source codex catalogs (6 soldiers, 6 bosses, 6 tacticals)', () => {
+    expect(SOLDIER_CODEX.length).toBe(6);
+    expect(SOLDIER_CODEX.map((s) => s.glyph)).toEqual(['刀', '弓', '枪', '骑', '农', '铲']);
+    expect(BOSS_CODEX.length).toBe(6);
+    expect(BOSS_CODEX.map((b) => b.name)).toEqual(['张宝', '张梁', '张角', '董卓', '华雄', '吕布']);
+    expect(TACTICAL_CODEX.length).toBe(6);
+    expect(TACTICAL_CODEX.map((t) => t.hotkey)).toEqual(['Q', 'E', '1', '2', '3', '4']);
+  });
+
+  it('deduplicates and persists hero/boss discoveries, stays compatible with legacy saves, and records via settleMatch', () => {
+    // 兼容旧版不含 discoveredHeroes/discoveredBosses 的存档
+    const store = createMemoryStorage({
+      [META_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        gold: 100,
+        merit: 50,
+        totalWins: 0,
+        totalMatches: 1,
+        selectedMapId: 'hulaoguan',
+        tutorialSeen: true,
+        mapRecords: {},
+        ownedRelics: [],
+        equippedRelics: [],
+        weaponInventory: {},
+        equippedWeapons: {},
+      }),
+    });
+    let profile = loadProfile(store);
+    expect(profile.discoveredHeroes).toEqual([]);
+    expect(profile.discoveredBosses).toEqual([]);
+    expect(getCodexProgress(profile)).toEqual({
+      heroesDiscovered: 0,
+      heroesTotal: 12,
+      bossesDiscovered: 0,
+      bossesTotal: 6,
+    });
+
+    // 记录新发现并过滤非法名字与重复项
+    const d1 = recordCodexDiscoveries(
+      profile,
+      { heroes: ['赵云', '赵云', '无效武将'], bosses: ['张宝', '无效Boss'] },
+      store,
+    );
+    expect(d1.newHeroes).toEqual(['赵云']);
+    expect(d1.newBosses).toEqual(['张宝']);
+    profile = d1.profile;
+    expect(getCodexProgress(profile)).toEqual({
+      heroesDiscovered: 1,
+      heroesTotal: 12,
+      bossesDiscovered: 1,
+      bossesTotal: 6,
+    });
+
+    // 重复记录返回空新增
+    const dDup = recordCodexDiscoveries(profile, { heroes: ['赵云'], bosses: ['张宝'] }, store);
+    expect(dDup.newHeroes).toEqual([]);
+    expect(dDup.newBosses).toEqual([]);
+
+    // 战后 settleMatch 自动合并新发现名将/Boss 并暴露 newlyDiscoveredHeroes
+    const settled = settleMatch(
+      profile,
+      {
+        mapId: 'hulaoguan',
+        won: true,
+        wave: 5,
+        kills: 45,
+        heroesFused: 2,
+        bossesSlain: 1,
+        fusedHeroNames: ['赵云', '关羽'],
+        encounteredBossNames: ['张宝', '董卓'],
+      },
+      store,
+      () => 0,
+    );
+    expect(settled.newlyDiscoveredHeroes).toEqual(['关羽']);
+    expect(settled.profile.discoveredHeroes).toEqual(['赵云', '关羽']);
+    expect(settled.profile.discoveredBosses).toEqual(['张宝', '董卓']);
+
+    // 重新加载持久化校验
+    const reloaded = loadProfile(store);
+    expect(reloaded.discoveredHeroes).toEqual(['赵云', '关羽']);
+    expect(reloaded.discoveredBosses).toEqual(['张宝', '董卓']);
   });
 });

@@ -963,6 +963,7 @@ describe('speedMult 1x/2x, boss variety, and SfxEvent lifecycle', () => {
     expect(boss).toBeDefined();
     expect(boss!.laneOffset).toBe(0);
     expect(boss!.bossTrait).toBe('mystic');
+    expect(state.stats.encounteredBossNames).toEqual(['张宝']);
     expect(drainSfxEvents(state).some((ev) => ev.kind === 'bossSpawn' && ev.isBoss)).toBe(true);
   });
 
@@ -1465,12 +1466,16 @@ describe('BossTrait mechanics, match stats, and getWaveProgress', () => {
       kills: { top: 0, bottom: 0 },
       heroesFused: { top: 0, bottom: 0 },
       bossesSlain: { top: 0, bottom: 0 },
+      fusedHeroNames: [],
+      encounteredBossNames: [],
     });
 
-    // 合将计数
+    // 合将计数与图鉴名将收录去重记录
     spawnFusedHero(state, 'bottom', 2, 6, '赵', '云');
+    spawnFusedHero(state, 'top', 3, 2, '关', '羽'); // 敌方合将不计入玩家图鉴
     expect(state.stats.heroesFused.bottom).toBe(1);
-    expect(state.stats.heroesFused.top).toBe(0);
+    expect(state.stats.heroesFused.top).toBe(1);
+    expect(state.stats.fusedHeroNames).toEqual(['赵云']);
 
     // 击杀普通兵与 Boss 计数
     state.phase = 'battle';

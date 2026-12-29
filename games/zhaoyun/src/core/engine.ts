@@ -205,6 +205,8 @@ export function createGameState(
       kills: { top: 0, bottom: 0 },
       heroesFused: { top: 0, bottom: 0 },
       bossesSlain: { top: 0, bottom: 0 },
+      fusedHeroNames: [],
+      encounteredBossNames: [],
     },
     screenShake: 0,
   };
@@ -713,6 +715,9 @@ export function reconcileHeroFusions(state: GameState, side: Side, priority?: Gr
     };
     state.heroes.set(id, hero);
     state.stats.heroesFused[side] += 1;
+    if (side === 'bottom' && !state.stats.fusedHeroNames.includes(hero.name)) {
+      state.stats.fusedHeroNames.push(hero.name);
+    }
     a.occupant = { type: 'heroRef', heroId: id, half: 'left' };
     b.occupant = { type: 'heroRef', heroId: id, half: 'right' };
 
@@ -1521,6 +1526,9 @@ export function getWaveProgress(state: GameState): number {
 
 function spawnEnemyForSide(state: GameState, side: Side, entry: SpawnEntry): void {
   state.sides[side].spawnGateOpen = 1;
+  if (side === 'bottom' && entry.isBoss && !state.stats.encounteredBossNames.includes(entry.char)) {
+    state.stats.encounteredBossNames.push(entry.char);
+  }
   state.enemies.push({
     id: allocId(state),
     side,

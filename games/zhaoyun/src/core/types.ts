@@ -328,6 +328,8 @@ export interface GameState {
     kills: Record<Side, number>;
     heroesFused: Record<Side, number>;
     bossesSlain: Record<Side, number>;
+    fusedHeroNames: string[];
+    encounteredBossNames: string[];
   };
   screenShake: number;
 }

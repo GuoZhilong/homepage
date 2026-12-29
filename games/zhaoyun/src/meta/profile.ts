@@ -1,5 +1,6 @@
 import type { EquippedWeaponSpec } from '../core/types';
 import { HERO_RECIPES } from '../core/units';
+import { BOSS_CODEX } from './codex';
 import { getRankForMerit, type RankDef } from './ranks';
 import {
   getRelicById,
@@ -18,6 +19,7 @@ import {
 } from './weapons';
 
 const VALID_HERO_NAMES = new Set<string>(HERO_RECIPES.map((r) => r.name));
+const VALID_BOSS_NAMES = new Set<string>(BOSS_CODEX.map((b) => b.name));
 
 export const META_STORAGE_KEY = 'zhaoyun_meta_v1';
 export const LEGACY_RECORDS_STORAGE_KEY = 'zhaoyun_records_v1';
@@ -42,6 +44,8 @@ export interface PlayerProfile {
   equippedRelics: string[];
   weaponInventory: Record<string, number>;
   equippedWeapons: Record<string, string>;
+  discoveredHeroes: string[];
+  discoveredBosses: string[];
 }
 
 export interface MatchResultInput {
@@ -51,6 +55,8 @@ export interface MatchResultInput {
   kills: number;
   heroesFused: number;
   bossesSlain: number;
+  fusedHeroNames?: readonly string[];
+  encounteredBossNames?: readonly string[];
 }
 
 export interface MatchLootDrop {
@@ -65,6 +71,7 @@ export interface MatchSettlement {
   meritEarned: number;
   relicGoldBonus?: number;
   lootDrop?: MatchLootDrop;
+  newlyDiscoveredHeroes: string[];
   prevRank: RankDef;
   newRank: RankDef;
   rankUp: boolean;
@@ -159,6 +166,8 @@ export function createDefaultProfile(): PlayerProfile {
     equippedRelics: [],
     weaponInventory: {},
     equippedWeapons: {},
+    discoveredHeroes: [],
+    discoveredBosses: [],
   };
 }
 
@@ -191,6 +200,12 @@ export function loadProfile(storage?: Storage): PlayerProfile {
           .slice(0, MAX_EQUIPPED_RELICS);
         const weaponInventory = sanitizeNumberRecord(p.weaponInventory);
         const equippedWeapons = sanitizeEquippedWeapons(p.equippedWeapons, weaponInventory);
+        const discoveredHeroes = sanitizeStringArray(p.discoveredHeroes).filter((name) =>
+          VALID_HERO_NAMES.has(name),
+        );
+        const discoveredBosses = sanitizeStringArray(p.discoveredBosses).filter((name) =>
+          VALID_BOSS_NAMES.has(name),
+        );
         return {
           version: 1,
           gold: nonNegInt(p.gold, INITIAL_GOLD),
@@ -207,6 +222,8 @@ export function loadProfile(storage?: Storage): PlayerProfile {
           equippedRelics,
           weaponInventory,
           equippedWeapons,
+          discoveredHeroes,
+          discoveredBosses,
         };
       }
     }
@@ -465,6 +482,59 @@ export function canForgeOrUpgradeAnyWeapon(profile: PlayerProfile): boolean {
   });
 }
 
+function mergeCodexLists(
+  existing: readonly string[],
+  incoming: readonly string[] | undefined,
+  allowed: Set<string>,
+): { merged: string[]; added: string[] } {
+  const seen = new Set(existing);
+  const merged = [...existing];
+  const added: string[] = [];
+  if (incoming) {
+    for (const item of incoming) {
+      if (allowed.has(item) && !seen.has(item)) {
+        seen.add(item);
+        merged.push(item);
+        added.push(item);
+      }
+    }
+  }
+  return { merged, added };
+}
+
+export function recordCodexDiscoveries(
+  profile: PlayerProfile,
+  discovered: { heroes?: readonly string[]; bosses?: readonly string[] },
+  storage?: Storage,
+): { profile: PlayerProfile; newHeroes: string[]; newBosses: string[] } {
+  const heroesRes = mergeCodexLists(profile.discoveredHeroes, discovered.heroes, VALID_HERO_NAMES);
+  const bossesRes = mergeCodexLists(profile.discoveredBosses, discovered.bosses, VALID_BOSS_NAMES);
+  if (heroesRes.added.length === 0 && bossesRes.added.length === 0) {
+    return { profile, newHeroes: [], newBosses: [] };
+  }
+  const next: PlayerProfile = {
+    ...profile,
+    discoveredHeroes: heroesRes.merged,
+    discoveredBosses: bossesRes.merged,
+  };
+  saveProfile(next, storage);
+  return { profile: next, newHeroes: heroesRes.added, newBosses: bossesRes.added };
+}
+
+export function getCodexProgress(profile: PlayerProfile): {
+  heroesDiscovered: number;
+  heroesTotal: number;
+  bossesDiscovered: number;
+  bossesTotal: number;
+} {
+  return {
+    heroesDiscovered: profile.discoveredHeroes.filter((h) => VALID_HERO_NAMES.has(h)).length,
+    heroesTotal: HERO_RECIPES.length,
+    bossesDiscovered: profile.discoveredBosses.filter((b) => VALID_BOSS_NAMES.has(b)).length,
+    bossesTotal: BOSS_CODEX.length,
+  };
+}
+
 function rollBossVictoryLootDrop(
   inventory: Record<string, number>,
   equippedWeapons: Record<string, string>,
@@ -599,6 +669,17 @@ export function settleMatch(
     lootDrop = loot.lootDrop;
   }
 
+  const heroesRes = mergeCodexLists(
+    profile.discoveredHeroes,
+    input.fusedHeroNames,
+    VALID_HERO_NAMES,
+  );
+  const bossesRes = mergeCodexLists(
+    profile.discoveredBosses,
+    input.encounteredBossNames,
+    VALID_BOSS_NAMES,
+  );
+
   const nextProfile: PlayerProfile = {
     ...profile,
     gold: profile.gold + goldEarned,
@@ -611,6 +692,8 @@ export function settleMatch(
     },
     weaponInventory: nextInventory,
     equippedWeapons: nextEquippedWeapons,
+    discoveredHeroes: heroesRes.merged,
+    discoveredBosses: bossesRes.merged,
   };
 
   const newRank = getRankForMerit(nextProfile.merit);
@@ -622,6 +705,7 @@ export function settleMatch(
     meritEarned,
     relicGoldBonus,
     ...(lootDrop ? { lootDrop } : {}),
+    newlyDiscoveredHeroes: heroesRes.added,
     prevRank,
     newRank,
     rankUp,
