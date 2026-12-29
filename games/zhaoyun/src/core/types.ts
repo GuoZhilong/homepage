@@ -6,6 +6,7 @@ export type CellKind = 'void' | 'road' | 'locked' | 'unlocked'; // 8×10 满矩�
 export type GamePhase = 'opening' | 'battle';
 export type GameSpeed = 1 | 2;
 export type BossTrait = 'tanky' | 'brisk' | 'warlord' | 'mystic';
+export type TacticalId = 'drill' | 'trap' | 'inkSpill';
 
 export type SfxEventKind =
   | 'recruit'
@@ -24,6 +25,7 @@ export type SfxEventKind =
   | 'adouHit'
   | 'brushUse'
   | 'talismanUse'
+  | 'tacticalUse'
   | 'win'
   | 'lose';
 
@@ -34,6 +36,7 @@ export interface SfxEvent {
   level?: number;
   rarity?: HeroRarity;
   skillId?: string;
+  tacticalId?: TacticalId;
   isBoss?: boolean;
 }
 
@@ -228,6 +231,17 @@ export interface SpawnEntry {
   damage: number;
 }
 
+export interface RoadTrap {
+  id: number;
+  side: Side;
+  pathDist: number;
+  charges: number;
+  maxCharges: number;
+  life: number;
+  maxLife: number;
+  caughtIds: number[];
+}
+
 export interface SideState {
   side: Side;
   hearts: number;
@@ -241,9 +255,11 @@ export interface SideState {
   spawnGateOpen: number; // 0..1 出怪木门开启进度（0=闭合，1=全开）
   brushCharge: number; // 0..1 改字笔充能进度
   talismanCharge: number; // 0..1 神兵符充能进度
-  hasteTimer: number; // Liu Bei / Guan Ping buff
+  tacticals: Record<TacticalId, number>; // 各战术剩余冷却秒数（0 = 就绪）
+  hasteTimer: number; // Liu Bei / Guan Ping / 练兵符 buff
   hasteMult: number;
   intimidateTimer: number; // Lv Bu warlord debuff (>0 reduces attack speed to 0.78x unless hasteTimer > 0)
+  inkSlowTimer: number; // 敌方「擂台」泼墨减速（>0 期间攻速 ×0.75）
   dangerPulse: number; // 0..1 when enemy near goal
   goalHitFlash: number; // 0..1
   speechBubble: { text: string; timer: number } | null;
@@ -277,6 +293,7 @@ export interface GameState {
   cells: BoardCell[][]; // [r][c]
   heroes: Map<number, HeroUnit>;
   enemies: Enemy[];
+  traps: RoadTrap[];
   projectiles: Projectile[];
   effects: VisualEffect[];
   texts: FloatingText[];

@@ -1,4 +1,4 @@
-import type { SoldierKind } from './types';
+import type { SoldierKind, TacticalId } from './types';
 
 /**
  * 数值平衡表（对照原版实机视频 BV1fuTu6kEeB 校准）
@@ -86,6 +86,28 @@ export const BRUSH_CHARGE_KILLS = 14;
 export const TALISMAN_CHARGE_KILLS = 8;
 /** 每推进新波次（第 2 波起）双方获得的道具基础充能 */
 export const WAVE_CLEAR_TOOL_CHARGE = 0.25;
+
+// ---------- 局内 PvP 战术托盘（练兵符 / 陷阱 / 擂台）----------
+export const TACTICAL_COOLDOWNS: Record<TacticalId, number> = {
+  drill: 22,
+  trap: 24,
+  inkSpill: 28,
+};
+
+export const TACTICAL_INITIAL_CD: Record<TacticalId, number> = {
+  drill: 10,
+  trap: 14,
+  inkSpill: 20,
+};
+
+export const DRILL_HASTE_MULT = 1.28;
+export const DRILL_DURATION_SEC = 4.5;
+export const INK_SLOW_MULT = 0.75;
+export const INK_SLOW_DURATION_SEC = 5.0;
+export const TRAP_STUN_SEC = 2.4;
+export const TRAP_BOSS_STUN_SEC = 1.0;
+export const TRAP_CHARGES = 3;
+export const TRAP_LIFE_SEC = 16;
 
 // ---------- 波次与敌军 ----------
 /** 第 1 波小怪数量为 10 只 */

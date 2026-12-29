@@ -2,16 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { runAiStep } from './ai';
 import {
   BRUSH_CHARGE_KILLS,
+  DRILL_DURATION_SEC,
+  DRILL_HASTE_MULT,
   HEART_LOSS_BUN_BONUS,
   HERO_SKILL_ATTACK_CHARGE,
   INITIAL_BUNS,
   INITIAL_HEARTS,
+  INK_SLOW_DURATION_SEC,
+  INK_SLOW_MULT,
   MINION_KILL_BUNS,
   RECRUIT_ANIM_DURATION_SEC,
   RECRUIT_BASE_COST,
   RECRUIT_COST_STEP,
   SHOVEL_DIG_DURATION_SEC,
+  TACTICAL_COOLDOWNS,
+  TACTICAL_INITIAL_CD,
   TALISMAN_CHARGE_KILLS,
+  TRAP_BOSS_STUN_SEC,
+  TRAP_CHARGES,
+  TRAP_STUN_SEC,
   WAVE_1_ENEMY_COUNT,
   WAVE_CLEAR_TOOL_CHARGE,
   waveEnemyCount,
@@ -28,6 +37,7 @@ import {
   applyBrushRewrite,
   applyDivineTalisman,
   canUseDivineTalisman,
+  canUseTactical,
   countLockedCells,
   createGameState,
   drainSfxEvents,
@@ -42,6 +52,7 @@ import {
   setSpeedMult,
   stepGame,
   toggleSpeedMult,
+  useTactical,
 } from './engine';
 import { getPathLength, MAP_HULAOGUAN, rotate180, samplePath } from './maps';
 import type { Enemy, Side, SoldierItem } from './types';
@@ -1217,5 +1228,136 @@ describe('BossTrait mechanics, match stats, and getWaveProgress', () => {
     const pClear = getWaveProgress(statState);
     expect(pClear).toBeGreaterThan(0.85);
     expect(pClear).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)', () => {
+  it('ticks tactical cooldowns ONLY during battle (never in opening) and applies drill haste, trap snares, and 0.75x inkSpill slow', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    expect(state.phase).toBe('opening');
+    expect(state.sides.bottom.tacticals).toEqual(TACTICAL_INITIAL_CD);
+
+    // 开局阶段不扣战术冷却，也不可释放
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.tacticals.drill).toBe(TACTICAL_INITIAL_CD.drill);
+    expect(canUseTactical(state, 'bottom', 'drill')).toBe(false);
+
+    // 进入正式战斗后冷却开始递减
+    state.phase = 'battle';
+    state.sides.top.adouArrived = true;
+    state.sides.bottom.adouArrived = true;
+    state.wave = 1;
+    state.waveTimer = 99;
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.tacticals.drill).toBeCloseTo(TACTICAL_INITIAL_CD.drill - 0.05, 5);
+
+    // 1. 练兵符 (drill)：+28% 攻速持续 4.5s，重置冷却为 22s 并触发 tacticalUse SFX
+    state.sides.bottom.tacticals.drill = 0;
+    drainSfxEvents(state);
+    expect(canUseTactical(state, 'bottom', 'drill')).toBe(true);
+    expect(useTactical(state, 'bottom', 'drill', MAP_HULAOGUAN)).toBe(true);
+    expect(state.sides.bottom.hasteMult).toBeCloseTo(DRILL_HASTE_MULT, 5);
+    expect(state.sides.bottom.hasteTimer).toBeCloseTo(DRILL_DURATION_SEC, 5);
+    expect(state.sides.bottom.tacticals.drill).toBe(TACTICAL_COOLDOWNS.drill);
+    expect(
+      drainSfxEvents(state).some(
+        (ev) => ev.kind === 'tacticalUse' && ev.side === 'bottom' && ev.tacticalId === 'drill',
+      ),
+    ).toBe(true);
+
+    // 2. 陷阱 (trap)：布放在前排敌军前方，捕获经过的小兵 (2.4s) 与 Boss (1.0s)，耗尽 3 次充能后移除
+    const trapState = createGameState(MAP_HULAOGUAN);
+    trapState.phase = 'battle';
+    trapState.wave = 5;
+    trapState.waveTimer = 99;
+    trapState.sides.bottom.tacticals.trap = 0;
+    const eLead = makeEnemy(trapState, { hp: 200, maxHp: 200, speed: 0, pathDist: 5.0 });
+    trapState.enemies.push(eLead);
+    expect(useTactical(trapState, 'bottom', 'trap', MAP_HULAOGUAN)).toBe(true);
+    expect(trapState.traps.length).toBe(1);
+    const trap = trapState.traps[0];
+    expect(trap.pathDist).toBeCloseTo(6.1, 5);
+    expect(trap.charges).toBe(TRAP_CHARGES);
+
+    const e1 = makeEnemy(trapState, { hp: 200, maxHp: 200, speed: 0, pathDist: 6.0 });
+    const e2 = makeEnemy(trapState, { hp: 200, maxHp: 200, speed: 0, pathDist: 6.2 });
+    const boss = makeEnemy(trapState, {
+      hp: 500,
+      maxHp: 500,
+      speed: 0,
+      pathDist: 6.1,
+      isBoss: true,
+      char: '华雄',
+      bossTrait: 'brisk',
+    });
+    trapState.enemies.push(e1, e2, boss);
+    stepGame(trapState, 0.05, MAP_HULAOGUAN);
+    expect(e1.stunTimer).toBeCloseTo(TRAP_STUN_SEC, 5);
+    expect(e2.stunTimer).toBeCloseTo(TRAP_STUN_SEC, 5);
+    expect(boss.stunTimer).toBeCloseTo(TRAP_BOSS_STUN_SEC, 5);
+    // 3 次充能耗尽后自动清除陷阱
+    expect(trapState.traps.length).toBe(0);
+    expect(trapState.texts.some((t) => t.text === '陷落!')).toBe(true);
+
+    // 3. 擂台 (inkSpill)：对敌半场泼墨减速 5s，使敌方兵种与武将攻速 ×0.75
+    const inkState = createGameState(MAP_HULAOGUAN);
+    inkState.phase = 'battle';
+    inkState.wave = 1;
+    inkState.waveTimer = 99;
+    inkState.sides.bottom.tacticals.inkSpill = 0;
+    placeSoldier(inkState, 3, 2, '弓', 1);
+    const topBow = inkState.cells[2][3].occupant as SoldierItem;
+    topBow.atkTimer = 2.0;
+    const topHero = spawnFusedHero(inkState, 'top', 4, 2, '赵', '云');
+    topHero.atkTimer = 2.0;
+
+    expect(useTactical(inkState, 'bottom', 'inkSpill', MAP_HULAOGUAN)).toBe(true);
+    expect(inkState.sides.top.inkSlowTimer).toBeCloseTo(INK_SLOW_DURATION_SEC, 5);
+    expect(inkState.sides.bottom.tacticals.inkSpill).toBe(TACTICAL_COOLDOWNS.inkSpill);
+
+    stepGame(inkState, 0.05, MAP_HULAOGUAN);
+    expect(topBow.atkTimer).toBeCloseTo(2.0 - 0.05 * INK_SLOW_MULT, 5);
+    expect(topHero.atkTimer).toBeCloseTo(2.0 - 0.05 * INK_SLOW_MULT, 5);
+    expect(inkState.sides.top.inkSlowTimer).toBeCloseTo(INK_SLOW_DURATION_SEC - 0.05, 5);
+  });
+
+  it('lets top AI fairly activate drill, trap, and inkSpill with authentic opponentNotice banners', () => {
+    const rng = makeRng(33);
+
+    // 1. 顶部 AI 使用练兵符（己方路上 >=3 只敌军）→ 「敌方使用了练兵符」
+    const sDrill = createGameState(MAP_HULAOGUAN);
+    sDrill.phase = 'battle';
+    sDrill.wave = 1;
+    sDrill.sides.top.tacticals.drill = 0;
+    sDrill.enemies.push(
+      makeEnemy(sDrill, { side: 'top', pathDist: 2 }),
+      makeEnemy(sDrill, { side: 'top', pathDist: 3 }),
+      makeEnemy(sDrill, { side: 'top', pathDist: 4 }),
+    );
+    runAiStep(sDrill, 'top', MAP_HULAOGUAN, rng);
+    expect(sDrill.sides.top.hasteMult).toBeCloseTo(DRILL_HASTE_MULT, 5);
+    expect(sDrill.opponentNotice?.text).toBe('敌方使用了练兵符');
+
+    // 2. 顶部 AI 使用陷阱（敌军推进 >=5 且无陷阱）→ 「敌方使用了陷阱」
+    const sTrap = createGameState(MAP_HULAOGUAN);
+    sTrap.phase = 'battle';
+    sTrap.wave = 1;
+    sTrap.sides.top.tacticals.trap = 0;
+    sTrap.enemies.push(makeEnemy(sTrap, { side: 'top', pathDist: 6.2 }));
+    runAiStep(sTrap, 'top', MAP_HULAOGUAN, rng);
+    expect(sTrap.traps.some((t) => t.side === 'top')).toBe(true);
+    expect(sTrap.opponentNotice?.text).toBe('敌方使用了陷阱');
+
+    // 3. 顶部 AI 使用擂台（底部玩家有 >=3 个战力单位）→ 「敌方使用了擂台」并给底部挂上 5s 泼墨减速
+    const sInk = createGameState(MAP_HULAOGUAN);
+    sInk.phase = 'battle';
+    sInk.wave = 1;
+    sInk.sides.top.tacticals.inkSpill = 0;
+    placeSoldier(sInk, 2, 6, '刀', 1);
+    placeSoldier(sInk, 3, 6, '弓', 1);
+    spawnFusedHero(sInk, 'bottom', 2, 7, '赵', '云');
+    runAiStep(sInk, 'top', MAP_HULAOGUAN, rng);
+    expect(sInk.sides.bottom.inkSlowTimer).toBeCloseTo(INK_SLOW_DURATION_SEC, 5);
+    expect(sInk.opponentNotice?.text).toBe('敌方使用了擂台');
   });
 });

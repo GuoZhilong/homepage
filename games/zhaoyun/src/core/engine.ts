@@ -7,6 +7,8 @@ import {
   BOARD_ROWS,
   BOSS_KILL_BUNS,
   BRUSH_CHARGE_KILLS,
+  DRILL_DURATION_SEC,
+  DRILL_HASTE_MULT,
   HEART_LOSS_BUN_BONUS,
   HERO_ATTACK_XP,
   HERO_KILL_XP,
@@ -14,6 +16,8 @@ import {
   HERO_SKILL_PASSIVE_CHARGE_PER_SEC,
   INITIAL_BUNS,
   INITIAL_HEARTS,
+  INK_SLOW_DURATION_SEC,
+  INK_SLOW_MULT,
   MAX_HERO_LEVEL,
   MAX_SOLDIER_LEVEL,
   MINION_KILL_BUNS,
@@ -23,7 +27,13 @@ import {
   RECRUIT_COST_STEP,
   RECRUIT_WEIGHTS,
   SHOVEL_DIG_DURATION_SEC,
+  TACTICAL_COOLDOWNS,
+  TACTICAL_INITIAL_CD,
   TALISMAN_CHARGE_KILLS,
+  TRAP_BOSS_STUN_SEC,
+  TRAP_CHARGES,
+  TRAP_LIFE_SEC,
+  TRAP_STUN_SEC,
   WAVE_CLEAR_DELAY_SEC,
   WAVE_CLEAR_TOOL_CHARGE,
   WAVE_DURATION_SEC,
@@ -50,6 +60,7 @@ import type {
   SoldierItem,
   SoldierKind,
   SpawnEntry,
+  TacticalId,
 } from './types';
 import {
   HERO_CHAR_POOL,
@@ -90,6 +101,8 @@ const BOSS_TRAIT_CD: Record<BossTrait, number> = {
   warlord: 4.2,
 };
 
+const TACTICAL_IDS: readonly TacticalId[] = ['drill', 'trap', 'inkSpill'];
+
 const MAX_SFX_QUEUE = 96;
 
 /** 敌军刷出时的初始路径距离（避免重叠在木栅门格 (0,5)/(7,4) 之上） */
@@ -109,9 +122,11 @@ function createSideState(side: Side): SideState {
     spawnGateOpen: 0,
     brushCharge: 0,
     talismanCharge: 0,
+    tacticals: { ...TACTICAL_INITIAL_CD },
     hasteTimer: 0,
     hasteMult: 1,
     intimidateTimer: 0,
+    inkSlowTimer: 0,
     dangerPulse: 0,
     goalHitFlash: 0,
     speechBubble: { text: '护驾！护驾！', timer: 3.2 },
@@ -137,6 +152,7 @@ export function createGameState(map: MapDef = MAP_HULAOGUAN): GameState {
     cells: buildBoardCells(map),
     heroes: new Map(),
     enemies: [],
+    traps: [],
     projectiles: [],
     effects: [],
     texts: [],
@@ -998,6 +1014,137 @@ export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocat
   return true;
 }
 
+/* ---------- 局内 PvP 战术托盘（练兵符 / 陷阱 / 擂台）---------- */
+
+/** 校验指定战术当前是否可释放（需处于战斗阶段、未暂停、未分胜负且冷却归零） */
+export function canUseTactical(state: GameState, side: Side, id: TacticalId): boolean {
+  return (
+    state.phase === 'battle' &&
+    !state.paused &&
+    !state.winner &&
+    state.sides[side].tacticals[id] <= 0
+  );
+}
+
+/** 释放局内战术：练兵符（全军提速）/ 陷阱（路径陷坑定身）/ 擂台（向敌半场泼墨减速 5s） */
+export function useTactical(
+  state: GameState,
+  side: Side,
+  id: TacticalId,
+  map: MapDef = MAP_HULAOGUAN,
+): boolean {
+  if (!canUseTactical(state, side, id)) return false;
+  const s = state.sides[side];
+  const oppSide: Side = side === 'bottom' ? 'top' : 'bottom';
+  const centerX = BOARD_COLS / 2;
+  const ownCenterY = side === 'bottom' ? 7 : 3;
+  const oppCenterY = oppSide === 'bottom' ? 7 : 3;
+
+  if (id === 'drill') {
+    applyTeamHaste(s, DRILL_HASTE_MULT, DRILL_DURATION_SEC);
+    state.effects.push({
+      id: allocId(state),
+      kind: 'aura',
+      x: centerX,
+      y: ownCenterY,
+      radius: 3.4,
+      color: '#f5b82e',
+      life: 0.65,
+      maxLife: 0.65,
+    });
+    state.texts.push({
+      id: allocId(state),
+      x: centerX,
+      y: ownCenterY - 0.4,
+      vy: -0.75,
+      text: '练兵!',
+      color: '#ffd24c',
+      scale: 1.2,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+    if (side === 'top') {
+      state.opponentNotice = { text: '敌方使用了练兵符', timer: 2.2, maxTimer: 2.2 };
+    }
+  } else if (id === 'trap') {
+    const maxLen = getPathLength(map, side);
+    const sideEnemies = state.enemies.filter((e) => e.side === side && e.hp > 0);
+    let trapDist = 7.5;
+    if (sideEnemies.length > 0) {
+      const lead = sideEnemies.reduce((best, cur) => (cur.pathDist > best.pathDist ? cur : best));
+      trapDist = Math.max(ENEMY_SPAWN_DIST + 0.5, Math.min(maxLen - 1.2, lead.pathDist + 1.1));
+    }
+    state.traps.push({
+      id: allocId(state),
+      side,
+      pathDist: trapDist,
+      charges: TRAP_CHARGES,
+      maxCharges: TRAP_CHARGES,
+      life: TRAP_LIFE_SEC,
+      maxLife: TRAP_LIFE_SEC,
+      caughtIds: [],
+    });
+    const tp = samplePath(map, side, trapDist);
+    state.effects.push({
+      id: allocId(state),
+      kind: 'dust',
+      x: tp.x,
+      y: tp.y,
+      radius: 1.0,
+      color: '#9a8b78',
+      life: 0.45,
+      maxLife: 0.45,
+    });
+    state.texts.push({
+      id: allocId(state),
+      x: tp.x,
+      y: tp.y - 0.35,
+      vy: -0.75,
+      text: '布陷!',
+      color: '#e5e7eb',
+      scale: 1.1,
+      life: 0.85,
+      maxLife: 0.85,
+    });
+    if (side === 'top') {
+      state.opponentNotice = { text: '敌方使用了陷阱', timer: 2.2, maxTimer: 2.2 };
+    }
+  } else {
+    state.sides[oppSide].inkSlowTimer = Math.max(
+      state.sides[oppSide].inkSlowTimer,
+      INK_SLOW_DURATION_SEC,
+    );
+    state.effects.push({
+      id: allocId(state),
+      kind: 'inkSplatter',
+      x: centerX,
+      y: oppCenterY,
+      radius: 1.8,
+      color: '#1b1d1c',
+      life: 0.75,
+      maxLife: 0.75,
+    });
+    state.texts.push({
+      id: allocId(state),
+      x: centerX,
+      y: oppCenterY - 0.35,
+      vy: -0.75,
+      text: '泼墨!',
+      color: '#e5e7eb',
+      scale: 1.2,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+    if (side === 'top') {
+      state.opponentNotice = { text: '敌方使用了擂台', timer: 2.2, maxTimer: 2.2 };
+    }
+  }
+
+  s.tacticals[id] = TACTICAL_COOLDOWNS[id];
+  emitSfx(state, { kind: 'tacticalUse', side, tacticalId: id });
+  return true;
+}
+
 /* ---------- 波次与刷怪 ---------- */
 
 function buildWaveEntries(wave: number): SpawnEntry[] {
@@ -1146,10 +1293,14 @@ function findFurthestEnemyInRange(
 }
 
 function effectiveSideAspdMult(s: SideState): number {
+  let mult = s.hasteMult;
   if (s.intimidateTimer > 0 && s.hasteTimer <= 0) {
-    return s.hasteMult * 0.78;
+    mult *= 0.78;
   }
-  return s.hasteMult;
+  if (s.inkSlowTimer > 0) {
+    mult *= INK_SLOW_MULT;
+  }
+  return mult;
 }
 
 function applyTeamHaste(s: SideState, mult: number, duration: number): void {
@@ -1805,6 +1956,16 @@ function stepGameOnce(
     if (s.intimidateTimer > 0) {
       s.intimidateTimer = Math.max(0, s.intimidateTimer - dt);
     }
+    if (s.inkSlowTimer > 0) {
+      s.inkSlowTimer = Math.max(0, s.inkSlowTimer - dt);
+    }
+    if (state.phase === 'battle') {
+      for (const tid of TACTICAL_IDS) {
+        if (s.tacticals[tid] > 0) {
+          s.tacticals[tid] = Math.max(0, s.tacticals[tid] - dt);
+        }
+      }
+    }
     s.goalHitFlash = Math.max(0, s.goalHitFlash - dt * 2.5);
     if (s.speechBubble) {
       s.speechBubble.timer -= dt;
@@ -2050,6 +2211,47 @@ function stepGameOnce(
   state.sides.bottom.dangerPulse = botDanger
     ? (state.sides.bottom.dangerPulse + dt * 5) % (Math.PI * 2)
     : 0;
+
+  // 道路陷阱更新与触发（捕获经过的敌军并定身，耗尽次数或寿命后消失）
+  if (state.traps.length > 0) {
+    for (const trap of state.traps) {
+      trap.life -= dt;
+      if (trap.life <= 0 || trap.charges <= 0) continue;
+      for (const e of state.enemies) {
+        if (e.side !== trap.side || e.hp <= 0 || trap.charges <= 0) continue;
+        if (trap.caughtIds.includes(e.id)) continue;
+        if (Math.abs(e.pathDist - trap.pathDist) <= 0.45) {
+          applyStun(e, TRAP_STUN_SEC, TRAP_BOSS_STUN_SEC);
+          trap.caughtIds.push(e.id);
+          trap.charges -= 1;
+          const tp = enemyPos(map, e);
+          state.effects.push({
+            id: allocId(state),
+            kind: 'dust',
+            x: tp.x,
+            y: tp.y,
+            radius: 0.9,
+            color: '#8a7f70',
+            life: 0.42,
+            maxLife: 0.42,
+          });
+          state.texts.push({
+            id: allocId(state),
+            x: tp.x,
+            y: tp.y - 0.3,
+            vy: -0.75,
+            text: '陷落!',
+            color: '#e5e7eb',
+            scale: 1.05,
+            life: 0.85,
+            maxLife: 0.85,
+          });
+        }
+      }
+    }
+    state.traps = state.traps.filter((t) => t.charges > 0 && t.life > 0);
+  }
+
   state.enemies = state.enemies.filter((e) => e.hp > 0);
 
   // 胜负判定

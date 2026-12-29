@@ -3,12 +3,14 @@ import {
   applyBrushRewrite,
   applyDivineTalisman,
   canUseDivineTalisman,
+  canUseTactical,
   getBrushOptions,
   getCell,
   getRecruitCost,
   moveItem,
   previewDrop,
   recruit,
+  useTactical,
   type RngFn,
 } from './engine';
 import { getPath, type MapDef } from './maps';
@@ -238,6 +240,40 @@ export function runAiStep(
     if (bestRewrite) {
       applyBrushRewrite(state, side, { zone: 'board', ...bestRewrite.pos }, bestRewrite.value);
       return;
+    }
+  }
+
+  // 2.6 局内 PvP 战术（与玩家共享同一冷却：陷阱 / 练兵符 / 擂台）
+  if (state.phase === 'battle') {
+    const ownEnemies = state.enemies.filter((e) => e.side === side && e.hp > 0);
+    if (
+      canUseTactical(state, side, 'trap') &&
+      !state.traps.some((t) => t.side === side) &&
+      ownEnemies.some((e) => e.pathDist >= 5)
+    ) {
+      useTactical(state, side, 'trap', map);
+      return;
+    }
+    if (canUseTactical(state, side, 'drill') && ownEnemies.length >= 3) {
+      useTactical(state, side, 'drill', map);
+      return;
+    }
+    if (canUseTactical(state, side, 'inkSpill')) {
+      const oppSide: Side = side === 'top' ? 'bottom' : 'top';
+      let oppFighters = 0;
+      for (const h of state.heroes.values()) {
+        if (h.side === oppSide) oppFighters++;
+      }
+      for (let r = 0; r < BOARD_ROWS; r++) {
+        for (let c = 0; c < BOARD_COLS; c++) {
+          const cell = state.cells[r][c];
+          if (cell.owner === oppSide && cell.occupant?.type === 'soldier') oppFighters++;
+        }
+      }
+      if (oppFighters >= 3) {
+        useTactical(state, side, 'inkSpill', map);
+        return;
+      }
     }
   }
 
