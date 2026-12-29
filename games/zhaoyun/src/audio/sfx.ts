@@ -800,6 +800,30 @@ export class ProceduralSfx {
     });
   }
 
+  /** Soft warm wooden/ceramic pop chime when 农 harvests a steamed bun (player-only, rate-limited) */
+  public playBunHarvest(level = 1): void {
+    if (!this.canPlay('bunHarvest', 220, 'low')) return;
+    const notes = [PENTA.D5, PENTA.E5, PENTA.Fs5, PENTA.A5, PENTA.D6];
+    const base = notes[Math.max(0, Math.min(notes.length - 1, Math.floor(level) - 1))];
+    this.playTone({
+      type: 'sine',
+      freqStart: base * 0.85,
+      freqEnd: base,
+      duration: 0.085,
+      gain: 0.085,
+      attack: 0.004,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: base * 1.5,
+      duration: 0.11,
+      delay: 0.025,
+      gain: 0.05,
+      attack: 0.003,
+      filterFreq: 3200,
+    });
+  }
+
   /** Soft, tense wooden-clapper & low-drum double-tap when enemies pass 危 near Adou */
   public playDangerPulse(): void {
     if (!this.canPlay('dangerPulse', 1650, 'low')) return;
@@ -1324,6 +1348,9 @@ export class ProceduralSfx {
         break;
       case 'enemyKill':
         if (!isOpponent) this.playEnemyKill(Boolean(ev.isBoss));
+        break;
+      case 'bunHarvest':
+        if (!isOpponent) this.playBunHarvest(ev.level ?? 1);
         break;
       case 'bossSpawn':
         this.playBossSpawn();

@@ -923,6 +923,97 @@ export function drawHitStarburst(
   ctx.restore();
 }
 
+/**
+ * Hand-drawn earthy forest-olive calligraphy 「农」 with jaunty mini woven bamboo straw hat (斗笠),
+ * joyful bounce on bun harvest, and sleek 2.5px warm-gold bottom progress hairline when producing.
+ */
+export function drawPeasantGlyph(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  harvestPop = 0,
+  progressFrac = 0,
+  showProgress = false,
+  time = 0,
+): void {
+  const pop = Math.max(0, Math.min(1, harvestPop));
+  const bounce = Math.sin(pop * Math.PI);
+  const idleSway = showProgress ? Math.sin(time * 2.6 + cx * 0.05) * 0.04 : 0;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  // Sleek 2.5px warm-gold harvest progress hairline tucked along the very bottom edge of the tile
+  if (showProgress) {
+    const barW = size * 0.78;
+    const barH = 2.6;
+    const bx = -barW / 2;
+    const by = size * 0.415;
+    ctx.fillStyle = 'rgba(24, 22, 20, 0.24)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, barW, barH, 1.3);
+    ctx.fill();
+
+    const fillW = Math.max(0, Math.min(1, progressFrac)) * barW;
+    if (fillW > 0.5) {
+      ctx.fillStyle = pop > 0.15 ? '#ffe27a' : '#df9f24';
+      ctx.beginPath();
+      ctx.roundRect(bx, by, fillW, barH, 1.3);
+      ctx.fill();
+    }
+  }
+
+  // Bounce & gentle sway on harvest
+  ctx.translate(0, -bounce * size * 0.08);
+  ctx.scale(1 + bounce * 0.14, 1 - bounce * 0.06);
+
+  // Earthy forest-olive calligraphy 「农」
+  ctx.font = `bold ${Math.round(size * 0.64)}px ${CALLIGRAPHY}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = 'rgba(30, 28, 26, 0.34)';
+  ctx.strokeText('农', 0, size * 0.11);
+  ctx.fillStyle = '#4b6b3a';
+  ctx.fillText('农', 0, size * 0.11);
+
+  // Jaunty mini woven bamboo straw hat (斗笠) perched cleanly atop 农
+  ctx.save();
+  ctx.translate(-size * 0.03, -size * 0.21);
+  ctx.rotate(-0.11 + idleSway + bounce * 0.08);
+
+  const brimHalfW = size * 0.28;
+  const crownH = size * 0.15;
+
+  // Conical woven bamboo hat silhouette
+  ctx.fillStyle = '#d4b26a';
+  ctx.strokeStyle = '#1e1c1a';
+  ctx.lineWidth = 1.35;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-brimHalfW, size * 0.045);
+  ctx.quadraticCurveTo(0, -crownH * 1.15, 0, -crownH);
+  ctx.quadraticCurveTo(0, -crownH * 1.15, brimHalfW, size * 0.045);
+  ctx.quadraticCurveTo(0, size * 0.085, -brimHalfW, size * 0.045);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Warm shadowed underside rim & radial bamboo weave ribs
+  ctx.strokeStyle = 'rgba(116, 78, 26, 0.55)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(0, -crownH + 1);
+  ctx.lineTo(-brimHalfW * 0.52, size * 0.05);
+  ctx.moveTo(0, -crownH + 1);
+  ctx.lineTo(brimHalfW * 0.52, size * 0.05);
+  ctx.stroke();
+
+  ctx.restore();
+  ctx.restore();
+}
+
 export function drawShovelIcon(
   ctx: CanvasRenderingContext2D,
   cx: number,

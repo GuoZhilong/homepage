@@ -411,7 +411,9 @@ function openBrushPicker(loc: DragLocation, options: BrushOption[]): void {
     ? `改字笔 · 改写「${targetItem.char}」`
     : targetItem?.type === 'soldier'
       ? `改字笔 · 改写「${targetItem.kind}」`
-      : '改字笔 · 选择改写';
+      : targetItem?.type === 'peasant'
+        ? '改字笔 · 「农」转兵种'
+        : '改字笔 · 选择改写';
 
   brushPickerOptionsEl.innerHTML = '';
   for (const opt of options) {
@@ -1067,6 +1069,9 @@ function tryQuickBenchAction(index: number): boolean {
           else if (item.kind === '骑') score = countRoadNeighbors(c, r, 1.85) * 20;
           else if (item.kind === '枪') score = countRoadNeighbors(c, r, 2.35) * 15;
           else score = 100 - countRoadNeighbors(c, r, 1.55) * 12 + countRoadNeighbors(c, r, 3.5);
+        } else if (item.type === 'peasant') {
+          // 农: tuck onto safe inner backline tile so frontline combat tiles remain open
+          score = 120 - countRoadNeighbors(c, r, 1.55) * 22 - countRoadNeighbors(c, r, 2.35) * 4;
         } else {
           // heroChar: prefer safe inner tile with an empty unlocked horizontal neighbor ready for fusion
           const hasEmptyHoriz =

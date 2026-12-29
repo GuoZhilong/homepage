@@ -2,6 +2,7 @@ import {
   BOARD_COLS,
   BOARD_ROWS,
   MAX_HERO_LEVEL,
+  MAX_PEASANT_LEVEL,
   MAX_SOLDIER_LEVEL,
   RECRUIT_ANIM_DURATION_SEC,
 } from '../core/constants';
@@ -28,6 +29,7 @@ import {
   heroAspd,
   heroDamage,
   heroNextXp,
+  peasantInterval,
   resolveHeroPair,
   SOLDIER_STATS,
   soldierAspd,
@@ -42,6 +44,7 @@ import {
   drawHeroWeaponOverlay,
   drawHitStarburst,
   drawLevelBadge,
+  drawPeasantGlyph,
   drawShovelDigging,
   drawShovelIcon,
   drawSoldierGlyph,
@@ -101,7 +104,7 @@ export interface ToolDragVisualState {
 }
 
 export interface UnitInspectInfo {
-  kind: 'soldier' | 'heroChar' | 'hero' | 'shovel';
+  kind: 'soldier' | 'heroChar' | 'hero' | 'peasant' | 'shovel';
   portraitText: string;
   portraitColor: string;
   title: string;
@@ -1474,7 +1477,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  /** Return selected bottom-side soldier/heroChar location for merge-twin 升 highlights */
+  /** Return selected bottom-side soldier/heroChar/peasant location for merge-twin 升 highlights */
   private getSelectedMergeSource(
     state: GameState,
     selected: SelectedUnit | null,
@@ -1482,7 +1485,7 @@ export class GameRenderer {
     if (!selected) return null;
     if (selected.zone === 'bench') {
       const item = state.sides.bottom.bench[selected.index];
-      if (item && (item.type === 'soldier' || item.type === 'heroChar')) {
+      if (item && (item.type === 'soldier' || item.type === 'heroChar' || item.type === 'peasant')) {
         return { zone: 'bench', index: selected.index };
       }
       return null;
@@ -1493,7 +1496,7 @@ export class GameRenderer {
       cell &&
       cell.owner === 'bottom' &&
       occ &&
-      (occ.type === 'soldier' || occ.type === 'heroChar')
+      (occ.type === 'soldier' || occ.type === 'heroChar' || occ.type === 'peasant')
     ) {
       return { zone: 'board', c: selected.c, r: selected.r };
     }
@@ -1589,6 +1592,43 @@ export class GameRenderer {
               sideState.hasteTimer,
               sideState.hasteMult,
               r * 11 + c * 3,
+            );
+          }
+          drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
+          if (mergeSource && cell.owner === 'bottom' && !isSelected) {
+            const p = previewDrop(state, 'bottom', mergeSource, { zone: 'board', c, r });
+            if (p.valid && p.action === 'merge') {
+              this.drawMergeTwinCue(ctx, x, y, cs, cs, state.time);
+            }
+          }
+        } else if (occ.type === 'peasant') {
+          const interval = peasantInterval(occ.level);
+          const prog =
+            state.phase === 'battle'
+              ? Math.max(0, Math.min(1, 1 - occ.prodTimer / Math.max(0.1, interval)))
+              : 0;
+          drawPeasantGlyph(
+            ctx,
+            x + cs / 2,
+            y + cs / 2,
+            cs,
+            occ.harvestPop,
+            prog,
+            state.phase === 'battle',
+            state.time,
+          );
+          const sideState = state.sides[cell.owner];
+          if (sideState.hasteTimer > 0) {
+            this.drawHasteWindWisps(
+              ctx,
+              x,
+              y,
+              cs,
+              cs,
+              state.time,
+              sideState.hasteTimer,
+              sideState.hasteMult,
+              r * 13 + c * 5,
             );
           }
           drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
@@ -2885,7 +2925,7 @@ export class GameRenderer {
               w: cs,
               h: cs,
             };
-            if (occ?.type === 'soldier' || occ?.type === 'heroChar') {
+            if (occ?.type === 'soldier' || occ?.type === 'heroChar' || occ?.type === 'peasant') {
               previewLevel = occ.level;
             }
           }
@@ -2895,7 +2935,10 @@ export class GameRenderer {
             targetPt = { x: slot.x + slot.w / 2, y: slot.y + slot.h / 2 };
             bracketRect = { x: slot.x, y: slot.y, w: slot.w, h: slot.h };
             const item = state.sides.bottom.bench[hover.index];
-            if (item && (item.type === 'soldier' || item.type === 'heroChar')) {
+            if (
+              item &&
+              (item.type === 'soldier' || item.type === 'heroChar' || item.type === 'peasant')
+            ) {
               previewLevel = item.level;
             }
           }
@@ -3331,6 +3374,9 @@ export class GameRenderer {
     } else if (item.type === 'heroChar') {
       drawHeroCharGlyph(ctx, x + size / 2, y + size / 2, size, item.char, false, time);
       drawLevelBadge(ctx, x, y, size, item.level, '#181614');
+    } else if (item.type === 'peasant') {
+      drawPeasantGlyph(ctx, x + size / 2, y + size / 2, size, 0, 0, false, time);
+      drawLevelBadge(ctx, x, y, size, item.level, '#181614');
     } else {
       drawShovelIcon(ctx, x + size / 2, y + size / 2, size);
     }
@@ -3465,6 +3511,20 @@ export function getUnitInspectInfo(
       };
     }
 
+    if (item.type === 'peasant') {
+      const interval = peasantInterval(item.level).toFixed(1);
+      return {
+        kind: 'peasant',
+        portraitText: '农',
+        portraitColor: '#4b6b3a',
+        title: `农Lv.${item.level}(产粮)`,
+        maxLabel: `满级${MAX_PEASANT_LEVEL}级`,
+        statLine: `产速: 每 ${interval}s +1包子`,
+        subNote: '放置后排持续产包子，可用神兵升级',
+        accent: '#4b6b3a',
+      };
+    }
+
     return {
       kind: 'shovel',
       portraitText: '',
@@ -3508,6 +3568,20 @@ export function getUnitInspectInfo(
       statLine: '需横向拼出武将名激活',
       subNote: `可合成：${names}`,
       accent: '#f2b824',
+    };
+  }
+
+  if (occ.type === 'peasant') {
+    const interval = peasantInterval(occ.level).toFixed(1);
+    return {
+      kind: 'peasant',
+      portraitText: '农',
+      portraitColor: '#4b6b3a',
+      title: `农Lv.${occ.level}(产粮)`,
+      maxLabel: `满级${MAX_PEASANT_LEVEL}级`,
+      statLine: `产速: 每 ${interval}s +1包子`,
+      subNote: '放置后排持续产包子，可用神兵升级',
+      accent: '#4b6b3a',
     };
   }
 
