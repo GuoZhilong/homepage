@@ -25,8 +25,9 @@ export interface BoardLayout {
 export function computeLayout(width: number, height: number): BoardLayout {
   // Full-width edge-to-edge 8×10 board matching original 9:16 mobile layout
   const padX = Math.max(1, Math.min(2, Math.floor(width * 0.004)));
-  const minHeader = Math.round(Math.max(52, Math.min(68, height * 0.082)));
-  const minFooter = Math.round(Math.max(178, height * 0.262));
+  const compact = height <= 700 || width <= 390;
+  const minHeader = Math.round(Math.max(58, Math.min(68, height * 0.088)));
+  const minFooter = Math.round(Math.max(168, height * 0.262));
 
   const availW = width - padX * 2;
   const availH = height - minHeader - minFooter;
@@ -74,11 +75,12 @@ export function computeLayout(width: number, height: number): BoardLayout {
     });
   }
 
-  const recruitGap = Math.max(8, Math.round(cellSize * 0.17));
+  const recruitGap = Math.max(compact ? 7 : 8, Math.round(cellSize * 0.17));
   const recruitTopY = benchY + benchSlotSize + recruitGap;
-  const recruitRowH = 58;
-  const tacticalGap = 8;
-  const tacticalTopY = Math.min(height - 44, recruitTopY + recruitRowH + tacticalGap);
+  const recruitRowH = compact ? 52 : 58;
+  const tacticalGap = compact ? 7 : 8;
+  const tacHeight = compact ? 38 : 44;
+  const tacticalTopY = Math.min(height - tacHeight, recruitTopY + recruitRowH + tacticalGap);
 
   return {
     width,

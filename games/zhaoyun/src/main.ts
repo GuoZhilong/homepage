@@ -1755,6 +1755,9 @@ function loop(ts: number): void {
 
   stepGame(state, rawDt, currentMap, runAiStep);
   flushSfx();
+  if (!state.paused && !state.winner && state.sides.bottom.dangerPulse > 0) {
+    sfx.playDangerPulse();
+  }
 
   renderer.render(state, drag, selected, currentMap, activeTool, toolDrag);
   updateHud();

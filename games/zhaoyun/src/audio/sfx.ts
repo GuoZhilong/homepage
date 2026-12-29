@@ -800,6 +800,57 @@ export class ProceduralSfx {
     });
   }
 
+  /** Soft, tense wooden-clapper & low-drum double-tap when enemies pass 危 near Adou */
+  public playDangerPulse(): void {
+    if (!this.canPlay('dangerPulse', 1650, 'low')) return;
+    // First muted drum + wooden clapper (梆子) beat
+    this.playTone({
+      type: 'sine',
+      freqStart: 94,
+      freqEnd: 56,
+      duration: 0.11,
+      gain: 0.14,
+      attack: 0.004,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: 690,
+      freqEnd: 460,
+      duration: 0.032,
+      gain: 0.075,
+      attack: 0.002,
+      filterFreq: 1800,
+    });
+    this.playNoise({
+      duration: 0.022,
+      gain: 0.045,
+      filterType: 'bandpass',
+      freqStart: 1450,
+      q: 2.6,
+    });
+
+    // Second softer heartbeat echo
+    this.playTone({
+      type: 'sine',
+      freqStart: 88,
+      freqEnd: 52,
+      duration: 0.12,
+      delay: 0.16,
+      gain: 0.11,
+      attack: 0.004,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: 640,
+      freqEnd: 420,
+      duration: 0.03,
+      delay: 0.16,
+      gain: 0.06,
+      attack: 0.002,
+      filterFreq: 1600,
+    });
+  }
+
   /** Urgent alert when Adou takes damage and loses a heart */
   public playAdouHit(isOpponent = false): void {
     if (!this.canPlay(isOpponent ? 'adouHitOpp' : 'adouHit', 140, isOpponent ? 'normal' : 'high')) {
