@@ -295,6 +295,98 @@
       </button>
     </div>
 
+    <section id="lobby-screen" class="lobby-screen" aria-label="出征大厅">
+      <div class="lobby-scroll">
+        <div class="lobby-header">
+          <div class="lobby-title-row">
+            <h1 class="lobby-title">赵云与阿斗</h1>
+            <span class="lobby-seal" aria-hidden="true">字战三国</span>
+          </div>
+          <p class="lobby-subtitle">组字合将 · 护卫阿斗 · 智斗强敌</p>
+        </div>
+
+        <div class="lobby-status-bar" aria-label="将领资历">
+          <div class="lobby-rank-block">
+            <div class="lobby-rank-top">
+              <span id="lobby-rank-seal" class="lobby-rank-seal">官</span>
+              <span id="lobby-rank-title" class="lobby-rank-title">新兵</span>
+            </div>
+            <div class="lobby-rank-track">
+              <div id="lobby-rank-bar" class="lobby-rank-fill"></div>
+            </div>
+            <div id="lobby-rank-text" class="lobby-rank-text">0/60 功勋 → 伍长</div>
+          </div>
+          <div class="lobby-currency-col">
+            <div class="lobby-stat-chip gold" aria-label="金币">
+              <span class="coin-dot" aria-hidden="true">金</span>
+              <span id="lobby-gold">0</span>
+            </div>
+            <div class="lobby-stat-chip wins" aria-label="胜场">
+              <span id="lobby-wins">0胜</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-section">
+          <div class="lobby-section-head">
+            <span class="lobby-section-title">选择战场</span>
+            <span class="lobby-section-tip">1v1 对称水墨战局</span>
+          </div>
+          <div id="lobby-map-cards" class="lobby-map-cards" role="radiogroup" aria-label="选择出征战场"></div>
+        </div>
+
+        <div class="lobby-actions">
+          <button id="lobby-play-btn" class="lobby-play-btn" type="button">
+            <span class="lobby-play-title">出征作战</span>
+          </button>
+          <div class="lobby-util-row">
+            <button id="lobby-guide-btn" class="lobby-util-btn" type="button">玩法指南</button>
+            <button id="lobby-recipes-btn" class="lobby-util-btn" type="button">武将配方 (12将)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div id="guide-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="玩法指南">
+      <div class="modal guide-modal-box">
+        <div class="recipes-head">
+          <h3 class="recipes-title">玩法指南 · 字战三国</h3>
+          <button id="guide-close-btn" class="recipes-back-btn" type="button">关闭</button>
+        </div>
+        <div class="guide-cards">
+          <div class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">壹</span>
+              <span class="guide-card-title">守卫阿斗 · 击溃敌阵</span>
+            </div>
+            <p class="guide-card-text">棋盘下方由你镇守，上方由敌军驻守。击退来袭「兵」与将领 Boss，保护右侧阿斗「斗」的红心，令敌方阿斗失守即获大捷！</p>
+          </div>
+          <div class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">贰</span>
+              <span class="guide-card-title">征兵布阵 · 合成开垦</span>
+            </div>
+            <p class="guide-card-text">消耗包子点击「征兵」刷新 5 格营帐，可得兵种（刀/弓/枪/骑）、金色武将单字、产包子「农」与「铁铲」。拖上白格作战、同级合成升级、铁铲开垦暗格，双击营帐可快派/合并！</p>
+          </div>
+          <div class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">叁</span>
+              <span class="guide-card-title">组字合将 · 觉醒神兵</span>
+            </div>
+            <p class="guide-card-text">单个金色武将字（如「赵」「云」）会休眠不攻击。将同名武将两字左右横向相邻摆放，立即合体觉醒 2 格名将（金将/紫将），释放专属神兵绝技！</p>
+          </div>
+          <div class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">肆</span>
+              <span class="guide-card-title">妙计锦囊 · 逆转战局</span>
+            </div>
+            <p class="guide-card-text">击敌积攒左侧「笔」（改写单字/兵种/改农）与右侧「神兵」（单位直升1级，可点击或拖出）；下方 4 大战术「练兵/金铲/陷阱/擂台」冷却就绪即可发动！</p>
+          </div>
+        </div>
+        <button id="guide-ok-btn" class="modal-btn primary guide-ok-btn" type="button">知道了</button>
+      </div>
+    </div>
+
     <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
       <div class="modal">
         <div id="modal-main-view">
@@ -316,6 +408,31 @@
               <span id="stat-bosses" class="modal-stat-val">0</span>
             </div>
           </div>
+          <div id="modal-settlement" class="modal-settlement hidden">
+            <div class="settlement-head">
+              <span class="settlement-title">本局结算</span>
+              <span id="settlement-rankup" class="settlement-rankup hidden">官阶晋升！</span>
+            </div>
+            <div class="settlement-rewards">
+              <div class="settlement-reward-chip gold">
+                <span class="coin-dot sm" aria-hidden="true">金</span>
+                <span id="settlement-gold">+0</span>
+                <span class="settlement-unit">金币</span>
+              </div>
+              <div class="settlement-reward-chip merit">
+                <span class="merit-dot sm" aria-hidden="true">勋</span>
+                <span id="settlement-merit">+0</span>
+                <span class="settlement-unit">功勋</span>
+              </div>
+            </div>
+            <div class="settlement-rank-row">
+              <span id="settlement-rank-badge" class="settlement-rank-badge">新兵</span>
+              <div class="settlement-rank-track">
+                <div id="settlement-rank-fill" class="settlement-rank-fill"></div>
+              </div>
+              <span id="settlement-rank-text" class="settlement-rank-text">0/60</span>
+            </div>
+          </div>
           <div id="map-selector" class="map-selector" role="radiogroup" aria-label="选择战场">
             <div class="map-selector-label">切换战场</div>
             <div id="map-selector-pills" class="map-selector-pills"></div>
@@ -324,6 +441,7 @@
             <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
             <button id="recipes-btn" class="modal-btn secondary" type="button">武将配方 (12将)</button>
             <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
+            <button id="lobby-return-btn" class="modal-btn lobby-return-btn" type="button">返回大厅</button>
           </div>
           <div id="modal-controls-hint" class="modal-controls-hint hidden">
             双击营帐快派/合并 · 空格征兵<br />

@@ -12,7 +12,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #1b211d;
+  background: radial-gradient(ellipse at 50% 42%, #2c352f 0%, #1d2420 55%, #121714 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -25,7 +25,17 @@ body {
   position: relative;
   overflow: hidden;
   background: #b6beb2;
-  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.62);
+}
+
+@media (min-width: 520px) {
+  #app {
+    border-left: 2px solid rgba(226, 218, 198, 0.24);
+    border-right: 2px solid rgba(226, 218, 198, 0.24);
+    box-shadow:
+      0 0 0 1px rgba(20, 22, 20, 0.72),
+      0 22px 64px rgba(0, 0, 0, 0.68);
+  }
 }
 
 #game {
@@ -146,6 +156,9 @@ body {
 .tac-btn:focus-visible,
 .brush-opt:focus-visible,
 .map-pill:focus-visible,
+.lobby-map-card:focus-visible,
+.lobby-play-btn:focus-visible,
+.lobby-util-btn:focus-visible,
 .modal-btn:focus-visible {
   outline: 2px solid #d68a3c;
   outline-offset: 2px;
@@ -1200,10 +1213,10 @@ body {
 }
 
 .modal {
-  width: 82%;
-  max-width: 316px;
-  max-height: 82%;
-  padding: 20px 18px 18px;
+  width: 84%;
+  max-width: 326px;
+  max-height: 88%;
+  padding: 18px 16px 16px;
   border-radius: 9px;
   border: 3px solid #1e1c1a;
   background: #f6f4eb;
@@ -1211,7 +1224,7 @@ body {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .modal-badge {
@@ -1358,18 +1371,18 @@ body {
 .modal-actions {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .modal-btn {
   touch-action: manipulation;
-  padding: 9px 16px;
+  padding: 8px 14px;
   border-radius: 7px;
   border: 2px solid #1e1c1a;
   background: #d8ddd4;
   color: #1e1c1a;
   font-family: inherit;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
   cursor: pointer;
   transition: transform 0.08s ease, filter 0.12s ease;
@@ -1383,6 +1396,590 @@ body {
 .modal-btn.secondary {
   background: #e6ddc4;
   color: #3a2e18;
+}
+
+.modal-btn.lobby-return-btn {
+  background: #ece7d9;
+  color: #3f3830;
+}
+
+/* ---------- Match End Settlement Block (本局结算) ---------- */
+.modal-settlement {
+  margin: -4px 0 12px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1.8px solid #1e1c1a;
+  background: linear-gradient(180deg, #efe9da 0%, #e4decb 100%);
+  text-align: left;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.settlement-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+
+.settlement-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #5c5347;
+  letter-spacing: 0.6px;
+}
+
+.settlement-rankup {
+  padding: 1.5px 7px;
+  border-radius: 8px;
+  background: #c83e2b;
+  border: 1.2px solid #1e1c1a;
+  color: #fff6e0;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.settlement-rewards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.settlement-reward-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  border: 1.4px solid rgba(30, 28, 26, 0.35);
+  background: #fbfaf4;
+  font-size: 14px;
+  font-weight: 900;
+  color: #1e1c1a;
+}
+
+.settlement-unit {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b6154;
+}
+
+.coin-dot,
+.merit-dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.4px solid #1e1c1a;
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
+  font-size: 10px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.coin-dot {
+  background: linear-gradient(180deg, #ffe787 0%, #e09c1f 100%);
+  color: #3a2304;
+}
+
+.merit-dot {
+  background: linear-gradient(180deg, #d8644c 0%, #a63022 100%);
+  color: #fff6e0;
+}
+
+.coin-dot.sm,
+.merit-dot.sm {
+  width: 15px;
+  height: 15px;
+  font-size: 9px;
+}
+
+.settlement-rank-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settlement-rank-badge {
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  border: 1.2px solid #1e1c1a;
+  background: #7c3aed;
+  color: #fffaf0;
+  font-size: 10.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.settlement-rank-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(30, 28, 26, 0.16);
+  border: 1px solid rgba(30, 28, 26, 0.45);
+  overflow: hidden;
+}
+
+.settlement-rank-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #c83e2b 0%, #e5a418 100%);
+  transition: width 0.25s ease;
+}
+
+.settlement-rank-text {
+  font-size: 10px;
+  font-weight: 800;
+  color: #5c5347;
+  white-space: nowrap;
+}
+
+/* ---------- Ink-Wash Title / Lobby Screen (出征大厅) ---------- */
+.lobby-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 14px 14px 16px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(246, 243, 233, 0.96) 0%, rgba(226, 230, 221, 0.97) 58%, rgba(190, 198, 187, 0.98) 100%);
+  overflow-y: auto;
+}
+
+.lobby-scroll {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 14px 14px;
+  border-radius: 10px;
+  border: 2.6px solid #1e1c1a;
+  background:
+    radial-gradient(circle at 82% 14%, rgba(200, 62, 43, 0.06), transparent 46%),
+    linear-gradient(180deg, #f6f3e9 0%, #ebe7da 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.55),
+    0 8px 26px rgba(24, 28, 24, 0.24);
+}
+
+.lobby-header {
+  text-align: center;
+  padding: 6px 0 4px;
+  border-bottom: 1.5px solid rgba(30, 28, 26, 0.16);
+}
+
+.lobby-title-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lobby-title {
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  line-height: 1.05;
+  color: #181614;
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.72);
+}
+
+.lobby-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding: 3px 2px;
+  border-radius: 3px;
+  border: 1.5px solid #8a1f16;
+  background: #c83e2b;
+  color: #fff6e0;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.08;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: 0.5px;
+  box-shadow: 0 1px 3px rgba(138, 31, 22, 0.32);
+}
+
+.lobby-subtitle {
+  margin-top: 6px;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  color: #5c5347;
+}
+
+.lobby-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 2px solid #1e1c1a;
+  background: linear-gradient(180deg, #e5e0d0 0%, #dbd6c6 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.lobby-rank-block {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lobby-rank-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lobby-rank-seal {
+  width: 18px;
+  height: 18px;
+  border-radius: 3.5px;
+  border: 1.4px solid #1e1c1a;
+  background: #6b7280;
+  color: #fffaf0;
+  font-size: 11px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lobby-rank-title {
+  font-size: 16px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1;
+}
+
+.lobby-rank-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(30, 28, 26, 0.16);
+  border: 1.2px solid #1e1c1a;
+  overflow: hidden;
+}
+
+.lobby-rank-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #c83e2b 0%, #e5a418 100%);
+  transition: width 0.25s ease;
+}
+
+.lobby-rank-text {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #5a5247;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-currency-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.lobby-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2.5px 9px 2.5px 5px;
+  border-radius: 12px;
+  border: 1.6px solid #1e1c1a;
+  background: #f6f4eb;
+  font-family: sans-serif;
+  font-size: 13px;
+  font-weight: 900;
+  color: #1e1c1a;
+}
+
+.lobby-stat-chip.wins {
+  padding: 2px 9px;
+  background: #d8ddd4;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  color: #354138;
+}
+
+.lobby-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lobby-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.lobby-section-title {
+  font-size: 16px;
+  font-weight: 900;
+  color: #1e1c1a;
+}
+
+.lobby-section-tip {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b6458;
+}
+
+.lobby-map-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lobby-map-card {
+  width: 100%;
+  touch-action: manipulation;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 2px solid #1e1c1a;
+  background: linear-gradient(180deg, #faf8f1 0%, #ede9db 100%);
+  box-shadow: 0 2.5px 0 #1e1c1a;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-family: inherit;
+  transition: transform 0.08s ease, box-shadow 0.12s ease, background 0.14s ease;
+}
+
+.lobby-map-card:active {
+  transform: translateY(1.5px) scale(0.99);
+}
+
+.lobby-map-card.active {
+  border-color: #1e1c1a;
+  background: linear-gradient(180deg, #fff8e2 0%, #f3dfb0 100%);
+  box-shadow:
+    0 2.5px 0 #1e1c1a,
+    inset 0 0 0 2px #d98d2b;
+}
+
+.lobby-map-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.lobby-map-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lobby-map-name {
+  font-size: 19px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1.05;
+}
+
+.lobby-map-seal {
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #c83e2b;
+  border: 1px solid #1e1c1a;
+  color: #fff6e0;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 9.5px;
+  font-weight: 900;
+}
+
+.lobby-map-hint {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #5c5448;
+}
+
+.lobby-map-rec {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.lobby-map-wave {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #3a3228;
+}
+
+.lobby-map-wins {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #a85226;
+}
+
+.lobby-map-fresh {
+  font-size: 11px;
+  font-weight: 700;
+  color: #82796a;
+}
+
+.lobby-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 2px;
+}
+
+.lobby-play-btn {
+  width: 100%;
+  touch-action: manipulation;
+  padding: 12px 16px;
+  border-radius: 9px;
+  border: 2.6px solid #1e1c1a;
+  background: linear-gradient(180deg, #d59163 0%, #bc7548 68%, #a35e36 100%);
+  box-shadow:
+    0 4px 0 #26221e,
+    0 6px 14px rgba(150, 82, 42, 0.32),
+    inset 0 2px 0 rgba(255, 226, 194, 0.38);
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.08s ease, filter 0.14s ease;
+}
+
+.lobby-play-btn:active {
+  transform: translateY(2.5px) scale(0.985);
+  box-shadow: 0 1.5px 0 #26221e;
+}
+
+@media (hover: hover) {
+  .lobby-play-btn:hover {
+    filter: brightness(1.05);
+  }
+}
+
+.lobby-play-title {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 5px;
+  color: #ffffff;
+  -webkit-text-stroke: 3px #181614;
+  paint-order: stroke fill;
+}
+
+.lobby-util-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+
+.lobby-util-btn {
+  touch-action: manipulation;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 2px solid #1e1c1a;
+  background: linear-gradient(180deg, #e7e2d3 0%, #d5d9cf 100%);
+  box-shadow: 0 2.5px 0 #1e1c1a;
+  color: #1e1c1a;
+  font-family: inherit;
+  font-size: 14.5px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.lobby-util-btn:active {
+  transform: translateY(1.5px) scale(0.97);
+}
+
+/* ---------- Scrollable Ink-Paper How-To-Play Guide Modal ---------- */
+.guide-modal-box {
+  width: 88%;
+  max-width: 356px;
+  max-height: 86%;
+  text-align: left;
+  padding: 16px 15px 14px;
+}
+
+.guide-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 2px;
+  margin-bottom: 12px;
+}
+
+.guide-card {
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1.6px solid rgba(30, 28, 26, 0.34);
+  border-left: 3.5px solid #b86c40;
+  background: #fbfaf4;
+}
+
+.guide-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+}
+
+.guide-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1.3px solid #1e1c1a;
+  background: #c83e2b;
+  color: #fff6e0;
+  font-size: 11px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.guide-card-title {
+  font-size: 15px;
+  font-weight: 900;
+  color: #181614;
+}
+
+.guide-card-text {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.48;
+  color: #463f36;
+}
+
+.guide-ok-btn {
+  width: 100%;
+  flex-shrink: 0;
 }
 
 .modal-btn:active {
@@ -1661,5 +2258,53 @@ body {
 
   .tac-cd-veil {
     font-size: 11.5px;
+  }
+
+  .lobby-screen {
+    padding: 8px 9px 10px;
+  }
+
+  .lobby-scroll {
+    padding: 10px 10px 10px;
+    gap: 8px;
+  }
+
+  .lobby-title {
+    font-size: 28px;
+    letter-spacing: 2px;
+  }
+
+  .lobby-subtitle {
+    margin-top: 3px;
+    font-size: 11px;
+  }
+
+  .lobby-status-bar {
+    padding: 7px 9px;
+  }
+
+  .lobby-map-cards {
+    gap: 6px;
+  }
+
+  .lobby-map-card {
+    padding: 7px 10px;
+  }
+
+  .lobby-map-name {
+    font-size: 17px;
+  }
+
+  .lobby-play-btn {
+    padding: 9px 14px;
+  }
+
+  .lobby-play-title {
+    font-size: 21px;
+  }
+
+  .lobby-util-btn {
+    padding: 7px 8px;
+    font-size: 13.5px;
   }
 }

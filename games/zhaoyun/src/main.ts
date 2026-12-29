@@ -22,9 +22,17 @@ import {
   toggleSpeedMult,
   useTactical,
 } from './core/engine';
-import { ALL_MAPS, getPath, MAP_HULAOGUAN, type MapDef } from './core/maps';
+import { ALL_MAPS, getMapById, getPath, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import { HERO_RECIPES } from './core/units';
+import {
+  loadProfile,
+  markTutorialSeen,
+  setSelectedMap,
+  settleMatch,
+  type MatchSettlement,
+  type PlayerProfile,
+} from './meta/index';
 import {
   GameRenderer,
   getHeroFuseHint,
@@ -35,6 +43,7 @@ import {
   type ToolDragVisualState,
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
+import { createLobbyController } from './ui/lobby';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const bunPillEl = document.getElementById('bun-pill') as HTMLElement;
@@ -112,55 +121,21 @@ const modalStatsEl = document.getElementById('modal-stats') as HTMLElement;
 const statKillsEl = document.getElementById('stat-kills')!;
 const statHeroesEl = document.getElementById('stat-heroes')!;
 const statBossesEl = document.getElementById('stat-bosses')!;
+const mapSelectorEl = document.getElementById('map-selector') as HTMLElement;
 const mapSelectorPillsEl = document.getElementById('map-selector-pills') as HTMLElement;
 const modalControlsHintEl = document.getElementById('modal-controls-hint') as HTMLElement;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
+const lobbyReturnBtn = document.getElementById('lobby-return-btn') as HTMLButtonElement;
 
-const RECORDS_STORAGE_KEY = 'zhaoyun_records_v1';
-
-interface MapRecord {
-  bestWave: number;
-  wins: number;
-}
-
-type MapRecords = Record<string, MapRecord>;
-
-function loadMapRecords(): MapRecords {
-  try {
-    const raw = window.localStorage.getItem(RECORDS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const out: MapRecords = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (v && typeof v === 'object') {
-        const rec = v as { bestWave?: unknown; wins?: unknown };
-        const bestWave = typeof rec.bestWave === 'number' && Number.isFinite(rec.bestWave) ? Math.max(0, Math.floor(rec.bestWave)) : 0;
-        const wins = typeof rec.wins === 'number' && Number.isFinite(rec.wins) ? Math.max(0, Math.floor(rec.wins)) : 0;
-        out[k] = { bestWave, wins };
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function saveMapRecords(records: MapRecords): void {
-  try {
-    window.localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    // Ignore storage errors in private/sandboxed environments
-  }
-}
-
-const mapRecords: MapRecords = loadMapRecords();
-let matchRecordSaved = false;
-let isNewRecordThisMatch = false;
+let profile: PlayerProfile = loadProfile();
+let appMode: 'lobby' | 'battle' = 'lobby';
+let recipesOpenedFromLobby = false;
+let matchSettled = false;
+let lastSettlement: MatchSettlement | null = null;
 
 function renderModalRecord(showNewBadge: boolean): void {
-  const rec = mapRecords[currentMap.id];
+  const rec = profile.mapRecords[currentMap.id];
   if (!rec || rec.bestWave <= 0) {
     modalRecordEl.classList.add('hidden');
     return;
@@ -169,7 +144,7 @@ function renderModalRecord(showNewBadge: boolean): void {
   const text = document.createElement('span');
   text.textContent = `最佳 第${rec.bestWave}波 · ${rec.wins}胜`;
   modalRecordEl.appendChild(text);
-  if (showNewBadge && isNewRecordThisMatch) {
+  if (showNewBadge && lastSettlement?.isNewBestWave) {
     const badge = document.createElement('span');
     badge.className = 'record-new-tag';
     badge.textContent = '新纪录!';
@@ -179,7 +154,7 @@ function renderModalRecord(showNewBadge: boolean): void {
 }
 
 const renderer = new GameRenderer(canvas);
-let currentMap: MapDef = MAP_HULAOGUAN;
+let currentMap: MapDef = getMapById(profile.selectedMapId);
 let state: GameState = createGameState(currentMap);
 let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
@@ -1052,28 +1027,47 @@ function updateHud(): void {
     if (!drag && selected) selected = null;
   }
 
-  const overlayKey = state.winner
-    ? `win:${state.winner}:${state.wave}:${state.stats.kills.bottom}:${state.stats.heroesFused.bottom}:${state.stats.bossesSlain.bottom}`
-    : state.paused
-      ? `pause:${state.mapName}:${state.wave}`
-      : 'none';
+  const overlayKey =
+    appMode === 'lobby'
+      ? recipesOpenedFromLobby
+        ? 'lobby:recipes'
+        : 'lobby:hidden'
+      : state.winner
+        ? `win:${state.winner}:${state.wave}:${state.stats.kills.bottom}:${state.stats.heroesFused.bottom}:${state.stats.bossesSlain.bottom}`
+        : state.paused
+          ? `pause:${state.mapName}:${state.wave}`
+          : 'none';
   if (overlayKey !== lastOverlayKey) {
     lastOverlayKey = overlayKey;
-    if (state.winner) {
+    if (appMode === 'lobby') {
+      cancelActiveDrag();
+      clearActiveTool();
+      lobby.renderSettlement(null);
+      if (recipesOpenedFromLobby) {
+        showModalRecipesView();
+        overlayEl.classList.remove('hidden');
+      } else {
+        showModalMainView();
+        overlayEl.classList.add('hidden');
+      }
+    } else if (state.winner) {
       cancelActiveDrag();
       clearActiveTool();
       showModalMainView();
       const win = state.winner === 'bottom';
       const reachedWave = Math.max(1, state.wave);
-      if (!matchRecordSaved) {
-        matchRecordSaved = true;
-        const prev = mapRecords[currentMap.id] ?? { bestWave: 0, wins: 0 };
-        isNewRecordThisMatch = reachedWave > prev.bestWave;
-        mapRecords[currentMap.id] = {
-          bestWave: Math.max(prev.bestWave, reachedWave),
-          wins: prev.wins + (win ? 1 : 0),
-        };
-        saveMapRecords(mapRecords);
+      if (!matchSettled) {
+        matchSettled = true;
+        lastSettlement = settleMatch(profile, {
+          mapId: currentMap.id,
+          won: win,
+          wave: reachedWave,
+          kills: state.stats.kills.bottom,
+          heroesFused: state.stats.heroesFused.bottom,
+          bossesSlain: state.stats.bossesSlain.bottom,
+        });
+        profile = lastSettlement.profile;
+        lobby.sync(profile);
       }
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.remove('hidden', 'win', 'lose');
@@ -1082,28 +1076,35 @@ function updateHud(): void {
       modalTitleEl.textContent = win ? '大捷！护住阿斗' : '阿斗失守';
       modalSubEl.textContent = `战至第 ${reachedWave} 波`;
       renderModalRecord(true);
+      lobby.renderSettlement(lastSettlement);
       statKillsEl.textContent = String(state.stats.kills.bottom);
       statHeroesEl.textContent = String(state.stats.heroesFused.bottom);
       statBossesEl.textContent = String(state.stats.bossesSlain.bottom);
       modalStatsEl.classList.remove('hidden');
+      mapSelectorEl.classList.add('hidden');
       modalControlsHintEl.classList.add('hidden');
       resumeBtn.classList.add('hidden');
       recipesBtn.classList.add('hidden');
+      restartBtn.textContent = '再来一局';
     } else if (state.paused) {
       cancelActiveDrag();
       clearActiveTool();
       showModalMainView();
+      lobby.renderSettlement(null);
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
+      mapSelectorEl.classList.remove('hidden');
       modalControlsHintEl.classList.remove('hidden');
       modalTitleEl.textContent = '已暂停';
       modalSubEl.textContent = `${state.mapName} · 第 ${Math.max(1, state.wave)} 波`;
       renderModalRecord(false);
       resumeBtn.classList.remove('hidden');
       recipesBtn.classList.remove('hidden');
+      restartBtn.textContent = '重新开始';
     } else {
       showModalMainView();
+      lobby.renderSettlement(null);
       overlayEl.classList.add('hidden');
       modalRecordEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
@@ -1311,7 +1312,9 @@ function initMapSelector(): void {
         return;
       }
       currentMap = map;
+      profile = setSelectedMap(profile, map.id);
       syncMapSelector();
+      lobby.sync(profile);
       resetGame();
     });
     mapSelectorPillsEl.appendChild(btn);
@@ -1319,14 +1322,76 @@ function initMapSelector(): void {
   syncMapSelector();
 }
 
-function resetGame(): void {
+function enterLobby(): void {
+  sfx.unlock();
+  sfx.playUiClick(false);
+  cancelActiveDrag();
+  clearActiveTool();
+  recipesOpenedFromLobby = false;
+  appMode = 'lobby';
+  resetGame(true);
+  lobby.sync(profile);
+  lobby.show();
+  updateHud();
+}
+
+function startBattleFromLobby(): void {
   sfx.unlock();
   sfx.playUiClick(true);
+  recipesOpenedFromLobby = false;
+  lobby.closeGuide();
+  lobby.hide();
+  appMode = 'battle';
+  resetGame(true);
+  updateHud();
+}
+
+const lobby = createLobbyController({
+  onSelectMap(map) {
+    sfx.unlock();
+    if (currentMap.id === map.id) {
+      sfx.playUiClick(false);
+      return;
+    }
+    sfx.playUiClick(true);
+    currentMap = map;
+    profile = setSelectedMap(profile, map.id);
+    syncMapSelector();
+    lobby.sync(profile);
+    resetGame(true);
+  },
+  onStartBattle() {
+    startBattleFromLobby();
+  },
+  onOpenRecipes() {
+    sfx.unlock();
+    sfx.playUiClick(true);
+    recipesOpenedFromLobby = true;
+    lastOverlayKey = '';
+    updateHud();
+  },
+  onOpenGuide() {
+    sfx.unlock();
+    sfx.playUiClick(true);
+    if (!profile.tutorialSeen) {
+      profile = markTutorialSeen(profile);
+    }
+  },
+  onCloseGuide() {
+    sfx.playUiClick(false);
+  },
+});
+
+function resetGame(silent = false): void {
+  if (!silent) {
+    sfx.unlock();
+    sfx.playUiClick(true);
+  }
   cancelActiveDrag();
   clearActiveTool();
   lastBenchTap = null;
-  matchRecordSaved = false;
-  isNewRecordThisMatch = false;
+  matchSettled = false;
+  lastSettlement = null;
   const prevSpeed = state.speedMult;
   state = createGameState(currentMap);
   setSpeedMult(state, prevSpeed);
@@ -1776,15 +1841,47 @@ recipesBtn.addEventListener('click', () => {
 recipesBackBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(false);
+  if (appMode === 'lobby' && recipesOpenedFromLobby) {
+    recipesOpenedFromLobby = false;
+    lastOverlayKey = '';
+    updateHud();
+    return;
+  }
   showModalMainView();
 });
 
 restartBtn.addEventListener('click', () => {
+  appMode = 'battle';
+  lobby.hide();
   resetGame();
+});
+
+lobbyReturnBtn.addEventListener('click', () => {
+  enterLobby();
 });
 
 window.addEventListener('keydown', (e) => {
   sfx.unlock();
+  if (e.code === 'KeyM') {
+    sfx.toggleMute();
+    syncUtilityButtons();
+    return;
+  }
+
+  if (appMode === 'lobby') {
+    if (e.code === 'Escape') {
+      if (lobby.isGuideOpen()) {
+        lobby.closeGuide();
+      } else if (recipesOpenedFromLobby) {
+        recipesOpenedFromLobby = false;
+        lastOverlayKey = '';
+        sfx.playUiClick(false);
+        updateHud();
+      }
+    }
+    return;
+  }
+
   if (e.code === 'Space') {
     e.preventDefault();
     handleRecruit();
@@ -1823,9 +1920,6 @@ window.addEventListener('keydown', (e) => {
       sfx.playUiClick(!state.paused);
       updateHud();
     }
-  } else if (e.code === 'KeyM') {
-    sfx.toggleMute();
-    syncUtilityButtons();
   } else if (e.code === 'KeyF' || e.code === 'KeyX') {
     toggleSpeed();
   }
@@ -1838,6 +1932,8 @@ window.addEventListener('resize', () => {
 
 initMapSelector();
 initRecipesCompendium();
+lobby.sync(profile);
+lobby.show();
 syncUtilityButtons();
 syncLayoutDom();
 updateHud();
@@ -1847,22 +1943,24 @@ function loop(ts: number): void {
   const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
   lastTs = ts;
 
-  if (drag && dragTarget) {
-    const smooth = 1 - Math.exp(-36 * rawDt);
-    drag.x += (dragTarget.x - drag.x) * smooth;
-    drag.y += (dragTarget.y - drag.y) * smooth;
-  }
+  if (appMode === 'battle') {
+    if (drag && dragTarget) {
+      const smooth = 1 - Math.exp(-36 * rawDt);
+      drag.x += (dragTarget.x - drag.x) * smooth;
+      drag.y += (dragTarget.y - drag.y) * smooth;
+    }
 
-  if (toolDrag && toolDragTarget) {
-    const smooth = 1 - Math.exp(-36 * rawDt);
-    toolDrag.x += (toolDragTarget.x - toolDrag.x) * smooth;
-    toolDrag.y += (toolDragTarget.y - toolDrag.y) * smooth;
-  }
+    if (toolDrag && toolDragTarget) {
+      const smooth = 1 - Math.exp(-36 * rawDt);
+      toolDrag.x += (toolDragTarget.x - toolDrag.x) * smooth;
+      toolDrag.y += (toolDragTarget.y - toolDrag.y) * smooth;
+    }
 
-  stepGame(state, rawDt, currentMap, runAiStep);
-  flushSfx();
-  if (!state.paused && !state.winner && state.sides.bottom.dangerPulse > 0) {
-    sfx.playDangerPulse();
+    stepGame(state, rawDt, currentMap, runAiStep);
+    flushSfx();
+    if (!state.paused && !state.winner && state.sides.bottom.dangerPulse > 0) {
+      sfx.playDangerPulse();
+    }
   }
 
   renderer.render(state, drag, selected, currentMap, activeTool, toolDrag);
