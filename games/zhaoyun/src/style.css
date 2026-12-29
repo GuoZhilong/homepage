@@ -145,6 +145,7 @@ body {
 .tool-medallion:focus-visible,
 .tac-btn:focus-visible,
 .brush-opt:focus-visible,
+.map-pill:focus-visible,
 .modal-btn:focus-visible {
   outline: 2px solid #d68a3c;
   outline-offset: 2px;
@@ -1202,6 +1203,56 @@ body {
   font-weight: 900;
   color: #1e1c1a;
   line-height: 1.1;
+}
+
+.map-selector {
+  margin: 0 0 14px;
+}
+
+.map-selector-label {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #6b6154;
+  letter-spacing: 0.8px;
+  margin-bottom: 6px;
+}
+
+.map-selector-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.map-pill {
+  touch-action: manipulation;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1.8px solid #1e1c1a;
+  background: #e6e2d4;
+  color: #2b2723;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #1e1c1a;
+  transition: transform 0.08s ease, background 0.14s ease, filter 0.12s ease;
+}
+
+.map-pill.active {
+  background: linear-gradient(180deg, #cf834d 0%, #a85c30 100%);
+  color: #fffaf0;
+  box-shadow: 0 2px 0 #1e1c1a, 0 0 0 1.4px #f5c242;
+}
+
+.map-pill:active {
+  transform: translateY(1.5px) scale(0.97);
+}
+
+@media (hover: hover) {
+  .map-pill:hover {
+    filter: brightness(1.04);
+  }
 }
 
 .modal-actions {

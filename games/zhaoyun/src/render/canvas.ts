@@ -125,6 +125,7 @@ export class GameRenderer {
   private bgCache: HTMLCanvasElement | null = null;
   private bgW = 0;
   private bgH = 0;
+  private bgMapId = MAP_HULAOGUAN.id;
   public layout: BoardLayout;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -148,12 +149,12 @@ export class GameRenderer {
     if (this.bgW !== w || this.bgH !== h) {
       this.bgW = w;
       this.bgH = h;
-      this.bgCache = this.buildBgCache(w, h);
+      this.bgCache = this.buildBgCache(w, h, this.bgMapId);
     }
     return this.layout;
   }
 
-  private buildBgCache(w: number, h: number): HTMLCanvasElement {
+  private buildBgCache(w: number, h: number, mapId: string): HTMLCanvasElement {
     const off = document.createElement('canvas');
     off.width = w;
     off.height = h;
@@ -169,8 +170,14 @@ export class GameRenderer {
     ctx.fillStyle = headerGrad;
     ctx.fillRect(0, 0, w, topY);
 
-    // Subtle hand-drawn 虎牢关 city wall & double-eaved gatehouse sketch behind header title (frame 241)
-    this.drawHeaderGatehouseSketch(ctx, w, topY);
+    // Subtle hand-drawn battlefield header sketch matching current Three Kingdoms map
+    if (mapId === 'changbanpo') {
+      this.drawHeaderChangbanpoSketch(ctx, w, topY);
+    } else if (mapId === 'chibi') {
+      this.drawHeaderChibiSketch(ctx, w, topY);
+    } else {
+      this.drawHeaderGatehouseSketch(ctx, w, topY);
+    }
 
     // 2. Board backing strip (sage-stone)
     ctx.fillStyle = INK_PALETTE.road;
@@ -254,6 +261,177 @@ export class GameRenderer {
     };
     drawEave(towerY, gateW * 0.5, 9);
     drawEave(towerY - 10, gateW * 0.36, 9);
+
+    ctx.restore();
+  }
+
+  /** Hand-inked arched stone 长坂桥 bridge, river ripples & misty hills for 长坂坡 */
+  private drawHeaderChangbanpoSketch(ctx: CanvasRenderingContext2D, w: number, topY: number): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(72, 78, 72, 0.25)';
+    ctx.fillStyle = 'rgba(92, 99, 92, 0.1)';
+    ctx.lineWidth = 1.3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const cx = w * 0.5;
+    const baseY = topY - 7;
+    const hillH = Math.min(30, topY * 0.46);
+
+    // Distant misty ink hills flanking left & right
+    ctx.beginPath();
+    ctx.moveTo(w * 0.04, baseY);
+    ctx.quadraticCurveTo(w * 0.16, baseY - hillH * 1.15, w * 0.32, baseY - hillH * 0.38);
+    ctx.quadraticCurveTo(w * 0.4, baseY - hillH * 0.2, w * 0.46, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(w * 0.54, baseY);
+    ctx.quadraticCurveTo(w * 0.66, baseY - hillH * 0.35, w * 0.8, baseY - hillH * 1.05);
+    ctx.quadraticCurveTo(w * 0.9, baseY - hillH * 0.6, w * 0.96, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Arched stone bridge (长坂桥) spanning center
+    const bridgeHalf = Math.min(92, w * 0.24);
+    const deckH = Math.min(20, topY * 0.32);
+    const archR = Math.min(30, bridgeHalf * 0.42);
+
+    ctx.beginPath();
+    ctx.moveTo(cx - bridgeHalf, baseY);
+    ctx.lineTo(cx - bridgeHalf, baseY - deckH * 0.62);
+    ctx.quadraticCurveTo(cx, baseY - deckH * 1.35, cx + bridgeHalf, baseY - deckH * 0.62);
+    ctx.lineTo(cx + bridgeHalf, baseY);
+    ctx.lineTo(cx + archR, baseY);
+    ctx.arc(cx, baseY, archR, 0, Math.PI, true);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Bridge parapet rail + stone balusters
+    ctx.beginPath();
+    ctx.moveTo(cx - bridgeHalf, baseY - deckH * 0.62 - 4);
+    ctx.quadraticCurveTo(cx, baseY - deckH * 1.35 - 4, cx + bridgeHalf, baseY - deckH * 0.62 - 4);
+    ctx.stroke();
+
+    for (let i = -3; i <= 3; i++) {
+      const f = i / 3.2;
+      const px = cx + f * bridgeHalf;
+      const archLift = (1 - f * f) * (deckH * 0.36);
+      const py = baseY - deckH * 0.62 - archLift;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px, py - 4.5);
+      ctx.stroke();
+    }
+
+    // River ripples beneath bridge arch
+    ctx.strokeStyle = 'rgba(66, 76, 72, 0.3)';
+    ctx.lineWidth = 1.1;
+    for (const row of [
+      { y: baseY - 2, x0: cx - archR * 0.72, x1: cx + archR * 0.72 },
+      { y: baseY - 6, x0: cx - archR * 0.45, x1: cx + archR * 0.48 },
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(row.x0, row.y);
+      ctx.quadraticCurveTo((row.x0 + row.x1) * 0.5, row.y - 2, row.x1, row.y);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  /** Hand-inked riverside sheer cliff & classic Chinese war-junk sails for 赤壁 */
+  private drawHeaderChibiSketch(ctx: CanvasRenderingContext2D, w: number, topY: number): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(72, 78, 72, 0.25)';
+    ctx.fillStyle = 'rgba(92, 99, 92, 0.11)';
+    ctx.lineWidth = 1.3;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    const baseY = topY - 7;
+    const cliffH = Math.min(40, topY * 0.62);
+
+    // Sheer jagged riverside cliff on the left (赤壁绝壁)
+    ctx.beginPath();
+    ctx.moveTo(w * 0.04, baseY);
+    ctx.lineTo(w * 0.06, baseY - cliffH * 0.78);
+    ctx.lineTo(w * 0.14, baseY - cliffH);
+    ctx.lineTo(w * 0.23, baseY - cliffH * 0.88);
+    ctx.lineTo(w * 0.27, baseY - cliffH * 0.42);
+    ctx.lineTo(w * 0.31, baseY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Faceted ink rock strata strokes on cliff face
+    ctx.beginPath();
+    ctx.moveTo(w * 0.14, baseY - cliffH);
+    ctx.lineTo(w * 0.16, baseY - cliffH * 0.4);
+    ctx.lineTo(w * 0.13, baseY - 2);
+    ctx.moveTo(w * 0.22, baseY - cliffH * 0.82);
+    ctx.lineTo(w * 0.2, baseY - cliffH * 0.3);
+    ctx.stroke();
+
+    // Classic Chinese war-junks (战船) with ribbed sails across center-right river
+    const drawJunk = (jx: number, scale: number) => {
+      const hullW = 34 * scale;
+      const hullH = 6.5 * scale;
+      const mastH = 26 * scale;
+      // Curved wooden hull
+      ctx.beginPath();
+      ctx.moveTo(jx - hullW * 0.55, baseY - hullH);
+      ctx.lineTo(jx + hullW * 0.55, baseY - hullH * 1.15);
+      ctx.lineTo(jx + hullW * 0.36, baseY - 1);
+      ctx.lineTo(jx - hullW * 0.38, baseY - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Mast & ribbed bamboo-batten junk sail
+      ctx.beginPath();
+      ctx.moveTo(jx - 1, baseY - hullH);
+      ctx.lineTo(jx - 1, baseY - hullH - mastH);
+      ctx.stroke();
+
+      const sailW = 18 * scale;
+      const sailTop = baseY - hullH - mastH * 0.92;
+      const sailBot = baseY - hullH - mastH * 0.18;
+      ctx.beginPath();
+      ctx.moveTo(jx - 1, sailTop);
+      ctx.quadraticCurveTo(jx + sailW * 0.85, (sailTop + sailBot) * 0.45, jx + sailW * 0.65, sailBot);
+      ctx.lineTo(jx - 1, sailBot);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Horizontal sail battens
+      for (let b = 1; b <= 2; b++) {
+        const by = sailTop + ((sailBot - sailTop) * b) / 3;
+        ctx.beginPath();
+        ctx.moveTo(jx - 1, by);
+        ctx.lineTo(jx + sailW * 0.62, by);
+        ctx.stroke();
+      }
+    };
+
+    drawJunk(w * 0.56, 1.0);
+    drawJunk(w * 0.77, 0.78);
+    drawJunk(w * 0.89, 0.58);
+
+    // River wave strokes along right shoreline
+    ctx.strokeStyle = 'rgba(66, 76, 72, 0.28)';
+    ctx.lineWidth = 1.1;
+    for (let x = w * 0.36; x < w * 0.92; x += 38) {
+      ctx.beginPath();
+      ctx.moveTo(x, baseY - 2);
+      ctx.quadraticCurveTo(x + 12, baseY - 4.5, x + 24, baseY - 2);
+      ctx.stroke();
+    }
 
     ctx.restore();
   }
@@ -352,6 +530,11 @@ export class GameRenderer {
     const L = this.layout;
     const effectiveTool: ActiveToolMode = toolDrag ? toolDrag.tool : activeTool;
 
+    if (!this.bgCache || this.bgMapId !== map.id) {
+      this.bgMapId = map.id;
+      this.bgCache = this.buildBgCache(L.width, L.height, map.id);
+    }
+
     ctx.save();
     if (state.screenShake > 0) {
       const mag = state.screenShake * 6.0;
@@ -368,7 +551,7 @@ export class GameRenderer {
     this.drawBoardCells(ctx, state, map, drag);
     this.drawRoadTraps(ctx, state, map);
     this.drawIntimidateEdgeCue(ctx, state);
-    this.drawCornerDangerGlyphs(ctx, state);
+    this.drawCornerDangerGlyphs(ctx, state, map);
     this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
     this.drawUnitsAndHeroes(ctx, state, drag, selected);
@@ -887,19 +1070,17 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  /** Big translucent crimson brush `危` painted directly on the corner road tile (frame 319) */
-  private drawCornerDangerGlyphs(ctx: CanvasRenderingContext2D, state: GameState): void {
+  /** Big translucent crimson brush `危` painted directly on a road bend near Adou on any map (frame 319) */
+  private drawCornerDangerGlyphs(ctx: CanvasRenderingContext2D, state: GameState, map: MapDef): void {
     const L = this.layout;
     const cs = L.cellSize;
-    const corners: { side: Side; c: number; r: number }[] = [
-      { side: 'top', c: 0, r: 1 },
-      { side: 'bottom', c: 7, r: 8 },
-    ];
 
-    for (const item of corners) {
-      const pulse = state.sides[item.side].dangerPulse;
+    for (const side of ['top', 'bottom'] as const) {
+      const pulse = state.sides[side].dangerPulse;
       if (pulse <= 0) continue;
-      const sp = cellToScreen(L, item.c + 0.5, item.r + 0.5);
+      const path = getPath(map, side);
+      const bend = path[Math.max(1, path.length - 4)];
+      const sp = cellToScreen(L, bend.c + 0.5, bend.r + 0.5);
       const wave = 0.72 + 0.28 * Math.sin(state.time * 8.5);
       ctx.save();
       ctx.translate(sp.x, sp.y);

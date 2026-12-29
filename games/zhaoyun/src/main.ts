@@ -21,7 +21,7 @@ import {
   toggleSpeedMult,
   useTactical,
 } from './core/engine';
-import { MAP_HULAOGUAN } from './core/maps';
+import { ALL_MAPS, MAP_HULAOGUAN, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import {
   GameRenderer,
@@ -100,11 +100,13 @@ const modalStatsEl = document.getElementById('modal-stats') as HTMLElement;
 const statKillsEl = document.getElementById('stat-kills')!;
 const statHeroesEl = document.getElementById('stat-heroes')!;
 const statBossesEl = document.getElementById('stat-bosses')!;
+const mapSelectorPillsEl = document.getElementById('map-selector-pills') as HTMLElement;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
 
 const renderer = new GameRenderer(canvas);
-let state: GameState = createGameState(MAP_HULAOGUAN);
+let currentMap: MapDef = MAP_HULAOGUAN;
+let state: GameState = createGameState(currentMap);
 let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
 let toolDrag: ToolDragVisualState | null = null;
@@ -441,7 +443,7 @@ function handleUseTactical(id: TacticalId): void {
     triggerTacShake(id);
     return;
   }
-  const ok = useTactical(state, 'bottom', id, MAP_HULAOGUAN);
+  const ok = useTactical(state, 'bottom', id, currentMap);
   flushSfx();
   if (!ok) {
     sfx.playInvalid();
@@ -957,13 +959,46 @@ function toggleSpeed(): void {
   syncUtilityButtons();
 }
 
+function syncMapSelector(): void {
+  const buttons = mapSelectorPillsEl.querySelectorAll<HTMLButtonElement>('.map-pill');
+  buttons.forEach((btn) => {
+    const isActive = btn.dataset.mapId === currentMap.id;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-checked', String(isActive));
+  });
+}
+
+function initMapSelector(): void {
+  mapSelectorPillsEl.innerHTML = '';
+  for (const map of ALL_MAPS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'map-pill';
+    btn.dataset.mapId = map.id;
+    btn.setAttribute('role', 'radio');
+    btn.textContent = map.name;
+    btn.addEventListener('click', () => {
+      sfx.unlock();
+      if (currentMap.id === map.id) {
+        sfx.playUiClick(false);
+        return;
+      }
+      currentMap = map;
+      syncMapSelector();
+      resetGame();
+    });
+    mapSelectorPillsEl.appendChild(btn);
+  }
+  syncMapSelector();
+}
+
 function resetGame(): void {
   sfx.unlock();
   sfx.playUiClick(true);
   cancelActiveDrag();
   clearActiveTool();
   const prevSpeed = state.speedMult;
-  state = createGameState(MAP_HULAOGUAN);
+  state = createGameState(currentMap);
   setSpeedMult(state, prevSpeed);
   selected = null;
   lastPlayerBuns = state.sides.bottom.buns;
@@ -1439,6 +1474,7 @@ window.addEventListener('resize', () => {
   syncLayoutDom();
 });
 
+initMapSelector();
 syncUtilityButtons();
 syncLayoutDom();
 updateHud();
@@ -1460,10 +1496,10 @@ function loop(ts: number): void {
     toolDrag.y += (toolDragTarget.y - toolDrag.y) * smooth;
   }
 
-  stepGame(state, rawDt, MAP_HULAOGUAN, runAiStep);
+  stepGame(state, rawDt, currentMap, runAiStep);
   flushSfx();
 
-  renderer.render(state, drag, selected, MAP_HULAOGUAN, activeTool, toolDrag);
+  renderer.render(state, drag, selected, currentMap, activeTool, toolDrag);
   updateHud();
   requestAnimationFrame(loop);
 }
