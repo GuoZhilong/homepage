@@ -29,12 +29,17 @@ export const INITIAL_BUNS = 20;
 export const RECRUIT_BASE_COST = 10;
 export const RECRUIT_COST_STEP = 2;
 
-/** 征兵权重（全图暗格挖空后铲子权重自动归 0） */
+/** 征兵权重（全图暗格挖空后铲子权重自动归 0；农为经济产包子单位） */
 export const RECRUIT_WEIGHTS = {
-  soldier: 56,
-  heroChar: 28,
-  shovel: 16,
+  soldier: 52,
+  heroChar: 24,
+  shovel: 14,
+  peasant: 10,
 } as const;
+
+/** 「农」产包子间隔（秒/个，Lv.1–Lv.5） */
+export const PEASANT_INTERVAL_BY_LEVEL = [7.5, 5.8, 4.4, 3.3, 2.3] as const;
+export const MAX_PEASANT_LEVEL = 5;
 
 /** 开局阿斗沿路线奔跑至终点安全位的速度（格/秒） */
 export const ADOU_RUN_SPEED = 5.4;

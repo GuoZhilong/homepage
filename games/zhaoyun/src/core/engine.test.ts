@@ -10,7 +10,9 @@ import {
   INITIAL_HEARTS,
   INK_SLOW_DURATION_SEC,
   INK_SLOW_MULT,
+  MAX_PEASANT_LEVEL,
   MINION_KILL_BUNS,
+  PEASANT_INTERVAL_BY_LEVEL,
   RECRUIT_ANIM_DURATION_SEC,
   RECRUIT_BASE_COST,
   RECRUIT_COST_STEP,
@@ -64,11 +66,12 @@ import {
   rotate180,
   samplePath,
 } from './maps';
-import type { Enemy, Side, SoldierItem } from './types';
+import type { Enemy, PeasantItem, Side, SoldierItem } from './types';
 import {
   HERO_RECIPES,
   heroAspd,
   heroDamage,
+  peasantInterval,
   resolveHeroPair,
   SOLDIER_STATS,
   soldierAspd,
@@ -1551,5 +1554,132 @@ describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)
     expect(aiState.cells[1][3].kind).toBe('unlocked');
     expect(aiState.sides.top.tacticals.goldShovel).toBe(26);
     expect(aiState.opponentNotice?.text).toBe('敌方使用了金铲');
+  });
+});
+
+describe('「农」 Peasant economy unit (Lv.1-5), merging, talisman/brush synergy & AI placement', () => {
+  function placePeasant(
+    state: ReturnType<typeof createGameState>,
+    c: number,
+    r: number,
+    level = 1,
+    prodTimer = peasantInterval(level),
+  ): PeasantItem {
+    state.cells[r][c].kind = 'unlocked';
+    const p: PeasantItem = {
+      id: state.nextId++,
+      type: 'peasant',
+      level,
+      prodTimer,
+      harvestPop: 0,
+    };
+    state.cells[r][c].occupant = p;
+    return p;
+  }
+
+  it('produces +1 bun only during battle scaled by level & haste/inkSlow, and emits bunHarvest SFX', () => {
+    expect(PEASANT_INTERVAL_BY_LEVEL).toEqual([7.5, 5.8, 4.4, 3.3, 2.3]);
+    expect(peasantInterval(1)).toBe(7.5);
+    expect(peasantInterval(5)).toBe(2.3);
+
+    const state = createGameState(MAP_HULAOGUAN);
+    const p = placePeasant(state, 3, 6, 5, 0.04);
+    state.sides.bottom.buns = 10;
+
+    // 开局阶段不产出包子
+    expect(state.phase).toBe('opening');
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.buns).toBe(10);
+    expect(p.prodTimer).toBeCloseTo(0.04, 5);
+
+    // 战斗阶段正常产出 +1 包子，重置为 Lv.5 间隔 2.3s，触发 harvestPop 与 bunHarvest SFX
+    state.phase = 'battle';
+    state.sides.top.adouArrived = true;
+    state.sides.bottom.adouArrived = true;
+    state.wave = 1;
+    state.waveTimer = 99;
+    drainSfxEvents(state);
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.buns).toBe(11);
+    expect(p.prodTimer).toBeCloseTo(2.3, 5);
+    expect(p.harvestPop).toBe(1);
+    expect(state.texts.some((t) => t.isBun && t.text === '+1')).toBe(true);
+    expect(
+      drainSfxEvents(state).some((ev) => ev.kind === 'bunHarvest' && ev.side === 'bottom' && ev.level === 5),
+    ).toBe(true);
+
+    // 加速 (hasteMult=1.3) 与泼墨 (inkSlowTimer>0, ×0.75) 均作用于产包子速度
+    state.sides.bottom.hasteTimer = 3.0;
+    state.sides.bottom.hasteMult = 1.3;
+    const beforeHaste = p.prodTimer;
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(p.prodTimer).toBeCloseTo(beforeHaste - 0.05 * 1.3, 5);
+
+    state.sides.bottom.hasteTimer = 0;
+    state.sides.bottom.hasteMult = 1;
+    state.sides.bottom.inkSlowTimer = 3.0;
+    const beforeInk = p.prodTimer;
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(p.prodTimer).toBeCloseTo(beforeInk - 0.05 * INK_SLOW_MULT, 5);
+  });
+
+  it('merges peasants up to Lv.5, supports applyDivineTalisman, converts to same-level soldier via brush, and lets AI tuck peasants in backline', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    placePeasant(state, 2, 6, 1);
+    placePeasant(state, 3, 6, 1);
+
+    // 同级「农」二合一升 Lv.2
+    expect(
+      previewDrop(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'board', c: 3, r: 6 }).action,
+    ).toBe('merge');
+    expect(moveItem(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'board', c: 3, r: 6 })).toBe(true);
+    const merged = state.cells[6][3].occupant as PeasantItem;
+    expect(merged.type).toBe('peasant');
+    expect(merged.level).toBe(2);
+
+    // 神兵符可直接升级「农」并收敛 prodTimer，满级 Lv.5 拒绝再次使用
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'board', c: 3, r: 6 })).toBe(true);
+    state.sides.bottom.talismanCharge = 1;
+    expect(applyDivineTalisman(state, 'bottom', { zone: 'board', c: 3, r: 6 })).toBe(true);
+    expect(merged.level).toBe(3);
+    expect(merged.prodTimer).toBeLessThanOrEqual(peasantInterval(3));
+
+    merged.level = MAX_PEASANT_LEVEL;
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'board', c: 3, r: 6 })).toBe(false);
+    placePeasant(state, 2, 6, MAX_PEASANT_LEVEL);
+    expect(
+      previewDrop(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'board', c: 3, r: 6 }).action,
+    ).toBe('swap');
+
+    // 改字笔可将高等级「农」转为同级 4 兵种之一（保留 Lv.5！）
+    const opts = getBrushOptions(state, 'bottom', { zone: 'board', c: 3, r: 6 });
+    expect(opts.map((o) => o.value)).toEqual(['刀', '弓', '枪', '骑']);
+    state.sides.bottom.brushCharge = 1;
+    expect(applyBrushRewrite(state, 'bottom', { zone: 'board', c: 3, r: 6 }, '骑')).toBe(true);
+    const converted = state.cells[6][3].occupant as SoldierItem;
+    expect(converted.type).toBe('soldier');
+    expect(converted.kind).toBe('骑');
+    expect(converted.level).toBe(MAX_PEASANT_LEVEL);
+
+    // 顶部 AI 在至少有 2 个战力单位后，将营帐中的「农」部署至安全内排格
+    const aiState = createGameState(MAP_HULAOGUAN);
+    placeSoldier(aiState, 3, 2, '刀', 1);
+    placeSoldier(aiState, 4, 2, '弓', 1);
+    aiState.sides.top.bench[0] = {
+      id: aiState.nextId++,
+      type: 'peasant',
+      level: 1,
+      prodTimer: 7.5,
+      harvestPop: 0,
+    };
+    runAiStep(aiState, 'top', MAP_HULAOGUAN, makeRng(19));
+    expect(aiState.sides.top.bench[0]).toBeNull();
+    let placedOnBoard = false;
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < BOARD_COLS; c++) {
+        if (aiState.cells[r][c].occupant?.type === 'peasant') placedOnBoard = true;
+      }
+    }
+    expect(placedOnBoard).toBe(true);
   });
 });

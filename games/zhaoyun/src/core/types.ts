@@ -26,6 +26,7 @@ export type SfxEventKind =
   | 'brushUse'
   | 'talismanUse'
   | 'tacticalUse'
+  | 'bunHarvest'
   | 'win'
   | 'lose';
 
@@ -74,6 +75,14 @@ export interface ShovelItem {
   type: 'shovel';
 }
 
+export interface PeasantItem {
+  id: number;
+  type: 'peasant';
+  level: number;
+  prodTimer: number;
+  harvestPop: number;
+}
+
 export interface HeroUnit {
   id: number;
   type: 'hero';
@@ -100,10 +109,11 @@ export interface HeroUnit {
   skillFlash: number; // 0..1
 }
 
-export type BenchItem = SoldierItem | HeroCharItem | ShovelItem;
+export type BenchItem = SoldierItem | HeroCharItem | ShovelItem | PeasantItem;
 export type CellOccupant =
   | SoldierItem
   | HeroCharItem
+  | PeasantItem
   | { type: 'heroRef'; heroId: number; half: 'left' | 'right' };
 
 export type DragLocation =

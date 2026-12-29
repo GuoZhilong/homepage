@@ -107,6 +107,7 @@ export function runAiStep(
   const unlockedEmpty: GridPos[] = [];
   const boardOccupied: GridPos[] = [];
   const sleepingChars: GridPos[] = [];
+  const peasants: GridPos[] = [];
 
   for (let r = 0; r < BOARD_ROWS; r++) {
     for (let c = 0; c < BOARD_COLS; c++) {
@@ -118,6 +119,7 @@ export function runAiStep(
         else {
           boardOccupied.push({ c, r });
           if (cell.occupant.type === 'heroChar') sleepingChars.push({ c, r });
+          else if (cell.occupant.type === 'peasant') peasants.push({ c, r });
         }
       }
     }
@@ -395,8 +397,25 @@ export function runAiStep(
       }
     }
 
-    // 至少保留 2 个战力单位后再在后排存金字，最多同时睡 3 个单字
-    const activeFighters = boardOccupied.length - sleepingChars.length;
+    // 至少保留 2 个战力单位后再在后排部署「农」（最多 2 个）或存金字（最多 3 个）
+    const activeFighters = boardOccupied.length - sleepingChars.length - peasants.length;
+    if (activeFighters >= 2 && peasants.length < 2) {
+      const peasantIdx = s.bench.findIndex((b) => b?.type === 'peasant');
+      if (peasantIdx !== -1) {
+        unlockedEmpty.sort(
+          (a, b) =>
+            roadCoverageScore(a.c, a.r, 1.5, path) - roadCoverageScore(b.c, b.r, 1.5, path),
+        );
+        moveItem(
+          state,
+          side,
+          { zone: 'bench', index: peasantIdx },
+          { zone: 'board', ...unlockedEmpty[0] },
+        );
+        return;
+      }
+    }
+
     if (activeFighters >= 2 && sleepingChars.length < 3) {
       const goldIdx = s.bench.findIndex(
         (b) => b?.type === 'heroChar' && isGoldHeroChar(b.char),

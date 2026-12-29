@@ -2,6 +2,7 @@ import {
   HERO_ASPD_MULT,
   HERO_DMG_MULT,
   HERO_XP_THRESHOLDS,
+  PEASANT_INTERVAL_BY_LEVEL,
   SOLDIER_ASPD_BY_LEVEL,
   SOLDIER_DAMAGE_BY_LEVEL,
 } from './balance';
@@ -48,6 +49,12 @@ export function soldierAspd(kind: SoldierKind, level: number): number {
 
 export function soldierCooldown(kind: SoldierKind, level: number): number {
   return 1 / soldierAspd(kind, level);
+}
+
+/** 「农」单次产包子间隔（秒，Lv.1–Lv.5：7.5 / 5.8 / 4.4 / 3.3 / 2.3） */
+export function peasantInterval(level: number): number {
+  const idx = Math.max(0, Math.min(PEASANT_INTERVAL_BY_LEVEL.length - 1, Math.floor(level) - 1));
+  return PEASANT_INTERVAL_BY_LEVEL[idx];
 }
 
 export interface HeroRecipe {

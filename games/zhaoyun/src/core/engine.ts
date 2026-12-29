@@ -19,6 +19,7 @@ import {
   INK_SLOW_DURATION_SEC,
   INK_SLOW_MULT,
   MAX_HERO_LEVEL,
+  MAX_PEASANT_LEVEL,
   MAX_SOLDIER_LEVEL,
   MINION_KILL_BUNS,
   RECRUIT_ANIM_DURATION_SEC,
@@ -53,6 +54,7 @@ import type {
   HeroCharItem,
   HeroRarity,
   HeroUnit,
+  PeasantItem,
   SfxEvent,
   ShovelItem,
   Side,
@@ -68,6 +70,7 @@ import {
   heroCooldown,
   heroDamage,
   heroNextXp,
+  peasantInterval,
   resolveHeroPair,
   SOLDIER_KINDS,
   SOLDIER_STATS,
@@ -258,6 +261,16 @@ function makeShovel(state: GameState): ShovelItem {
   return { id: allocId(state), type: 'shovel' };
 }
 
+function makePeasant(state: GameState, level = 1): PeasantItem {
+  return {
+    id: allocId(state),
+    type: 'peasant',
+    level,
+    prodTimer: peasantInterval(level),
+    harvestPop: 0,
+  };
+}
+
 function pickWeightedHeroChar(rng: RngFn): string {
   const total = HERO_CHAR_POOL.reduce((s, e) => s + e.weight, 0);
   let roll = rng() * total;
@@ -299,7 +312,8 @@ export function recruit(state: GameState, side: Side, rng: RngFn = Math.random):
     const wSoldier = RECRUIT_WEIGHTS.soldier;
     const wHero = RECRUIT_WEIGHTS.heroChar;
     const wShovel = needShovel ? RECRUIT_WEIGHTS.shovel : 0;
-    const roll = rng() * (wSoldier + wHero + wShovel);
+    const wPeasant = RECRUIT_WEIGHTS.peasant;
+    const roll = rng() * (wSoldier + wHero + wShovel + wPeasant);
 
     let item: BenchItem;
     if (roll < wSoldier) {
@@ -307,9 +321,11 @@ export function recruit(state: GameState, side: Side, rng: RngFn = Math.random):
       item = makeSoldier(state, kind, 1);
     } else if (roll < wSoldier + wHero) {
       item = makeHeroChar(state, pickWeightedHeroChar(rng), 1);
-    } else {
+    } else if (roll < wSoldier + wHero + wShovel) {
       item = makeShovel(state);
       shovelsRolled++;
+    } else {
+      item = makePeasant(state, 1);
     }
 
     s.bench[i] = item;
@@ -398,6 +414,9 @@ function canMergeItems(a: BenchItem, b: BenchItem): boolean {
   }
   if (a.type === 'heroChar' && b.type === 'heroChar') {
     return a.char === b.char && a.level === b.level && a.level < MAX_HERO_LEVEL;
+  }
+  if (a.type === 'peasant' && b.type === 'peasant') {
+    return a.level === b.level && a.level < MAX_PEASANT_LEVEL;
   }
   return false;
 }
@@ -719,6 +738,8 @@ export function moveItem(
       merged = makeSoldier(state, dst.kind, Math.min(MAX_SOLDIER_LEVEL, dst.level + 1));
     } else if (src.type === 'heroChar' && dst.type === 'heroChar') {
       merged = makeHeroChar(state, dst.char, Math.min(MAX_HERO_LEVEL, dst.level + 1));
+    } else if (src.type === 'peasant' && dst.type === 'peasant') {
+      merged = makePeasant(state, Math.min(MAX_PEASANT_LEVEL, dst.level + 1));
     } else {
       merged = dst;
     }
@@ -797,6 +818,9 @@ export function getBrushOptions(state: GameState, side: Side, loc: DragLocation)
 
   if (item.type === 'soldier') {
     return SOLDIER_KINDS.filter((k) => k !== item.kind).map((value) => ({ value }));
+  }
+  if (item.type === 'peasant') {
+    return SOLDIER_KINDS.map((value) => ({ value }));
   }
 
   const currentChar = item.char;
@@ -888,6 +912,8 @@ export function applyBrushRewrite(
     if (!item || item.type === 'shovel') return false;
     if (item.type === 'heroChar') {
       item.char = targetValue;
+    } else if (item.type === 'peasant') {
+      s.bench[loc.index] = makeSoldier(state, targetValue as SoldierKind, item.level);
     } else {
       item.kind = targetValue as SoldierKind;
     }
@@ -897,6 +923,8 @@ export function applyBrushRewrite(
     if (cell.occupant.type === 'heroRef') return false;
     if (cell.occupant.type === 'heroChar') {
       cell.occupant.char = targetValue;
+    } else if (cell.occupant.type === 'peasant') {
+      cell.occupant = makeSoldier(state, targetValue as SoldierKind, cell.occupant.level);
     } else {
       cell.occupant.kind = targetValue as SoldierKind;
     }
@@ -921,19 +949,21 @@ export function applyBrushRewrite(
   return true;
 }
 
-/** 校验目标位置是否为「神兵符」合法升级对象（兵种 < Lv.5、单字/合体武将 < Lv.3） */
+/** 校验目标位置是否为「神兵符」合法升级对象（兵种/农 < Lv.5、单字/合体武将 < Lv.3） */
 export function canUseDivineTalisman(state: GameState, side: Side, loc: DragLocation): boolean {
   if (loc.zone === 'bench') {
     if (loc.index < 0 || loc.index >= BENCH_SIZE) return false;
     const item = state.sides[side].bench[loc.index];
     if (!item || item.type === 'shovel') return false;
     if (item.type === 'soldier') return item.level < MAX_SOLDIER_LEVEL;
+    if (item.type === 'peasant') return item.level < MAX_PEASANT_LEVEL;
     return item.level < MAX_HERO_LEVEL;
   }
 
   const cell = getCell(state, loc.c, loc.r);
   if (!cell || cell.owner !== side || cell.kind !== 'unlocked' || !cell.occupant) return false;
   if (cell.occupant.type === 'soldier') return cell.occupant.level < MAX_SOLDIER_LEVEL;
+  if (cell.occupant.type === 'peasant') return cell.occupant.level < MAX_PEASANT_LEVEL;
   if (cell.occupant.type === 'heroChar') return cell.occupant.level < MAX_HERO_LEVEL;
   const h = state.heroes.get(cell.occupant.heroId);
   return Boolean(h && h.level < MAX_HERO_LEVEL);
@@ -953,6 +983,11 @@ export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocat
     if (item.type === 'soldier') {
       item.level = Math.min(MAX_SOLDIER_LEVEL, item.level + 1);
       newLevel = item.level;
+    } else if (item.type === 'peasant') {
+      item.level = Math.min(MAX_PEASANT_LEVEL, item.level + 1);
+      item.prodTimer = Math.min(item.prodTimer, peasantInterval(item.level));
+      item.harvestPop = 1;
+      newLevel = item.level;
     } else {
       item.level = Math.min(MAX_HERO_LEVEL, item.level + 1);
       newLevel = item.level;
@@ -966,6 +1001,11 @@ export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocat
 
     if (occ.type === 'soldier') {
       occ.level = Math.min(MAX_SOLDIER_LEVEL, occ.level + 1);
+      newLevel = occ.level;
+    } else if (occ.type === 'peasant') {
+      occ.level = Math.min(MAX_PEASANT_LEVEL, occ.level + 1);
+      occ.prodTimer = Math.min(occ.prodTimer, peasantInterval(occ.level));
+      occ.harvestPop = 1;
       newLevel = occ.level;
     } else if (occ.type === 'heroChar') {
       occ.level = Math.min(MAX_HERO_LEVEL, occ.level + 1);
@@ -2392,6 +2432,38 @@ function stepGameOnce(
     state.winner = 'top';
     emitSfx(state, { kind: 'lose', side: 'bottom' });
     return;
+  }
+
+  // 「农」后排持续产包子（仅在正式战斗阶段产出，受全军攻速/泼墨倍率影响）
+  if (state.phase === 'battle') {
+    for (let r = 0; r < BOARD_ROWS; r++) {
+      for (let c = 0; c < BOARD_COLS; c++) {
+        const cell = state.cells[r][c];
+        const occ = cell.occupant;
+        if (!occ || occ.type !== 'peasant') continue;
+        occ.harvestPop = Math.max(0, occ.harvestPop - dt * 3.5);
+        const prodRate = effectiveSideAspdMult(state.sides[cell.owner]);
+        occ.prodTimer -= dt * prodRate;
+        if (occ.prodTimer <= 0) {
+          state.sides[cell.owner].buns += 1;
+          occ.prodTimer = peasantInterval(occ.level);
+          occ.harvestPop = 1;
+          state.texts.push({
+            id: allocId(state),
+            x: c + 0.5,
+            y: r + 0.25,
+            vy: -0.75,
+            text: '+1',
+            color: '#fff8e7',
+            scale: 0.92,
+            isBun: true,
+            life: 0.72,
+            maxLife: 0.72,
+          });
+          emitSfx(state, { kind: 'bunHarvest', side: cell.owner, level: occ.level });
+        }
+      }
+    }
   }
 
   // 基础兵种攻击（未合成的金字单字处于睡觉状态，完全不攻击）
