@@ -12,8 +12,8 @@
 
     <header class="hud-top">
       <div class="hud-left">
-        <button id="pause-btn" class="icon-btn" type="button" aria-label="暂停">II</button>
-        <div class="bun-pill" aria-label="包子数量">
+        <button id="pause-btn" class="icon-btn" type="button" aria-label="暂停" title="暂停 (P / Esc)">II</button>
+        <div id="bun-pill" class="bun-pill" aria-label="包子数量">
           <span class="bun-dot"></span>
           <span id="bun-count">20</span>
         </div>
@@ -22,10 +22,37 @@
         <div id="map-name" class="map-name">虎牢关</div>
         <div id="wave-label" class="wave-label">阿斗奔逃中</div>
       </div>
-      <div class="hud-right"></div>
+      <div class="hud-right">
+        <button
+          id="speed-btn"
+          class="icon-btn speed-btn"
+          type="button"
+          aria-label="切换倍速"
+          aria-pressed="false"
+          title="切换倍速 1× / 2× (F)"
+        >1×</button>
+        <button
+          id="mute-btn"
+          class="icon-btn mute-btn"
+          type="button"
+          aria-label="音效开关"
+          aria-pressed="false"
+          title="开启 / 静音音效 (M)"
+        >
+          <svg class="icon-svg icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9.5v5h4l5 4V5.5l-5 4H4z" fill="currentColor" />
+            <path d="M16.5 8.5a4.8 4.8 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+            <path d="M19.2 6a8.2 8.2 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+          </svg>
+          <svg class="icon-svg icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9.5v5h4l5 4V5.5l-5 4H4z" fill="currentColor" />
+            <path d="M16.5 9l5 6M21.5 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
     </header>
 
-    <div id="unit-panel" class="unit-panel hidden">
+    <div id="unit-panel" class="unit-panel hidden" role="status" aria-live="polite">
       <div class="unit-panel-head">
         <span id="unit-panel-title" class="unit-panel-title"></span>
         <span id="unit-panel-badge" class="unit-panel-badge"></span>
