@@ -5,7 +5,7 @@ import {
   MAX_SOLDIER_LEVEL,
   RECRUIT_ANIM_DURATION_SEC,
 } from '../core/constants';
-import { getCell, previewDrop } from '../core/engine';
+import { ENEMY_SPAWN_DIST, getCell, previewDrop } from '../core/engine';
 import { getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
 import type {
   BenchItem,
@@ -343,8 +343,8 @@ export class GameRenderer {
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
     this.drawUnitsAndHeroes(ctx, state, drag, selected);
     this.drawShovelDigOverlays(ctx, state);
-    this.drawAdouUnits(ctx, state, map);
     this.drawEnemies(ctx, state, map);
+    this.drawAdouUnits(ctx, state, map);
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
     this.drawRangeIndicator(ctx, state, drag, selected, 'outline');
@@ -439,7 +439,14 @@ export class GameRenderer {
           ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
 
           if (cell.isSpawn) {
-            this.drawSpawnGate(ctx, x, y, cs, cell.owner === 'top');
+            this.drawSpawnGate(
+              ctx,
+              x,
+              y,
+              cs,
+              cell.owner === 'top',
+              state.sides[cell.owner].spawnGateOpen,
+            );
           }
         } else if (cell.kind === 'locked') {
           // Cool slate-grey locked tile (#737a75) with subtle bevel, NO diagonal gloss streaks
@@ -567,9 +574,9 @@ export class GameRenderer {
       }
     }
 
-    // Opening direction chevrons near the spawn/path entry (matching frame 149)
-    if (state.phase === 'opening' || state.wave <= 1) {
-      this.drawRoadChevrons(ctx, map, L, state.time, state.phase === 'opening');
+    // Opening direction chevrons near the spawn/path entry (matching frame 149; gone in battle)
+    if (state.phase === 'opening') {
+      this.drawRoadChevrons(ctx, map, L, state.time, true);
     }
 
     // Thick crisp #1e1c1a ink outlines separating buildable islands from roads
@@ -705,8 +712,10 @@ export class GameRenderer {
   }
 
   /**
-   * Authentic brown riveted wooden spiked double-door gate (matching frames 149, 427, 400, 348):
-   * Left & right brown planks with 3 circular iron rivets + white triangular spikes interlocking down the center.
+   * Authentic brown riveted wooden spiked double-door gate (matching frames 149, 427, 400, 458, 348):
+   * - Closed (openAmount = 0): riveted brown planks + interlocking white triangular spikes down center.
+   * - Open (openAmount -> 1): planks smoothly part outward, spikes retract, revealing the dark-backed
+   *   diagonal wooden criss-cross diamond lattice inside the doorway (frames 458 & 348).
    */
   private drawSpawnGate(
     ctx: CanvasRenderingContext2D,
@@ -714,79 +723,139 @@ export class GameRenderer {
     y: number,
     cs: number,
     isTop: boolean,
+    openAmount = 0,
   ): void {
+    const open = Math.max(0, Math.min(1, openAmount));
+    const eOpen = open * open * (3 - 2 * open);
+
     ctx.save();
     ctx.translate(x, y);
 
     const pad = 1.5;
+    const innerW = cs - pad * 2;
     const h = cs - pad * 2;
-    const plankW = cs * 0.34;
+    const basePlankW = cs * (0.34 - eOpen * 0.065);
+    const leftPlankW = isTop ? basePlankW : basePlankW * 0.96;
+    const rightPlankW = isTop ? basePlankW * 0.96 : basePlankW;
 
-    // Dark doorway backing behind spikes
-    ctx.fillStyle = '#3a3430';
-    ctx.fillRect(pad, pad, cs - pad * 2, h);
+    // Clip interior doorway elements cleanly within the gate frame
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(pad, pad, innerW, h);
+    ctx.clip();
 
-    // Interlocking white triangular spikes along vertical seam
-    const spikeCount = 3;
-    const segH = h / spikeCount;
-    ctx.fillStyle = '#f2f0ea';
-    ctx.strokeStyle = INK_PALETTE.ink;
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < spikeCount; i++) {
-      const sy = pad + i * segH;
-      // Left spikes pointing right
-      ctx.beginPath();
-      ctx.moveTo(pad + plankW - 1, sy + 1);
-      ctx.lineTo(cs * 0.54, sy + segH * 0.5);
-      ctx.lineTo(pad + plankW - 1, sy + segH - 1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+    // Dark recessed doorway backing
+    ctx.fillStyle = eOpen > 0.25 ? '#48403b' : '#3a3430';
+    ctx.fillRect(pad, pad, innerW, h);
 
-      // Right spikes pointing left
-      ctx.beginPath();
-      ctx.moveTo(cs - pad - plankW + 1, sy + 1);
-      ctx.lineTo(cs * 0.46, sy + segH * 0.5);
-      ctx.lineTo(cs - pad - plankW + 1, sy + segH - 1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+    // 1. Open diagonal wooden criss-cross diamond lattice (frames 458 & 348)
+    if (eOpen > 0.08) {
+      const latticeAlpha = Math.min(1, (eOpen - 0.08) / 0.36);
+      const gapL = pad + leftPlankW - 1.5;
+      const gapR = cs - pad - rightPlankW + 1.5;
+      const segs = 3;
+      const segH = h / segs;
+
+      ctx.save();
+      ctx.globalAlpha = latticeAlpha;
+      ctx.lineCap = 'butt';
+      ctx.lineJoin = 'miter';
+
+      const drawCrisscross = (strokeStyle: string, lineWidth: number) => {
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        ctx.beginPath();
+        for (let i = 0; i < segs; i++) {
+          const sy = pad + i * segH;
+          const ey = sy + segH;
+          ctx.moveTo(gapL, sy);
+          ctx.lineTo(gapR, ey);
+          ctx.moveTo(gapR, sy);
+          ctx.lineTo(gapL, ey);
+        }
+        ctx.stroke();
+      };
+
+      // Thick comic ink outline + warm cream-white wooden lattice slats
+      drawCrisscross(INK_PALETTE.ink, Math.max(3.6, cs * 0.095));
+      drawCrisscross('#eeebe3', Math.max(1.7, cs * 0.046));
+      ctx.restore();
     }
 
-    // Left & right brown riveted wooden gate planks
-    const drawPlank = (px: number, pw: number, withRivets: boolean) => {
+    // 2. Closed interlocking white triangular spikes (retract cleanly behind planks when opening)
+    if (eOpen < 0.58) {
+      const retract = Math.min(1, eOpen / 0.58);
+      const spikeAlpha = 1 - retract * retract;
+      const shift = retract * cs * 0.22;
+      const spikeCount = 3;
+      const segH = h / spikeCount;
+
+      ctx.save();
+      ctx.globalAlpha = spikeAlpha;
+      ctx.fillStyle = '#f2f0ea';
+      ctx.strokeStyle = INK_PALETTE.ink;
+      ctx.lineWidth = 1.4;
+      for (let i = 0; i < spikeCount; i++) {
+        const sy = pad + i * segH;
+        // Left spikes pointing right
+        ctx.beginPath();
+        ctx.moveTo(pad + leftPlankW - 1 - shift, sy + 1);
+        ctx.lineTo(cs * 0.54 - shift, sy + segH * 0.5);
+        ctx.lineTo(pad + leftPlankW - 1 - shift, sy + segH - 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Right spikes pointing left
+        ctx.beginPath();
+        ctx.moveTo(cs - pad - rightPlankW + 1 + shift, sy + 1);
+        ctx.lineTo(cs * 0.46 + shift, sy + segH * 0.5);
+        ctx.lineTo(cs - pad - rightPlankW + 1 + shift, sy + segH - 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 3. Left & right brown riveted wooden gate planks
+    const drawPlank = (px: number, pw: number) => {
       ctx.fillStyle = '#9c715c';
       ctx.strokeStyle = INK_PALETTE.ink;
       ctx.lineWidth = 1.8;
       ctx.fillRect(px, pad, pw, h);
       ctx.strokeRect(px, pad, pw, h);
 
-      // Subtle wood grain line
+      // Subtle vertical wood grain seam
       ctx.strokeStyle = 'rgba(46, 28, 20, 0.28)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(px + pw * 0.35, pad + 2);
-      ctx.lineTo(px + pw * 0.35, pad + h - 2);
+      ctx.moveTo(px + pw * 0.34, pad + 2);
+      ctx.lineTo(px + pw * 0.34, pad + h - 2);
       ctx.stroke();
 
-      if (withRivets) {
-        const rivetR = Math.max(2.1, cs * 0.056);
-        for (let i = 0; i < 3; i++) {
-          const ry = pad + (i + 0.5) * (h / 3);
-          ctx.fillStyle = '#c49880';
-          ctx.strokeStyle = INK_PALETTE.ink;
-          ctx.lineWidth = 1.3;
-          ctx.beginPath();
-          ctx.arc(px + pw * 0.5, ry, rivetR, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
+      const rivetR = Math.max(2.0, cs * 0.052);
+      for (let i = 0; i < 3; i++) {
+        const ry = pad + (i + 0.5) * (h / 3);
+        ctx.fillStyle = '#c49880';
+        ctx.strokeStyle = INK_PALETTE.ink;
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(px + pw * 0.5, ry, rivetR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
       }
     };
 
-    // Match frame 149 & 427: thick riveted planks framing the spiked gate
-    drawPlank(pad, isTop ? plankW : plankW * 0.96, true);
-    drawPlank(cs - pad - (isTop ? plankW * 0.96 : plankW), isTop ? plankW * 0.96 : plankW, true);
+    drawPlank(pad, leftPlankW);
+    drawPlank(cs - pad - rightPlankW, rightPlankW);
+
+    ctx.restore(); // end clip
+
+    // Crisp outer ink border around gate doorway
+    ctx.strokeStyle = INK_PALETTE.ink;
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(pad, pad, innerW, h);
 
     ctx.restore();
   }
@@ -1046,24 +1115,33 @@ export class GameRenderer {
       const ry = Math.sin(e.hitAngle) * recoilMag * cs * 0.12;
       const stunJitter = stunned ? Math.sin(state.time * 42 + e.id) * 1.6 : 0;
 
+      // Smooth emerge fade/scale stepping out of spawn gate over pathDist ENEMY_SPAWN_DIST..+0.30
+      const emergeT = Math.max(0, Math.min(1, (e.pathDist - ENEMY_SPAWN_DIST) / 0.3));
+      const emergeScale = 0.72 + 0.28 * emergeT;
+      const emergeAlpha = 0.25 + 0.75 * emergeT;
+
       ctx.save();
       ctx.translate(sp.x + rx + stunJitter, sp.y + ry);
+      ctx.globalAlpha = emergeAlpha;
+      if (emergeScale < 0.999) {
+        ctx.scale(emergeScale, emergeScale);
+      }
 
       // Subtle contact shadow
       ctx.fillStyle = e.isBoss ? 'rgba(120, 24, 20, 0.24)' : 'rgba(26, 26, 24, 0.14)';
       ctx.beginPath();
       ctx.ellipse(
         0,
-        cs * (e.isBoss ? 0.34 : 0.28),
-        cs * (e.isBoss ? 0.34 : 0.22),
-        cs * (e.isBoss ? 0.1 : 0.07),
+        cs * (e.isBoss ? 0.32 : 0.25),
+        cs * (e.isBoss ? 0.32 : 0.2),
+        cs * (e.isBoss ? 0.095 : 0.065),
         0,
         0,
         Math.PI * 2,
       );
       ctx.fill();
 
-      // Chunky black 兵 calligraphy
+      // Compact chunky black 兵 calligraphy
       ctx.save();
       ctx.translate(0, -bob);
       ctx.rotate(strideTilt);
@@ -1071,7 +1149,7 @@ export class GameRenderer {
         ctx.scale(1.1, 0.92);
       }
 
-      const fontSize = Math.round(cs * (e.isBoss ? 0.74 : e.isElite ? 0.7 : 0.67));
+      const fontSize = Math.round(cs * (e.isBoss ? 0.72 : e.isElite ? 0.64 : 0.6));
       ctx.font = `bold ${fontSize}px ${CALLIGRAPHY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1084,7 +1162,7 @@ export class GameRenderer {
         ctx.fillText(e.char, 0, 2);
       } else {
         if (e.isElite) {
-          ctx.lineWidth = 2.6;
+          ctx.lineWidth = 2.4;
           ctx.strokeStyle = 'rgba(180, 56, 36, 0.78)';
           ctx.strokeText(e.char, 0, 2);
         }
@@ -1108,8 +1186,8 @@ export class GameRenderer {
         ctx.lineWidth = 0.8;
         for (let i = 0; i < 3; i++) {
           const a = state.time * 3.4 + (i * Math.PI * 2) / 3 + e.id;
-          const fx = Math.cos(a) * cs * 0.28;
-          const fy = -bob + Math.sin(a) * cs * 0.16;
+          const fx = Math.cos(a) * cs * 0.26;
+          const fy = -bob + Math.sin(a) * cs * 0.15;
           ctx.beginPath();
           ctx.moveTo(fx, fy - 2.4);
           ctx.lineTo(fx + 2, fy);
@@ -1126,12 +1204,12 @@ export class GameRenderer {
         ctx.save();
         for (let i = 0; i < 3; i++) {
           const lp = (state.time * 2.8 + i * 0.33 + e.id * 0.17) % 1;
-          const ex = Math.sin(lp * 7 + i * 2) * cs * 0.16;
-          const ey = cs * 0.1 - lp * cs * 0.44;
-          ctx.globalAlpha = Math.sin(lp * Math.PI);
+          const ex = Math.sin(lp * 7 + i * 2) * cs * 0.15;
+          const ey = cs * 0.08 - lp * cs * 0.4;
+          ctx.globalAlpha = emergeAlpha * Math.sin(lp * Math.PI);
           ctx.fillStyle = i % 2 === 0 ? '#fb923c' : '#fde047';
           ctx.beginPath();
-          ctx.arc(ex, ey, Math.max(1.3, (1 - lp * 0.5) * 2.5), 0, Math.PI * 2);
+          ctx.arc(ex, ey, Math.max(1.3, (1 - lp * 0.5) * 2.4), 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
@@ -1139,34 +1217,41 @@ export class GameRenderer {
 
       if (stunned) {
         ctx.save();
-        const starY = -cs * (e.isBoss ? 0.58 : 0.48);
+        const starY = -cs * (e.isBoss ? 0.54 : 0.44);
         for (let i = 0; i < 3; i++) {
           const a = state.time * 6.5 + (i * Math.PI * 2) / 3;
           ctx.fillStyle = '#facc15';
           ctx.strokeStyle = '#78350f';
           ctx.lineWidth = 0.9;
           ctx.beginPath();
-          ctx.arc(Math.cos(a) * cs * 0.22, starY + Math.sin(a) * cs * 0.05, 2.2, 0, Math.PI * 2);
+          ctx.arc(Math.cos(a) * cs * 0.21, starY + Math.sin(a) * cs * 0.05, 2.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // Thick black-outlined bright red HP bar directly above 兵 (matching frames 279, 319, 348)
-      const bw = cs * (e.isBoss ? 0.98 : 0.78);
-      const bh = e.isBoss ? 6.6 : 5.2;
-      const by = -bob - cs * (e.isBoss ? 0.52 : 0.43);
+      // Crisp black-outlined bright red HP bar directly above 兵 (compact so bars never fuse/clip)
+      const bw = cs * (e.isBoss ? 0.88 : 0.62);
+      const bh = e.isBoss ? 6.2 : 4.6;
+      const by = -bob - cs * (e.isBoss ? 0.48 : 0.35);
+      const outline = 1.2;
       ctx.fillStyle = '#181614';
       ctx.beginPath();
-      ctx.roundRect(-bw / 2, by, bw, bh, 2.2);
+      ctx.roundRect(-bw / 2, by, bw, bh, 2);
       ctx.fill();
 
       const hpRatio = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
       ctx.fillStyle = e.burnTimer > 0 ? '#ff7b00' : e.slowTimer > 0 ? '#3b82f6' : '#e6392e';
       if (hpRatio > 0) {
         ctx.beginPath();
-        ctx.roundRect(-bw / 2 + 1.3, by + 1.3, Math.max(1.5, (bw - 2.6) * hpRatio), bh - 2.6, 1.2);
+        ctx.roundRect(
+          -bw / 2 + outline,
+          by + outline,
+          Math.max(1.5, (bw - outline * 2) * hpRatio),
+          bh - outline * 2,
+          1,
+        );
         ctx.fill();
       }
 

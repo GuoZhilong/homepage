@@ -869,54 +869,54 @@ export function drawAdouGoal(
   // Soft ground shadow
   ctx.fillStyle = 'rgba(30, 32, 28, 0.16)';
   ctx.beginPath();
-  ctx.ellipse(0, size * 0.34 + runningBob * 0.45, size * 0.26, size * 0.08, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, size * 0.36 + runningBob * 0.45, size * 0.24, size * 0.075, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Bold 斗 calligraphy
+  // Bold 斗 calligraphy (seated at +size*0.12 for snug crown & hearts headroom)
   ctx.save();
   if (isRunning) {
     ctx.rotate(Math.sin(time * 16) * 0.08);
   }
-  ctx.font = `bold ${Math.round(size * 0.72)}px ${CALLIGRAPHY}`;
+  ctx.font = `bold ${Math.round(size * 0.68)}px ${CALLIGRAPHY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = hitFlash > 0.2 ? '#c93424' : '#181614';
-  ctx.fillText('斗', 0, size * 0.08);
+  ctx.fillText('斗', 0, size * 0.12);
   ctx.restore();
 
-  // Tilted mini emperor crown (冕旒)
+  // Compact tilted mini emperor crown (冕旒) snug atop 斗 (frames 122, 149, 400)
   ctx.save();
   const crownWobble = isRunning
     ? Math.sin(time * 16) * 0.09
     : dangerPulse > 0
       ? Math.sin(time * 18) * 0.06
       : 0;
-  ctx.translate(size * 0.04, -size * 0.26);
-  ctx.rotate(0.2 + crownWobble);
+  ctx.translate(size * 0.05, -size * 0.19);
+  ctx.rotate(0.24 + crownWobble);
   ctx.fillStyle = '#e5aa2b';
   ctx.strokeStyle = '#1e1c1a';
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.35;
   ctx.beginPath();
-  ctx.roundRect(-size * 0.24, -size * 0.08, size * 0.48, size * 0.13, 2);
+  ctx.roundRect(-size * 0.18, -size * 0.055, size * 0.36, size * 0.105, 1.8);
   ctx.fill();
   ctx.stroke();
   ctx.strokeStyle = '#b97814';
-  ctx.lineWidth = 1.1;
-  for (let i = -2; i <= 2; i++) {
+  ctx.lineWidth = 1.0;
+  for (let i = -1.5; i <= 1.5; i += 1) {
     ctx.beginPath();
-    ctx.moveTo(i * size * 0.085, size * 0.05);
-    ctx.lineTo(i * size * 0.085, size * 0.15);
+    ctx.moveTo(i * size * 0.08, size * 0.05);
+    ctx.lineTo(i * size * 0.08, size * 0.125);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Stacked red hearts above Adou (3 per row, crisp black outline matching frames 149 & 319)
+  // Compact 3-col stacked red hearts directly above Adou (frames 149, 122, 400, 319)
   const cols = Math.min(3, maxHearts);
   const rows = Math.ceil(maxHearts / 3);
-  const heartR = Math.max(3.2, size * 0.095);
-  const gapX = heartR * 2.25;
-  const gapY = heartR * 1.9;
-  const baseY = -size * 0.44;
+  const heartR = Math.max(3.0, size * 0.088);
+  const gapX = heartR * 2.1;
+  const gapY = heartR * 1.65;
+  const baseY = -size * 0.36;
   for (let i = 0; i < maxHearts; i++) {
     const row = Math.floor(i / 3);
     const col = i % 3;
