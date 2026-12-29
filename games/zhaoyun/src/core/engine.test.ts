@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { runAiStep } from './ai';
 import {
+  BRUSH_CHARGE_KILLS,
   HEART_LOSS_BUN_BONUS,
   HERO_SKILL_ATTACK_CHARGE,
   INITIAL_BUNS,
@@ -10,7 +11,9 @@ import {
   RECRUIT_BASE_COST,
   RECRUIT_COST_STEP,
   SHOVEL_DIG_DURATION_SEC,
+  TALISMAN_CHARGE_KILLS,
   WAVE_1_ENEMY_COUNT,
+  WAVE_CLEAR_TOOL_CHARGE,
   waveEnemyCount,
 } from './balance';
 import {
@@ -22,10 +25,14 @@ import {
   RECRUIT_BATCH_SIZE,
 } from './constants';
 import {
+  applyBrushRewrite,
+  applyDivineTalisman,
+  canUseDivineTalisman,
   countLockedCells,
   createGameState,
   drainSfxEvents,
   ENEMY_SPAWN_DIST,
+  getBrushOptions,
   getRecruitCost,
   moveItem,
   previewDrop,
@@ -843,5 +850,145 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
     runAiStep(s2, 'top', MAP_HULAOGUAN, rng);
     expect((s2.cells[1][3].occupant as SoldierItem).kind).toBe('刀');
     expect((s2.cells[2][3].occupant as SoldierItem).kind).toBe('弓');
+  });
+});
+
+describe('active tools: 改字笔 (brush) & 神兵符 (divine talisman) + opponentNotice', () => {
+  it('charges talisman faster than brush via kills and wave clear bonuses', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    expect(state.sides.bottom.brushCharge).toBe(0);
+    expect(state.sides.bottom.talismanCharge).toBe(0);
+    expect(state.opponentNotice).toBeNull();
+
+    state.phase = 'battle';
+    state.sides.top.adouArrived = true;
+    state.sides.bottom.adouArrived = true;
+    state.wave = 1;
+    state.waveTimer = 99;
+
+    // 放一个骑兵瞬间击杀 8 只残血兵 → 神兵符先满充能 (8/8=1)，改字笔仍在充能 (8/14<1)
+    placeSoldier(state, 1, 7, '骑', 5);
+    for (let i = 0; i < TALISMAN_CHARGE_KILLS; i++) {
+      state.enemies.push(makeEnemy(state, { hp: 1, maxHp: 1, speed: 0, pathDist: 2 + i * 0.1 }));
+    }
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.talismanCharge).toBe(1);
+    expect(state.sides.bottom.brushCharge).toBeCloseTo(TALISMAN_CHARGE_KILLS / BRUSH_CHARGE_KILLS, 5);
+    expect(state.sides.bottom.brushCharge).toBeLessThan(1);
+
+    // 推进到第 2 波时双方均获得 +WAVE_CLEAR_TOOL_CHARGE (+0.25)
+    state.waveTimer = 0.01;
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.wave).toBe(2);
+    expect(state.sides.bottom.brushCharge).toBeCloseTo(
+      TALISMAN_CHARGE_KILLS / BRUSH_CHARGE_KILLS + WAVE_CLEAR_TOOL_CHARGE,
+      5,
+    );
+    expect(state.sides.top.talismanCharge).toBeCloseTo(WAVE_CLEAR_TOOL_CHARGE, 5);
+    expect(state.sides.top.brushCharge).toBeCloseTo(WAVE_CLEAR_TOOL_CHARGE, 5);
+  });
+
+  it('provides smart brush options (prioritizing hero partners) and immediately fuses upon rewrite', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    placeHeroChar(state, 2, 6, '马', 2);
+    placeHeroChar(state, 3, 6, '云', 1);
+    placeSoldier(state, 2, 7, '弓', 2);
+    state.sides.bottom.bench[0] = { id: state.nextId++, type: 'shovel' };
+
+    // 铲子与空格无改写项
+    expect(getBrushOptions(state, 'bottom', { zone: 'bench', index: 0 })).toEqual([]);
+    expect(getBrushOptions(state, 'bottom', { zone: 'board', c: 4, r: 6 })).toEqual([]);
+
+    // 兵种返回其余 3 个兵种
+    const soldierOpts = getBrushOptions(state, 'bottom', { zone: 'board', c: 2, r: 7 });
+    expect(soldierOpts.map((o) => o.value)).toEqual(['刀', '枪', '骑']);
+
+    // 「马」紧邻右侧「云」，首选「赵」（合体赵云，gold）
+    const charOpts = getBrushOptions(state, 'bottom', { zone: 'board', c: 2, r: 6 });
+    expect(charOpts.length).toBe(4);
+    expect(charOpts[0]).toEqual({ value: '赵', fuseName: '赵云', fuseRarity: 'gold' });
+    expect(charOpts.every((o) => o.value !== '马')).toBe(true);
+
+    // 未满充能时无法改写
+    expect(applyBrushRewrite(state, 'bottom', { zone: 'board', c: 2, r: 6 }, '赵')).toBe(false);
+
+    // 满充能改写「马」→「赵」后保留等级并立刻合体成 Lv.2 赵云，清零充能并发出 brushUse SFX
+    state.sides.bottom.brushCharge = 1;
+    drainSfxEvents(state);
+    expect(applyBrushRewrite(state, 'bottom', { zone: 'board', c: 2, r: 6 }, '赵')).toBe(true);
+    expect(state.sides.bottom.brushCharge).toBe(0);
+    expect(state.heroes.size).toBe(1);
+    const zy = Array.from(state.heroes.values())[0];
+    expect(zy.name).toBe('赵云');
+    expect(zy.level).toBe(2);
+    expect(drainSfxEvents(state).some((e) => e.kind === 'brushUse' && e.side === 'bottom')).toBe(true);
+    // 已合体武将不再允许改字笔改写
+    expect(getBrushOptions(state, 'bottom', { zone: 'board', c: 2, r: 6 })).toEqual([]);
+  });
+
+  it('upgrades soldiers and fused heroes via applyDivineTalisman and rejects max-level targets', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    placeSoldier(state, 2, 6, '刀', 2);
+    placeSoldier(state, 3, 6, '弓', MAX_SOLDIER_LEVEL);
+    const zy = spawnFusedHero(state, 'bottom', 2, 7, '赵', '云');
+    state.sides.bottom.bench[0] = { id: state.nextId++, type: 'shovel' };
+
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 6 })).toBe(true);
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'board', c: 3, r: 6 })).toBe(false);
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 7 })).toBe(true);
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'bench', index: 0 })).toBe(false);
+
+    // 升级兵种
+    state.sides.bottom.talismanCharge = 1;
+    drainSfxEvents(state);
+    expect(applyDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 6 })).toBe(true);
+    expect((state.cells[6][2].occupant as SoldierItem).level).toBe(3);
+    expect(state.sides.bottom.talismanCharge).toBe(0);
+    expect(state.texts.some((t) => t.text === '+1级!')).toBe(true);
+    expect(drainSfxEvents(state).some((e) => e.kind === 'talismanUse' && e.side === 'bottom')).toBe(true);
+
+    // 升级合体武将（同步更新 leftLevel/rightLevel 与 skillFlash）
+    state.sides.bottom.talismanCharge = 1;
+    expect(applyDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 7 })).toBe(true);
+    expect(zy.level).toBe(2);
+    expect(zy.leftLevel).toBe(2);
+    expect(zy.rightLevel).toBe(2);
+    expect(zy.skillFlash).toBe(1);
+
+    // 升到满级 Lv.3 后不能再使用
+    state.sides.bottom.talismanCharge = 1;
+    expect(applyDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 7 })).toBe(true);
+    expect(zy.level).toBe(MAX_HERO_LEVEL);
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 7 })).toBe(false);
+  });
+
+  it('lets top AI use talisman and brush fairly and emits decaying opponentNotice', () => {
+    const rng = makeRng(21);
+
+    // 1. 顶部 AI 使用神兵符（优先升级合体武将）并弹出「敌方使用了神兵符」
+    const s1 = createGameState(MAP_HULAOGUAN);
+    const topHero = spawnFusedHero(s1, 'top', 3, 2, '关', '羽');
+    placeSoldier(s1, 3, 3, '刀', 2);
+    s1.sides.top.talismanCharge = 1;
+    runAiStep(s1, 'top', MAP_HULAOGUAN, rng);
+    expect(topHero.level).toBe(2);
+    expect(s1.sides.top.talismanCharge).toBe(0);
+    expect(s1.opponentNotice?.text).toBe('敌方使用了神兵符');
+    expect(s1.opponentNotice?.maxTimer).toBeCloseTo(2.2, 5);
+
+    // opponentNotice 随 stepGame 自然衰减清空
+    for (let i = 0; i < 50; i++) stepGame(s1, 0.05, MAP_HULAOGUAN);
+    expect(s1.opponentNotice).toBeNull();
+
+    // 2. 顶部 AI 遇到相邻错拼单字「马」「云」时使用改字笔凑成「赵云」并弹出「敌方使用了改字笔」
+    const s2 = createGameState(MAP_HULAOGUAN);
+    placeHeroChar(s2, 3, 2, '马', 1);
+    placeHeroChar(s2, 4, 2, '云', 1);
+    s2.sides.top.brushCharge = 1;
+    runAiStep(s2, 'top', MAP_HULAOGUAN, rng);
+    expect(s2.sides.top.brushCharge).toBe(0);
+    expect(s2.heroes.size).toBe(1);
+    expect(Array.from(s2.heroes.values())[0].name).toBe('赵云');
+    expect(s2.opponentNotice?.text).toBe('敌方使用了改字笔');
   });
 });

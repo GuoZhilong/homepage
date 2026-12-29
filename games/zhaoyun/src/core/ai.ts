@@ -1,5 +1,9 @@
-import { BENCH_SIZE, BOARD_COLS, BOARD_ROWS } from './constants';
+import { BENCH_SIZE, BOARD_COLS, BOARD_ROWS, MAX_HERO_LEVEL, MAX_SOLDIER_LEVEL } from './constants';
 import {
+  applyBrushRewrite,
+  applyDivineTalisman,
+  canUseDivineTalisman,
+  getBrushOptions,
   getCell,
   getRecruitCost,
   moveItem,
@@ -168,6 +172,73 @@ export function runAiStep(
       { zone: 'board', ...bestBoardFuse.to },
     );
     return;
+  }
+
+  // 2.5 主动道具：神兵符（优先升级未满级合体武将，其次最高级兵种）与改字笔（相邻睡觉单字无法合将时改写凑对）
+  if (s.talismanCharge >= 1) {
+    let bestHeroLoc: { c: number; r: number; score: number } | null = null;
+    for (const h of state.heroes.values()) {
+      if (h.side !== side || h.level >= MAX_HERO_LEVEL) continue;
+      const loc: DragLocation = { zone: 'board', c: h.c, r: h.r };
+      if (!canUseDivineTalisman(state, side, loc)) continue;
+      const score = (h.rarity === 'gold' ? 100 : 50) + h.level * 10 + roadCoverageScore(h.c, h.r, 2.5, path);
+      if (!bestHeroLoc || score > bestHeroLoc.score) {
+        bestHeroLoc = { c: h.c, r: h.r, score };
+      }
+    }
+    if (bestHeroLoc) {
+      applyDivineTalisman(state, side, { zone: 'board', c: bestHeroLoc.c, r: bestHeroLoc.r });
+      return;
+    }
+
+    let bestSoldierLoc: { c: number; r: number; score: number } | null = null;
+    for (const pos of boardOccupied) {
+      const occ = getCell(state, pos.c, pos.r)?.occupant;
+      if (!occ || occ.type !== 'soldier' || occ.level >= MAX_SOLDIER_LEVEL) continue;
+      const loc: DragLocation = { zone: 'board', c: pos.c, r: pos.r };
+      if (!canUseDivineTalisman(state, side, loc)) continue;
+      const score = occ.level * 100 + scoreCellForSoldier(occ.kind, pos.c, pos.r, path);
+      if (!bestSoldierLoc || score > bestSoldierLoc.score) {
+        bestSoldierLoc = { c: pos.c, r: pos.r, score };
+      }
+    }
+    if (bestSoldierLoc) {
+      applyDivineTalisman(state, side, { zone: 'board', c: bestSoldierLoc.c, r: bestSoldierLoc.r });
+      return;
+    }
+  }
+
+  if (s.brushCharge >= 1 && sleepingChars.length >= 2) {
+    let bestRewrite: { pos: GridPos; value: string; score: number } | null = null;
+    for (const pos of sleepingChars) {
+      const leftNb = getCell(state, pos.c - 1, pos.r);
+      const rightNb = getCell(state, pos.c + 1, pos.r);
+      const leftChar =
+        leftNb && leftNb.owner === side && leftNb.occupant?.type === 'heroChar'
+          ? leftNb.occupant.char
+          : null;
+      const rightChar =
+        rightNb && rightNb.owner === side && rightNb.occupant?.type === 'heroChar'
+          ? rightNb.occupant.char
+          : null;
+      if (!leftChar && !rightChar) continue;
+
+      const options = getBrushOptions(state, side, { zone: 'board', ...pos });
+      for (const opt of options) {
+        const fuseLeft = leftChar ? resolveHeroPair(leftChar, opt.value) : null;
+        const fuseRight = rightChar ? resolveHeroPair(opt.value, rightChar) : null;
+        const fuse = fuseLeft ?? fuseRight;
+        if (!fuse) continue;
+        const score = fuse.rarity === 'gold' ? 200 : 100;
+        if (!bestRewrite || score > bestRewrite.score) {
+          bestRewrite = { pos, value: opt.value, score };
+        }
+      }
+    }
+    if (bestRewrite) {
+      applyBrushRewrite(state, side, { zone: 'board', ...bestRewrite.pos }, bestRewrite.value);
+      return;
+    }
   }
 
   // 3. 营帐 -> 棋盘：优先直接拼出名将（金将 > 紫将），其次合并升级

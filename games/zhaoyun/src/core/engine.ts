@@ -6,6 +6,7 @@ import {
   BOARD_COLS,
   BOARD_ROWS,
   BOSS_KILL_BUNS,
+  BRUSH_CHARGE_KILLS,
   HEART_LOSS_BUN_BONUS,
   HERO_ATTACK_XP,
   HERO_KILL_XP,
@@ -22,7 +23,9 @@ import {
   RECRUIT_COST_STEP,
   RECRUIT_WEIGHTS,
   SHOVEL_DIG_DURATION_SEC,
+  TALISMAN_CHARGE_KILLS,
   WAVE_CLEAR_DELAY_SEC,
+  WAVE_CLEAR_TOOL_CHARGE,
   WAVE_DURATION_SEC,
 } from './constants';
 import { buildBoardCells, getPathLength, MAP_HULAOGUAN, samplePath, type MapDef } from './maps';
@@ -30,6 +33,7 @@ import type {
   BenchItem,
   BoardCell,
   BossTrait,
+  BrushOption,
   DragLocation,
   DragPreview,
   Enemy,
@@ -44,10 +48,12 @@ import type {
   Side,
   SideState,
   SoldierItem,
+  SoldierKind,
   SpawnEntry,
 } from './types';
 import {
   HERO_CHAR_POOL,
+  HERO_RECIPES,
   heroCooldown,
   heroDamage,
   heroNextXp,
@@ -94,6 +100,8 @@ function createSideState(side: Side): SideState {
     adouDist: 1,
     adouArrived: false,
     spawnGateOpen: 0,
+    brushCharge: 0,
+    talismanCharge: 0,
     hasteTimer: 0,
     hasteMult: 1,
     dangerPulse: 0,
@@ -130,6 +138,7 @@ export function createGameState(map: MapDef = MAP_HULAOGUAN): GameState {
     },
     toast: null,
     banner: null,
+    opponentNotice: null,
     screenShake: 0,
   };
 }
@@ -714,6 +723,257 @@ export function moveItem(
   return true;
 }
 
+/* ---------- 改字笔 / 神兵符主动道具 ---------- */
+
+const GOLD_BRUSH_FALLBACK_CHARS: readonly string[] = [
+  '赵',
+  '云',
+  '关',
+  '羽',
+  '张',
+  '飞',
+  '黄',
+  '忠',
+  '刘',
+  '备',
+  '马',
+  '超',
+];
+
+/** 查询某位置使用「改字笔」可改写的候选列表（最多 4 项；优先凑齐棋盘上已有睡觉单字的武将配方） */
+export function getBrushOptions(state: GameState, side: Side, loc: DragLocation): BrushOption[] {
+  let item: BenchItem | null = null;
+  if (loc.zone === 'bench') {
+    if (loc.index < 0 || loc.index >= BENCH_SIZE) return [];
+    const benchItem = state.sides[side].bench[loc.index];
+    if (!benchItem || benchItem.type === 'shovel') return [];
+    item = benchItem;
+  } else {
+    const cell = getCell(state, loc.c, loc.r);
+    if (!cell || cell.owner !== side || cell.kind !== 'unlocked' || !cell.occupant) return [];
+    if (cell.occupant.type === 'heroRef') return [];
+    item = cell.occupant;
+  }
+
+  if (item.type === 'soldier') {
+    return SOLDIER_KINDS.filter((k) => k !== item.kind).map((value) => ({ value }));
+  }
+
+  const currentChar = item.char;
+  const partnerMap = new Map<
+    string,
+    { option: BrushOption; rarityScore: number; adjacentScore: number }
+  >();
+
+  for (let r = 0; r < BOARD_ROWS; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      if (loc.zone === 'board' && loc.c === c && loc.r === r) continue;
+      const cell = state.cells[r][c];
+      if (cell.owner !== side || cell.kind !== 'unlocked' || cell.occupant?.type !== 'heroChar') {
+        continue;
+      }
+      const otherChar = cell.occupant.char;
+      const isLeftNeighbor = loc.zone === 'board' && loc.r === r && c === loc.c - 1;
+      const isRightNeighbor = loc.zone === 'board' && loc.r === r && c === loc.c + 1;
+
+      for (const recipe of HERO_RECIPES) {
+        let cand: string | null = null;
+        let adjacentExact = false;
+        if (recipe.left === otherChar && recipe.right !== currentChar) {
+          cand = recipe.right;
+          adjacentExact = isLeftNeighbor;
+        } else if (recipe.right === otherChar && recipe.left !== currentChar) {
+          cand = recipe.left;
+          adjacentExact = isRightNeighbor;
+        }
+        if (!cand) continue;
+
+        const rScore = rarityRank(recipe.rarity);
+        const aScore = adjacentExact ? 1 : 0;
+        const prev = partnerMap.get(cand);
+        if (
+          !prev ||
+          rScore > prev.rarityScore ||
+          (rScore === prev.rarityScore && aScore > prev.adjacentScore)
+        ) {
+          partnerMap.set(cand, {
+            option: { value: cand, fuseName: recipe.name, fuseRarity: recipe.rarity },
+            rarityScore: rScore,
+            adjacentScore: aScore,
+          });
+        }
+      }
+    }
+  }
+
+  const rankedPartners = Array.from(partnerMap.values())
+    .sort((a, b) => b.rarityScore - a.rarityScore || b.adjacentScore - a.adjacentScore)
+    .map((entry) => entry.option);
+
+  const result: BrushOption[] = [];
+  const used = new Set<string>([currentChar]);
+  for (const opt of rankedPartners) {
+    if (result.length >= 4) break;
+    if (used.has(opt.value)) continue;
+    used.add(opt.value);
+    result.push(opt);
+  }
+
+  for (const ch of GOLD_BRUSH_FALLBACK_CHARS) {
+    if (result.length >= 4) break;
+    if (used.has(ch)) continue;
+    used.add(ch);
+    result.push({ value: ch });
+  }
+
+  return result;
+}
+
+/** 使用「改字笔」改写指定单字或兵种，保留等级并立即触发合将检测 */
+export function applyBrushRewrite(
+  state: GameState,
+  side: Side,
+  loc: DragLocation,
+  targetValue: string,
+): boolean {
+  if (state.paused || state.winner) return false;
+  const s = state.sides[side];
+  if (s.brushCharge < 1) return false;
+
+  const options = getBrushOptions(state, side, loc);
+  if (!options.some((o) => o.value === targetValue)) return false;
+
+  if (loc.zone === 'bench') {
+    const item = s.bench[loc.index];
+    if (!item || item.type === 'shovel') return false;
+    if (item.type === 'heroChar') {
+      item.char = targetValue;
+    } else {
+      item.kind = targetValue as SoldierKind;
+    }
+  } else {
+    const cell = getCell(state, loc.c, loc.r);
+    if (!cell || cell.owner !== side || cell.kind !== 'unlocked' || !cell.occupant) return false;
+    if (cell.occupant.type === 'heroRef') return false;
+    if (cell.occupant.type === 'heroChar') {
+      cell.occupant.char = targetValue;
+    } else {
+      cell.occupant.kind = targetValue as SoldierKind;
+    }
+    state.effects.push({
+      id: allocId(state),
+      kind: 'mergeBurst',
+      x: loc.c + 0.5,
+      y: loc.r + 0.5,
+      radius: 0.95,
+      color: '#f5b82e',
+      life: 0.42,
+      maxLife: 0.42,
+    });
+  }
+
+  s.brushCharge = 0;
+  emitSfx(state, { kind: 'brushUse', side });
+  reconcileHeroFusions(state, side, loc.zone === 'board' ? { c: loc.c, r: loc.r } : undefined);
+  if (side === 'top') {
+    state.opponentNotice = { text: '敌方使用了改字笔', timer: 2.2, maxTimer: 2.2 };
+  }
+  return true;
+}
+
+/** 校验目标位置是否为「神兵符」合法升级对象（兵种 < Lv.5、单字/合体武将 < Lv.3） */
+export function canUseDivineTalisman(state: GameState, side: Side, loc: DragLocation): boolean {
+  if (loc.zone === 'bench') {
+    if (loc.index < 0 || loc.index >= BENCH_SIZE) return false;
+    const item = state.sides[side].bench[loc.index];
+    if (!item || item.type === 'shovel') return false;
+    if (item.type === 'soldier') return item.level < MAX_SOLDIER_LEVEL;
+    return item.level < MAX_HERO_LEVEL;
+  }
+
+  const cell = getCell(state, loc.c, loc.r);
+  if (!cell || cell.owner !== side || cell.kind !== 'unlocked' || !cell.occupant) return false;
+  if (cell.occupant.type === 'soldier') return cell.occupant.level < MAX_SOLDIER_LEVEL;
+  if (cell.occupant.type === 'heroChar') return cell.occupant.level < MAX_HERO_LEVEL;
+  const h = state.heroes.get(cell.occupant.heroId);
+  return Boolean(h && h.level < MAX_HERO_LEVEL);
+}
+
+/** 使用「神兵符」立即为目标单位提升 1 级 */
+export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocation): boolean {
+  if (state.paused || state.winner) return false;
+  const s = state.sides[side];
+  if (s.talismanCharge < 1) return false;
+  if (!canUseDivineTalisman(state, side, loc)) return false;
+
+  let newLevel = 1;
+  if (loc.zone === 'bench') {
+    const item = s.bench[loc.index];
+    if (!item || item.type === 'shovel') return false;
+    if (item.type === 'soldier') {
+      item.level = Math.min(MAX_SOLDIER_LEVEL, item.level + 1);
+      newLevel = item.level;
+    } else {
+      item.level = Math.min(MAX_HERO_LEVEL, item.level + 1);
+      newLevel = item.level;
+    }
+  } else {
+    const cell = getCell(state, loc.c, loc.r)!;
+    const occ = cell.occupant!;
+    let fxX = loc.c + 0.5;
+    let fxY = loc.r + 0.5;
+    let fxRadius = 1.0;
+
+    if (occ.type === 'soldier') {
+      occ.level = Math.min(MAX_SOLDIER_LEVEL, occ.level + 1);
+      newLevel = occ.level;
+    } else if (occ.type === 'heroChar') {
+      occ.level = Math.min(MAX_HERO_LEVEL, occ.level + 1);
+      newLevel = occ.level;
+    } else {
+      const h = state.heroes.get(occ.heroId)!;
+      h.level = Math.min(MAX_HERO_LEVEL, h.level + 1);
+      h.leftLevel = Math.max(h.leftLevel, h.level);
+      h.rightLevel = Math.max(h.rightLevel, h.level);
+      if (h.level >= MAX_HERO_LEVEL) h.xp = 0;
+      h.skillFlash = 1;
+      newLevel = h.level;
+      fxX = h.c + 1;
+      fxY = h.r + 0.5;
+      fxRadius = 1.25;
+    }
+
+    state.effects.push({
+      id: allocId(state),
+      kind: 'mergeBurst',
+      x: fxX,
+      y: fxY,
+      radius: fxRadius,
+      color: '#ffd24c',
+      life: 0.45,
+      maxLife: 0.45,
+    });
+    state.texts.push({
+      id: allocId(state),
+      x: fxX,
+      y: fxY - 0.35,
+      vy: -0.85,
+      text: '+1级!',
+      color: '#ffd24c',
+      scale: 1.12,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+  }
+
+  s.talismanCharge = 0;
+  emitSfx(state, { kind: 'talismanUse', side, level: newLevel });
+  if (side === 'top') {
+    state.opponentNotice = { text: '敌方使用了神兵符', timer: 2.2, maxTimer: 2.2 };
+  }
+  return true;
+}
+
 /* ---------- 波次与刷怪 ---------- */
 
 function buildWaveEntries(wave: number): SpawnEntry[] {
@@ -758,6 +1018,13 @@ function buildWaveEntries(wave: number): SpawnEntry[] {
 
 function startNextWave(state: GameState): void {
   state.wave += 1;
+  if (state.wave > 1) {
+    for (const side of ['top', 'bottom'] as Side[]) {
+      const s = state.sides[side];
+      s.talismanCharge = Math.min(1, s.talismanCharge + WAVE_CLEAR_TOOL_CHARGE);
+      s.brushCharge = Math.min(1, s.brushCharge + WAVE_CLEAR_TOOL_CHARGE);
+    }
+  }
   state.spawnQueue = buildWaveEntries(state.wave);
   state.spawnElapsed = 0;
   state.waveTimer = WAVE_DURATION_SEC + (state.wave % 5 === 0 ? 5 : 0);
@@ -923,7 +1190,10 @@ function damageEnemy(
     });
   }
   if (e.hp <= 0) {
-    state.sides[e.side].buns += e.reward;
+    const sideState = state.sides[e.side];
+    sideState.buns += e.reward;
+    sideState.talismanCharge = Math.min(1, sideState.talismanCharge + 1 / TALISMAN_CHARGE_KILLS);
+    sideState.brushCharge = Math.min(1, sideState.brushCharge + 1 / BRUSH_CHARGE_KILLS);
     if (sourceHeroId !== undefined) {
       const h = state.heroes.get(sourceHeroId);
       if (h) grantHeroXp(state, h, HERO_KILL_XP);
@@ -1448,6 +1718,10 @@ function stepGameOnce(
   if (state.banner) {
     state.banner.timer -= dt;
     if (state.banner.timer <= 0) state.banner = null;
+  }
+  if (state.opponentNotice) {
+    state.opponentNotice.timer -= dt;
+    if (state.opponentNotice.timer <= 0) state.opponentNotice = null;
   }
 
   const topLen = getPathLength(map, 'top');

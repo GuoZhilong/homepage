@@ -21,6 +21,8 @@ export type SfxEventKind =
   | 'enemyKill'
   | 'bossSpawn'
   | 'adouHit'
+  | 'brushUse'
+  | 'talismanUse'
   | 'win'
   | 'lose';
 
@@ -233,6 +235,8 @@ export interface SideState {
   adouDist: number;
   adouArrived: boolean;
   spawnGateOpen: number; // 0..1 出怪木门开启进度（0=闭合，1=全开）
+  brushCharge: number; // 0..1 改字笔充能进度
+  talismanCharge: number; // 0..1 神兵符充能进度
   hasteTimer: number; // Liu Bei / Guan Ping buff
   hasteMult: number;
   dangerPulse: number; // 0..1 when enemy near goal
@@ -274,7 +278,14 @@ export interface GameState {
   sides: Record<Side, SideState>;
   toast: { text: string; timer: number } | null;
   banner: GameBanner | null;
+  opponentNotice: { text: string; timer: number; maxTimer: number } | null;
   screenShake: number;
+}
+
+export interface BrushOption {
+  value: string;
+  fuseName?: string;
+  fuseRarity?: HeroRarity;
 }
 
 export interface DragPreview {

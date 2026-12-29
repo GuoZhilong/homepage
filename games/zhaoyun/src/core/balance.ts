@@ -79,6 +79,14 @@ export const SHOVEL_DIG_DURATION_SEC = 0.45;
 /** 征兵成功时从「营」向 5 个槽位飞出抛物线的动画时长（秒） */
 export const RECRUIT_ANIM_DURATION_SEC = 0.38;
 
+// ---------- 局内道具充能（改字笔 / 神兵符）----------
+/** 改字笔满充能所需击杀数 */
+export const BRUSH_CHARGE_KILLS = 14;
+/** 神兵符满充能所需击杀数（略快于改字笔，优先点亮金色） */
+export const TALISMAN_CHARGE_KILLS = 8;
+/** 每推进新波次（第 2 波起）双方获得的道具基础充能 */
+export const WAVE_CLEAR_TOOL_CHARGE = 0.25;
+
 // ---------- 波次与敌军 ----------
 /** 第 1 波小怪数量为 10 只 */
 export const WAVE_1_ENEMY_COUNT = 10;
