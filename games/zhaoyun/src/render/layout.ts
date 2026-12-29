@@ -18,6 +18,7 @@ export interface BoardLayout {
   hutRect: Rect;
   benchSlots: Rect[];
   recruitTopY: number;
+  tacticalTopY: number;
   headerHeight: number;
 }
 
@@ -25,7 +26,7 @@ export function computeLayout(width: number, height: number): BoardLayout {
   // Full-width edge-to-edge 8×10 board matching original 9:16 mobile layout
   const padX = Math.max(1, Math.min(2, Math.floor(width * 0.004)));
   const minHeader = Math.round(Math.max(52, Math.min(68, height * 0.082)));
-  const minFooter = Math.round(Math.max(130, height * 0.212));
+  const minFooter = Math.round(Math.max(178, height * 0.262));
 
   const availW = width - padX * 2;
   const availH = height - minHeader - minFooter;
@@ -37,18 +38,18 @@ export function computeLayout(width: number, height: number): BoardLayout {
   const extraH = Math.max(0, availH - boardH);
   const boardY = Math.floor(minHeader + extraH * 0.35);
 
-  // Bottom grass strip holds 营 hut + 5 large square slots + chunky 征兵 button
-  const benchGap = Math.max(9, Math.round(cellSize * 0.22));
+  // Bottom grass strip holds 营 hut + 5 large square slots + 笔/征兵/神兵 row + tactical tray
+  const benchGap = Math.max(7, Math.round(cellSize * 0.16));
   const benchY = boardY + boardH + benchGap;
 
-  // Match original proportions: 营 hut flush-left, 5 large square slots (~1.16× cellSize),
-  // leaving a touch of hand-drawn sage grass visible to the right of slot 5
+  // Match original proportions: 营 hut flush-left, 5 large square slots (~1.12× cellSize),
+  // leaving room cleanly below for both 笔/征兵/神兵 and the 38×38px tactical tray
   const maxSlotByW = Math.floor((boardW - 10) / (BENCH_SIZE + 1.05));
   const remainingH = height - benchY;
-  const maxSlotByH = Math.floor(remainingH * 0.44);
+  const maxSlotByH = Math.floor(remainingH * 0.31);
   const benchSlotSize = Math.max(
     36,
-    Math.min(Math.round(cellSize * 1.15), maxSlotByW, maxSlotByH),
+    Math.min(Math.round(cellSize * 1.12), maxSlotByW, maxSlotByH),
   );
 
   const hutW = Math.round(benchSlotSize * 0.94);
@@ -73,8 +74,11 @@ export function computeLayout(width: number, height: number): BoardLayout {
     });
   }
 
-  const recruitGap = Math.max(10, Math.round(cellSize * 0.22));
+  const recruitGap = Math.max(8, Math.round(cellSize * 0.17));
   const recruitTopY = benchY + benchSlotSize + recruitGap;
+  const recruitRowH = 58;
+  const tacticalGap = 8;
+  const tacticalTopY = Math.min(height - 44, recruitTopY + recruitRowH + tacticalGap);
 
   return {
     width,
@@ -86,6 +90,7 @@ export function computeLayout(width: number, height: number): BoardLayout {
     hutRect,
     benchSlots,
     recruitTopY,
+    tacticalTopY,
     headerHeight: boardY,
   };
 }

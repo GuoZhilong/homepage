@@ -366,11 +366,13 @@ export class GameRenderer {
     }
 
     this.drawBoardCells(ctx, state, map, drag);
+    this.drawRoadTraps(ctx, state, map);
     this.drawIntimidateEdgeCue(ctx, state);
     this.drawCornerDangerGlyphs(ctx, state);
     this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
     this.drawUnitsAndHeroes(ctx, state, drag, selected);
+    this.drawInkSpillOverlay(ctx, state);
     if (effectiveTool && !drag) {
       this.drawToolTargetHighlights(ctx, state, effectiveTool);
     }
@@ -671,6 +673,173 @@ export class GameRenderer {
     ctx.lineTo(cx, cy + arm);
     ctx.stroke();
     ctx.restore();
+  }
+
+  /** Hand-drawn dark jagged ink pitfall craters placed on the road via 陷阱 tactical */
+  private drawRoadTraps(ctx: CanvasRenderingContext2D, state: GameState, map: MapDef): void {
+    if (state.traps.length === 0) return;
+    const L = this.layout;
+    const cs = L.cellSize;
+
+    for (const trap of state.traps) {
+      const p = samplePath(map, trap.side, trap.pathDist);
+      const sp = cellToScreen(L, p.x, p.y);
+      const fade = Math.min(1, trap.life / 1.0);
+      const rx = cs * 0.36;
+      const ry = cs * 0.25;
+
+      ctx.save();
+      ctx.translate(sp.x, sp.y + cs * 0.04);
+      ctx.globalAlpha = fade;
+
+      // Outer ragged cracked earth rim
+      const spikes = 12;
+      ctx.fillStyle = '#3c3a37';
+      ctx.strokeStyle = '#181614';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 0; i < spikes; i++) {
+        const a = (Math.PI * 2 * i) / spikes;
+        const j = i % 2 === 0 ? 1.12 : 0.88;
+        const px = Math.cos(a) * rx * j;
+        const py = Math.sin(a) * ry * j;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Concentric rim cracks radiating outward
+      ctx.strokeStyle = 'rgba(24, 22, 20, 0.72)';
+      ctx.lineWidth = 1.1;
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI * 2 * i) / 6 + 0.3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * rx * 0.92, Math.sin(a) * ry * 0.92);
+        ctx.lineTo(Math.cos(a) * rx * 1.24, Math.sin(a) * ry * 1.24);
+        ctx.stroke();
+      }
+
+      // Deep dark ink pitfall abyss interior
+      ctx.fillStyle = '#141312';
+      ctx.beginPath();
+      ctx.ellipse(0, 0.5, rx * 0.76, ry * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle inner depth highlight arc
+      ctx.strokeStyle = 'rgba(130, 134, 126, 0.36)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(0, 1.5, rx * 0.52, ry * 0.48, 0, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+
+      // Remaining trap charge pips (1..maxCharges) cleanly below rim
+      const pipCount = Math.max(1, trap.maxCharges);
+      const pipGap = 6.2;
+      const pipY = ry + 5.2;
+      for (let i = 0; i < pipCount; i++) {
+        const px = (i - (pipCount - 1) / 2) * pipGap;
+        ctx.fillStyle = i < trap.charges ? '#f3c85c' : 'rgba(28, 26, 24, 0.45)';
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(px, pipY, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+  }
+
+  /** Dramatic translucent black ink-wash splatters clinging to an ink-slowed half (擂台 5s debuff) */
+  private drawInkSpillOverlay(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const L = this.layout;
+    const cs = L.cellSize;
+
+    for (const side of ['top', 'bottom'] as const) {
+      const timer = state.sides[side].inkSlowTimer;
+      if (timer <= 0) continue;
+
+      const fadeOut = Math.min(1, timer / 0.8);
+      const halfY = side === 'top' ? L.board.y : L.board.y + L.board.h * 0.5;
+      const halfH = L.board.h * 0.5;
+
+      ctx.save();
+      // Clip cleanly to the afflicted half's buildable arena interior
+      ctx.beginPath();
+      ctx.rect(L.board.x + cs * 0.85, halfY + 2, L.board.w - cs * 1.7, halfH - 4);
+      ctx.clip();
+
+      // Subtle translucent dark ink wash tint over afflicted half
+      ctx.fillStyle = `rgba(20, 22, 22, ${(0.14 * fadeOut).toFixed(3)})`;
+      ctx.fillRect(L.board.x + cs * 0.85, halfY + 2, L.board.w - cs * 1.7, halfH - 4);
+
+      // 5 dramatic multi-lobe organic black ink-wash blotches clinging to the tiles
+      const blotches =
+        side === 'top'
+          ? [
+              { gx: 2.3, gy: 1.7, r: 0.76, seed: 11 },
+              { gx: 4.1, gy: 2.3, r: 0.92, seed: 23 },
+              { gx: 5.5, gy: 1.8, r: 0.72, seed: 37 },
+              { gx: 3.1, gy: 3.3, r: 0.84, seed: 53 },
+              { gx: 5.2, gy: 3.5, r: 0.74, seed: 71 },
+            ]
+          : [
+              { gx: 2.4, gy: 6.4, r: 0.82, seed: 19 },
+              { gx: 4.0, gy: 7.2, r: 0.94, seed: 31 },
+              { gx: 5.5, gy: 6.7, r: 0.76, seed: 47 },
+              { gx: 2.8, gy: 8.1, r: 0.78, seed: 61 },
+              { gx: 4.9, gy: 8.2, r: 0.8, seed: 83 },
+            ];
+
+      const dripShift = Math.min(cs * 0.16, (5.0 - Math.min(5.0, timer)) * cs * 0.032);
+      ctx.fillStyle = `rgba(18, 20, 20, ${(0.44 * fadeOut).toFixed(3)})`;
+
+      for (const b of blotches) {
+        const sp = cellToScreen(L, b.gx, b.gy);
+        const hash = (k: number) => {
+          const v = Math.sin(b.seed * 13.7 + k * 19.19) * 43758.5453;
+          return v - Math.floor(v);
+        };
+        const rad = cs * b.r;
+        const lobes = 10;
+        const pts: { x: number; y: number }[] = [];
+        for (let i = 0; i < lobes; i++) {
+          const a = (Math.PI * 2 * i) / lobes + (hash(i) - 0.5) * 0.25;
+          const rr = rad * (0.68 + hash(i + 15) * 0.52);
+          pts.push({ x: sp.x + Math.cos(a) * rr, y: sp.y + dripShift + Math.sin(a) * rr });
+        }
+
+        ctx.beginPath();
+        for (let i = 0; i < lobes; i++) {
+          const prev = pts[(i - 1 + lobes) % lobes];
+          const cur = pts[i];
+          const next = pts[(i + 1) % lobes];
+          const mx1 = (prev.x + cur.x) * 0.5;
+          const my1 = (prev.y + cur.y) * 0.5;
+          const mx2 = (cur.x + next.x) * 0.5;
+          const my2 = (cur.y + next.y) * 0.5;
+          if (i === 0) ctx.moveTo(mx1, my1);
+          ctx.quadraticCurveTo(cur.x, cur.y, mx2, my2);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Satellite ink splash droplets around each blotch
+        for (let d = 0; d < 4; d++) {
+          const da = (Math.PI * 2 * d) / 4 + hash(d + 40) * 1.1;
+          const dd = rad * (1.05 + hash(d + 60) * 0.35);
+          const dr = Math.max(2.2, cs * (0.045 + hash(d + 80) * 0.045));
+          ctx.beginPath();
+          ctx.arc(sp.x + Math.cos(da) * dd, sp.y + dripShift + Math.sin(da) * dd, dr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.restore();
+    }
   }
 
   /** Subtle dark-red ink shimmer on bottom-half board edges during Lv Bu's 无双 intimidation */

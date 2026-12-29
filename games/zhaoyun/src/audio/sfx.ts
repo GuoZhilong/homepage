@@ -1,4 +1,4 @@
-import type { HeroRarity, SfxEvent, SoldierKind } from '../core/types';
+import type { HeroRarity, SfxEvent, SoldierKind, TacticalId } from '../core/types';
 
 const MUTE_STORAGE_KEY = 'zhaoyun_sfx_muted_v1';
 const MAX_COMBAT_VOICES = 8;
@@ -1089,6 +1089,99 @@ export class ProceduralSfx {
     });
   }
 
+  /** Distinct procedural SFX for PvP tactical tray abilities (练兵符 / 陷阱 / 擂台) */
+  public playTacticalUse(id: TacticalId): void {
+    if (!this.canPlay(`tactical_${id}`, 100, 'high')) return;
+    if (id === 'drill') {
+      // 练兵符: brisk double war-drum cadence + uplifting pentatonic horn-chime
+      for (const delay of [0, 0.085]) {
+        this.playTone({
+          type: 'sine',
+          freqStart: 120,
+          freqEnd: 46,
+          duration: 0.22,
+          delay,
+          gain: 0.32,
+          attack: 0.004,
+        });
+      }
+      this.playTone({
+        type: 'triangle',
+        freqStart: PENTA.D5,
+        duration: 0.24,
+        delay: 0.04,
+        gain: 0.18,
+        attack: 0.005,
+        filterFreq: 3600,
+      });
+      this.playTone({
+        type: 'triangle',
+        freqStart: PENTA.A5,
+        duration: 0.32,
+        delay: 0.11,
+        gain: 0.22,
+        attack: 0.005,
+        filterFreq: 4200,
+      });
+    } else if (id === 'trap') {
+      // 陷阱: crisp woody snap + hollow pitfall thud
+      this.playNoise({
+        duration: 0.065,
+        gain: 0.22,
+        filterType: 'bandpass',
+        freqStart: 1800,
+        freqEnd: 650,
+        q: 1.8,
+      });
+      this.playTone({
+        type: 'triangle',
+        freqStart: 320,
+        freqEnd: 130,
+        duration: 0.09,
+        gain: 0.24,
+        attack: 0.002,
+      });
+      this.playTone({
+        type: 'sine',
+        freqStart: 148,
+        freqEnd: 54,
+        duration: 0.18,
+        delay: 0.035,
+        gain: 0.28,
+        attack: 0.004,
+      });
+    } else {
+      // 擂台 (inkSpill): dramatic wet ink-splash low-pass swoosh + ink droplet pops
+      this.playNoise({
+        duration: 0.22,
+        gain: 0.24,
+        filterType: 'bandpass',
+        freqStart: 1350,
+        freqEnd: 260,
+        q: 1.1,
+        attack: 0.008,
+      });
+      this.playTone({
+        type: 'sine',
+        freqStart: 420,
+        freqEnd: 190,
+        duration: 0.12,
+        delay: 0.03,
+        gain: 0.16,
+        attack: 0.004,
+      });
+      this.playTone({
+        type: 'sine',
+        freqStart: 580,
+        freqEnd: 280,
+        duration: 0.1,
+        delay: 0.085,
+        gain: 0.13,
+        attack: 0.004,
+      });
+    }
+  }
+
   /** Dispatch a single simulation SfxEvent (filters out opponent UI/combat clutter cleanly) */
   public playEvent(ev: SfxEvent): void {
     const isOpponent = ev.side === 'top';
@@ -1122,6 +1215,11 @@ export class ProceduralSfx {
         break;
       case 'talismanUse':
         if (!isOpponent) this.playTalismanUse();
+        break;
+      case 'tacticalUse':
+        if (!isOpponent || ev.tacticalId === 'inkSpill') {
+          this.playTacticalUse(ev.tacticalId ?? 'drill');
+        }
         break;
       case 'attack':
         if (!isOpponent) this.playAttack(ev.soldierKind ?? '刀');

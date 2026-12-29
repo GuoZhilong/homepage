@@ -6,6 +6,7 @@ import {
   applyBrushRewrite,
   applyDivineTalisman,
   canUseDivineTalisman,
+  canUseTactical,
   createGameState,
   drainSfxEvents,
   getBrushOptions,
@@ -18,9 +19,10 @@ import {
   setSpeedMult,
   stepGame,
   toggleSpeedMult,
+  useTactical,
 } from './core/engine';
 import { MAP_HULAOGUAN } from './core/maps';
-import type { BrushOption, DragLocation, GameState } from './core/types';
+import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import {
   GameRenderer,
   getHeroFuseHint,
@@ -41,6 +43,17 @@ const waveProgressWrapEl = document.getElementById('wave-progress-wrap') as HTML
 const waveBossSealEl = document.getElementById('wave-boss-seal') as HTMLElement;
 const waveProgressBarEl = document.getElementById('wave-progress-bar') as HTMLElement;
 const footerBarEl = document.getElementById('footer-bar') as HTMLElement;
+const tacticalBarEl = document.getElementById('tactical-bar') as HTMLElement;
+const tacBtns: Record<TacticalId, HTMLButtonElement> = {
+  drill: document.getElementById('tac-drill') as HTMLButtonElement,
+  trap: document.getElementById('tac-trap') as HTMLButtonElement,
+  inkSpill: document.getElementById('tac-ink') as HTMLButtonElement,
+};
+const tacCdEls: Record<TacticalId, HTMLElement> = {
+  drill: document.getElementById('tac-drill-cd') as HTMLElement,
+  trap: document.getElementById('tac-trap-cd') as HTMLElement,
+  inkSpill: document.getElementById('tac-ink-cd') as HTMLElement,
+};
 const unitPanelEl = document.getElementById('unit-panel') as HTMLElement;
 const unitPortraitEl = document.getElementById('unit-portrait') as HTMLElement;
 const unitPortraitGlyphEl = document.getElementById('unit-portrait-glyph') as HTMLElement;
@@ -101,6 +114,10 @@ let lastBrushFillText = '';
 let lastTalismanFillText = '';
 let lastOpponentNoticeKey = '';
 let lastToolPillText = '';
+const lastTacReady: Record<TacticalId, boolean> = { drill: false, trap: false, inkSpill: false };
+const lastTacCdText: Record<TacticalId, string> = { drill: '', trap: '', inkSpill: '' };
+const tacShakeTimers: Record<TacticalId, number | null> = { drill: null, trap: null, inkSpill: null };
+const tacPulseTimers: Record<TacticalId, number | null> = { drill: null, trap: null, inkSpill: null };
 let lastBunText = '';
 let lastMapText = '';
 let lastWaveText = '';
@@ -249,6 +266,7 @@ function syncUtilityButtons(): void {
 function syncLayoutDom(): void {
   const L = renderer.layout;
   footerBarEl.style.top = `${L.recruitTopY}px`;
+  tacticalBarEl.style.top = `${L.tacticalTopY}px`;
   const midlineY = Math.max(L.headerHeight + 4, Math.round(L.board.y + L.board.h * 0.5 - 14));
   fuseHintEl.style.top = `${midlineY}px`;
   opponentNoticeEl.style.top = `${Math.max(L.headerHeight + 4, L.board.y + 8)}px`;
@@ -370,6 +388,47 @@ function openBrushPicker(loc: DragLocation, options: BrushOption[]): void {
 
   brushPickerEl.classList.remove('hidden');
   positionBrushPicker(loc);
+}
+
+function triggerTacShake(id: TacticalId): void {
+  const btn = tacBtns[id];
+  btn.classList.remove('shake');
+  void btn.offsetWidth;
+  btn.classList.add('shake');
+  if (tacShakeTimers[id] !== null) window.clearTimeout(tacShakeTimers[id]!);
+  tacShakeTimers[id] = window.setTimeout(() => {
+    btn.classList.remove('shake');
+    tacShakeTimers[id] = null;
+  }, 260);
+}
+
+function triggerTacReadyPulse(id: TacticalId): void {
+  const btn = tacBtns[id];
+  btn.classList.remove('ready-pulse');
+  void btn.offsetWidth;
+  btn.classList.add('ready-pulse');
+  if (tacPulseTimers[id] !== null) window.clearTimeout(tacPulseTimers[id]!);
+  tacPulseTimers[id] = window.setTimeout(() => {
+    btn.classList.remove('ready-pulse');
+    tacPulseTimers[id] = null;
+  }, 360);
+}
+
+function handleUseTactical(id: TacticalId): void {
+  sfx.unlock();
+  if (state.paused || state.winner) return;
+  if (!canUseTactical(state, 'bottom', id)) {
+    sfx.playInvalid();
+    triggerTacShake(id);
+    return;
+  }
+  const ok = useTactical(state, 'bottom', id, MAP_HULAOGUAN);
+  flushSfx();
+  if (!ok) {
+    sfx.playInvalid();
+    triggerTacShake(id);
+  }
+  updateHud();
 }
 
 function toggleTool(tool: 'brush' | 'talisman'): void {
@@ -652,6 +711,30 @@ function updateHud(): void {
   talismanBtn.classList.toggle('armed', talismanArmed);
   talismanBtn.setAttribute('aria-pressed', String(talismanArmed));
 
+  // Bottom square PvP tactical tray (练兵符 / 陷阱 / 擂台)
+  for (const id of ['drill', 'trap', 'inkSpill'] as const) {
+    const cd = player.tacticals[id];
+    const ready = canUseTactical(state, 'bottom', id);
+    if (ready && !lastTacReady[id]) {
+      triggerTacReadyPulse(id);
+    }
+    lastTacReady[id] = ready;
+
+    const btn = tacBtns[id];
+    const cdEl = tacCdEls[id];
+    btn.classList.toggle('ready', ready);
+    const cdText = cd > 0.05 ? String(Math.ceil(cd)) : '';
+    if (cdText !== lastTacCdText[id]) {
+      lastTacCdText[id] = cdText;
+      if (cdText) {
+        cdEl.textContent = cdText;
+        cdEl.classList.remove('hidden');
+      } else {
+        cdEl.classList.add('hidden');
+      }
+    }
+  }
+
   // Tool mode guidance pill
   const pillText =
     toolDrag?.tool === 'brush'
@@ -834,6 +917,10 @@ function resetGame(): void {
   lastTalismanFillText = '';
   lastOpponentNoticeKey = '';
   lastToolPillText = '';
+  for (const id of ['drill', 'trap', 'inkSpill'] as const) {
+    lastTacReady[id] = false;
+    lastTacCdText[id] = '';
+  }
   lastBunText = '';
   lastMapText = '';
   lastWaveText = '';
@@ -1204,6 +1291,9 @@ window.addEventListener('pointercancel', (e) => {
 recruitBtn.addEventListener('click', handleRecruit);
 bindToolMedallionDrag(brushBtn, 'brush');
 bindToolMedallionDrag(talismanBtn, 'talisman');
+tacBtns.drill.addEventListener('click', () => handleUseTactical('drill'));
+tacBtns.trap.addEventListener('click', () => handleUseTactical('trap'));
+tacBtns.inkSpill.addEventListener('click', () => handleUseTactical('inkSpill'));
 brushPickerCloseBtn.addEventListener('click', () => {
   sfx.unlock();
   clearActiveTool();
@@ -1262,6 +1352,12 @@ window.addEventListener('keydown', (e) => {
     toggleTool('brush');
   } else if (e.code === 'KeyE') {
     toggleTool('talisman');
+  } else if (e.code === 'Digit1') {
+    handleUseTactical('drill');
+  } else if (e.code === 'Digit2') {
+    handleUseTactical('trap');
+  } else if (e.code === 'Digit3') {
+    handleUseTactical('inkSpill');
   } else if (e.code === 'KeyP') {
     if (!state.winner) {
       state.paused = !state.paused;
