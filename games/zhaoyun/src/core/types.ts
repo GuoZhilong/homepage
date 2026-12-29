@@ -62,6 +62,7 @@ export interface HeroCharItem {
   type: 'heroChar';
   char: string;
   level: number;
+  savedXp?: number;
 }
 
 export interface ShovelItem {

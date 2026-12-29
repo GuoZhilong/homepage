@@ -624,6 +624,62 @@ describe('12-general attack-driven skillCharge & authentic skill kits', () => {
     stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.sides.bottom.hasteMult).toBeCloseTo(1.3, 5);
   });
+
+  it('preserves HeroUnit.xp across split and re-fusion, fires Guan Ping 10th-hit piercing crescent blade wave, and adds weaponAtk * level to hero skills', () => {
+    // 1. 拆散并换位重组武将时保留已积累的 xp
+    const state = createGameState(MAP_HULAOGUAN);
+    const gp = spawnFusedHero(state, 'bottom', 2, 7, '关', '平');
+    gp.xp = 3.6;
+
+    // 把「关」(2,7) 移到 (2,6)（拆散），再把「平」(3,7) 移到 (3,6)（重新合体）
+    expect(moveItem(state, 'bottom', { zone: 'board', c: 2, r: 7 }, { zone: 'board', c: 2, r: 6 })).toBe(true);
+    expect(state.heroes.size).toBe(0);
+    expect(moveItem(state, 'bottom', { zone: 'board', c: 3, r: 7 }, { zone: 'board', c: 3, r: 6 })).toBe(true);
+    expect(state.heroes.size).toBe(1);
+    const movedGp = Array.from(state.heroes.values())[0];
+    expect(movedGp.name).toBe('关平');
+    expect(movedGp.xp).toBeCloseTo(3.6, 5);
+
+    // 2. 关平每第 10 次普攻发射贯穿刀气 (crescent, pierce=4, damage = heroDamage + weaponAtk)
+    const gpState = createGameState(MAP_HULAOGUAN);
+    gpState.phase = 'battle';
+    gpState.wave = 1;
+    gpState.waveTimer = 99;
+    const gp2 = spawnFusedHero(gpState, 'bottom', 1, 7, '关', '平');
+    gp2.attackCount = 9;
+    gp2.skillCharge = 0;
+    gp2.atkTimer = 0;
+    gpState.enemies.push(makeEnemy(gpState, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 }));
+    drainSfxEvents(gpState);
+    stepGame(gpState, 0.05, MAP_HULAOGUAN);
+
+    expect(gp2.attackCount).toBe(10);
+    const crescent = gpState.projectiles.find((p) => p.kind === 'crescent' && p.sourceHeroId === gp2.id);
+    expect(crescent).toBeDefined();
+    const gpRecipe = resolveHeroPair('关', '平')!;
+    expect(crescent!.pierce).toBe(4);
+    expect(crescent!.color).toBe('#b47cff');
+    expect(crescent!.damage).toBeCloseTo(heroDamage(gpRecipe.baseDamage, gp2.level) + gpRecipe.weaponAtk, 5);
+    expect(
+      drainSfxEvents(gpState).some((ev) => ev.kind === 'heroSkill' && ev.skillId === 'guanping'),
+    ).toBe(true);
+
+    // 3. 校验武将大招伤害纳入 weaponAtk * level（以关羽 Lv.2 为例：base*2.5 + weaponAtk*2）
+    const gyState = createGameState(MAP_HULAOGUAN);
+    gyState.phase = 'battle';
+    gyState.wave = 1;
+    gyState.waveTimer = 99;
+    const gy = spawnFusedHero(gyState, 'bottom', 1, 7, '关', '羽');
+    gy.level = 2;
+    gy.atkTimer = 99; // 隔离大招伤害
+    gy.skillCharge = 1;
+    const target = makeEnemy(gyState, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 });
+    gyState.enemies.push(target);
+    stepGame(gyState, 0.05, MAP_HULAOGUAN);
+    const gyRecipe = resolveHeroPair('关', '羽')!;
+    const expectedDmg = heroDamage(gyRecipe.baseDamage, 2) * 2.5 + gyRecipe.weaponAtk * 2;
+    expect(500 - target.hp).toBeCloseTo(expectedDmg, 5);
+  });
 });
 
 describe('speedMult 1x/2x, boss variety, and SfxEvent lifecycle', () => {
