@@ -36,6 +36,7 @@ import {
   getWeaponById,
   loadProfile,
   markTutorialSeen,
+  recordCodexDiscoveries,
   setSelectedMap,
   settleMatch,
   toggleEquipRelic,
@@ -54,6 +55,7 @@ import {
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
 import { createBackpackController } from './ui/backpack';
+import { createCodexController } from './ui/codex';
 import { createLobbyController } from './ui/lobby';
 import { createMerchantController } from './ui/merchant';
 
@@ -1146,6 +1148,8 @@ function updateHud(): void {
           kills: state.stats.kills.bottom,
           heroesFused: state.stats.heroesFused.bottom,
           bossesSlain: state.stats.bossesSlain.bottom,
+          fusedHeroNames: state.stats.fusedHeroNames,
+          encounteredBossNames: state.stats.encounteredBossNames,
         });
         profile = lastSettlement.profile;
         lobby.sync(profile);
@@ -1417,9 +1421,21 @@ function initMapSelector(): void {
   syncMapSelector();
 }
 
+function syncLiveCodexDiscoveries(): void {
+  const heroes = state.stats.fusedHeroNames;
+  const bosses = state.stats.encounteredBossNames;
+  if (heroes.length === 0 && bosses.length === 0) return;
+  const res = recordCodexDiscoveries(profile, { heroes, bosses });
+  if (res.newHeroes.length > 0 || res.newBosses.length > 0) {
+    profile = res.profile;
+    lobby.sync(profile);
+  }
+}
+
 function enterLobby(): void {
   sfx.unlock();
   sfx.playUiClick(false);
+  syncLiveCodexDiscoveries();
   cancelActiveDrag();
   clearActiveTool();
   recipesOpenedFromLobby = false;
@@ -1576,6 +1592,17 @@ const backpack = createBackpackController({
   },
 });
 
+const codex = createCodexController({
+  onTabChange() {
+    sfx.unlock();
+    sfx.playUiClick(true);
+  },
+  onClose() {
+    sfx.playUiClick(false);
+    lobby.sync(profile);
+  },
+});
+
 const lobby = createLobbyController({
   onSelectMap(map) {
     sfx.unlock();
@@ -1606,9 +1633,8 @@ const lobby = createLobbyController({
   onOpenRecipes() {
     sfx.unlock();
     sfx.playUiClick(true);
-    recipesOpenedFromLobby = true;
-    lastOverlayKey = '';
-    updateHud();
+    syncLiveCodexDiscoveries();
+    codex.open(profile, 'heroes');
   },
   onOpenGuide() {
     sfx.unlock();
@@ -2080,7 +2106,8 @@ resumeBtn.addEventListener('click', () => {
 recipesBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(true);
-  showModalRecipesView();
+  syncLiveCodexDiscoveries();
+  codex.open(profile, 'heroes');
 });
 
 recipesBackBtn.addEventListener('click', () => {
@@ -2135,6 +2162,13 @@ window.addEventListener('keydown', (e) => {
   if (backpack.isOpen()) {
     if (e.code === 'Escape') {
       backpack.close();
+    }
+    return;
+  }
+
+  if (codex.isOpen()) {
+    if (e.code === 'Escape') {
+      codex.close();
     }
     return;
   }

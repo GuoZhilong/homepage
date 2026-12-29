@@ -2676,6 +2676,373 @@ body {
   color: #6b6458;
 }
 
+/* ---------- 4-Tab Ink-Wash Encyclopedia Modal (兵书图鉴 · 三国阵略) ---------- */
+#codex-modal {
+  z-index: 22;
+}
+
+.codex-modal-box {
+  width: 92%;
+  max-width: 382px;
+  max-height: 89%;
+  padding: 14px 13px 13px;
+  text-align: left;
+  overflow: hidden;
+}
+
+.codex-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 8px;
+}
+
+.codex-tab {
+  touch-action: manipulation;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1.6px solid rgba(30, 28, 26, 0.45);
+  background: #e6e2d5;
+  color: #463f35;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+
+.codex-tab:active {
+  transform: scale(0.96);
+}
+
+.codex-tab.active {
+  border-color: #1e1c1a;
+  background: linear-gradient(180deg, #cf834d 0%, #a85c30 100%);
+  color: #fffaf0;
+  box-shadow: 0 2px 0 #1e1c1a;
+}
+
+.codex-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  margin-bottom: 8px;
+  border-radius: 6px;
+  border: 1.3px solid rgba(30, 28, 26, 0.28);
+  background: #e9e4d5;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.codex-summary-main {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #2b241c;
+}
+
+.codex-summary-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6b6154;
+}
+
+.codex-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  padding-right: 2px;
+  min-height: 0;
+  flex: 1;
+}
+
+.codex-card {
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(30, 28, 26, 0.34);
+  background: #fbfaf4;
+}
+
+.codex-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.codex-hero-card.rarity-gold {
+  border-left: 3.5px solid #e5a418;
+}
+
+.codex-hero-card.rarity-purple {
+  border-left: 3.5px solid #9b51e0;
+}
+
+.codex-hero-card.discovered {
+  background: linear-gradient(180deg, #fffcf2 0%, #f7efd8 100%);
+  border-color: rgba(30, 28, 26, 0.56);
+}
+
+.codex-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.codex-hero-formula {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.codex-char {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: 1.2px solid rgba(158, 123, 52, 0.55);
+  background: #f6efe0;
+  font-size: 13px;
+  font-weight: 900;
+  color: #8f6820;
+}
+
+.codex-op {
+  font-family: sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  color: #7c7468;
+}
+
+.codex-hero-name {
+  font-size: 16px;
+  font-weight: 900;
+  color: #181614;
+}
+
+.codex-hero-card.rarity-gold .codex-hero-name {
+  color: #9e6508;
+}
+
+.codex-hero-card.rarity-purple .codex-hero-name {
+  color: #6e30a8;
+}
+
+.codex-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.codex-pill {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 3.5px;
+  white-space: nowrap;
+}
+
+.codex-pill.rarity-gold {
+  background: rgba(242, 184, 36, 0.24);
+  color: #8a5600;
+}
+
+.codex-pill.rarity-purple {
+  background: rgba(155, 81, 224, 0.18);
+  color: #6b2ca8;
+}
+
+.codex-pill.role {
+  background: rgba(53, 82, 62, 0.16);
+  color: #294832;
+}
+
+.codex-pill.subtle {
+  background: rgba(30, 28, 26, 0.09);
+  color: #574f44;
+}
+
+.codex-pill.danger {
+  background: rgba(200, 62, 43, 0.16);
+  color: #9e2214;
+}
+
+.codex-pill.trait {
+  border: 1px solid rgba(30, 28, 26, 0.3);
+  background: #c83e2b;
+  color: #fff6e0;
+}
+
+.codex-stamp {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 3.5px;
+  white-space: nowrap;
+}
+
+.codex-stamp.discovered {
+  border: 1.2px solid #9e2214;
+  background: rgba(200, 62, 43, 0.14);
+  color: #9e2214;
+}
+
+.codex-stamp.locked {
+  background: rgba(30, 28, 26, 0.08);
+  color: #857b6e;
+}
+
+.codex-stat-line {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #362f26;
+  line-height: 1.3;
+}
+
+.codex-desc-line {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  color: #4f473c;
+  line-height: 1.36;
+}
+
+.codex-tip-line {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #7c5634;
+  line-height: 1.32;
+}
+
+.codex-hero-weapon {
+  margin-top: 2px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(229, 164, 24, 0.18);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 900;
+  color: #7a4804;
+  align-self: flex-start;
+}
+
+.codex-soldier-card,
+.codex-boss-card,
+.codex-tac-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.codex-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.codex-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.codex-card-name {
+  font-size: 15px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1.1;
+}
+
+.codex-tile {
+  width: 38px;
+  height: 38px;
+  border-radius: 6px;
+  border: 2px solid #1e1c1a;
+  background: linear-gradient(180deg, #faf8f1 0%, #e7e2d3 100%);
+  color: #181614;
+  font-size: 21px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 rgba(30, 28, 26, 0.3);
+}
+
+.codex-tile.tile-nong {
+  color: #3d612d;
+  background: linear-gradient(180deg, #f4f9ee 0%, #dce8cf 100%);
+}
+
+.codex-tile.tile-chan {
+  color: #5b6369;
+  background: linear-gradient(180deg, #f3f4f4 0%, #d8dcde 100%);
+}
+
+.codex-boss-glyph {
+  width: 44px;
+  height: 38px;
+  border-radius: 6px;
+  border: 2px solid #1e1c1a;
+  background: linear-gradient(180deg, #3a3632 0%, #1c1a18 100%);
+  color: #f8f2e2;
+  font-size: 15px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  letter-spacing: 1px;
+}
+
+.codex-boss-card.discovered {
+  background: linear-gradient(180deg, #fffaf2 0%, #f5e9d4 100%);
+  border-color: rgba(30, 28, 26, 0.56);
+}
+
+.codex-tac-glyph {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid #1e1c1a;
+  background: linear-gradient(180deg, #f7f3e6 0%, #e3dcc8 100%);
+  color: #181614;
+  font-size: 18px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.codex-tac-glyph.cat-tool {
+  background: linear-gradient(180deg, #fce8c5 0%, #e7b56b 100%);
+  color: #6d2214;
+}
+
+.codex-key-chip {
+  padding: 0.5px 5px;
+  border-radius: 3.5px;
+  border: 1.2px solid #1e1c1a;
+  background: #f5f2e6;
+  font-family: monospace;
+  font-size: 10px;
+  font-weight: 900;
+  color: #1e1c1a;
+}
+
 /* ---------- Scrollable Ink-Paper How-To-Play Guide Modal ---------- */
 .guide-modal-box {
   width: 88%;

@@ -2,6 +2,7 @@ import { ALL_MAPS, type MapDef } from '../core/maps';
 import {
   canAffordAnyUnownedRelic,
   canForgeOrUpgradeAnyWeapon,
+  getCodexProgress,
   getRankProgress,
   getRelicById,
   MAX_EQUIPPED_RELICS,
@@ -56,6 +57,7 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const backpackDotEl = document.getElementById('lobby-backpack-dot') as HTMLElement;
   const guideBtn = document.getElementById('lobby-guide-btn') as HTMLButtonElement;
   const recipesBtn = document.getElementById('lobby-recipes-btn') as HTMLButtonElement;
+  const codexCountEl = document.getElementById('lobby-codex-count') as HTMLElement;
 
   const guideModalEl = document.getElementById('guide-modal') as HTMLElement;
   const guideCloseBtn = document.getElementById('guide-close-btn') as HTMLButtonElement;
@@ -224,6 +226,9 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     const ownedWeapons = WEAPON_CATALOG.filter((w) => (profile.weaponInventory[w.id] ?? 0) >= 1).length;
     backpackCountEl.textContent = `${ownedWeapons}/${WEAPON_CATALOG.length}`;
     backpackDotEl.classList.toggle('hidden', !canForgeOrUpgradeAnyWeapon(profile));
+
+    const codexProgress = getCodexProgress(profile);
+    codexCountEl.textContent = `${codexProgress.heroesDiscovered}/${codexProgress.heroesTotal}`;
   }
 
   function renderSettlement(settlement: MatchSettlement | null): void {

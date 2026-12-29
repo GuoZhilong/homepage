@@ -359,7 +359,10 @@
               <span id="lobby-backpack-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
             </button>
             <button id="lobby-guide-btn" class="lobby-util-btn" type="button">玩法指南</button>
-            <button id="lobby-recipes-btn" class="lobby-util-btn" type="button">武将配方</button>
+            <button id="lobby-recipes-btn" class="lobby-util-btn" type="button">
+              <span>兵书图鉴</span>
+              <span id="lobby-codex-count" class="lobby-util-count">0/12</span>
+            </button>
           </div>
         </div>
       </div>
@@ -404,6 +407,24 @@
         </div>
         <div id="backpack-toast" class="merchant-toast hidden" role="status" aria-live="polite"></div>
         <div id="backpack-list" class="merchant-list"></div>
+      </div>
+    </div>
+
+    <div id="codex-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="兵书图鉴">
+      <div class="modal codex-modal-box">
+        <div class="recipes-head merchant-head">
+          <div>
+            <h3 class="recipes-title">兵书图鉴 · 三国阵略</h3>
+            <div class="merchant-quote">「知己知彼，组字合将，百战不殆」</div>
+          </div>
+          <button id="codex-close-btn" class="recipes-back-btn" type="button">关闭</button>
+        </div>
+        <div id="codex-tabs" class="codex-tabs" role="tablist" aria-label="图鉴分卷"></div>
+        <div class="codex-summary">
+          <span id="codex-summary-main" class="codex-summary-main">已合体 0/12 名将</span>
+          <span id="codex-summary-sub" class="codex-summary-sub">金框 6 将 · 紫框 6 将</span>
+        </div>
+        <div id="codex-list" class="codex-list"></div>
       </div>
     </div>
 
@@ -504,7 +525,7 @@
           </div>
           <div id="modal-actions" class="modal-actions">
             <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
-            <button id="recipes-btn" class="modal-btn secondary" type="button">武将配方 (12将)</button>
+            <button id="recipes-btn" class="modal-btn secondary" type="button">兵书图鉴 (12将)</button>
             <button id="settlement-merchant-btn" class="modal-btn secondary merchant-entry hidden" type="button">
               <span>神秘商人</span>
               <span id="settlement-merchant-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
