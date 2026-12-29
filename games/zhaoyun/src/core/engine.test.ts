@@ -1500,4 +1500,56 @@ describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)
     expect(sInk.sides.bottom.inkSlowTimer).toBeCloseTo(INK_SLOW_DURATION_SEC, 5);
     expect(sInk.opponentNotice?.text).toBe('敌方使用了擂台');
   });
+
+  it('activates goldShovel to excavate protruding (4,8)/(3,1) first with golden shovelDig VFX, rejects when 0 locked cells remain, and lets top AI trigger 敌方使用了金铲', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    expect(state.sides.bottom.tacticals.goldShovel).toBe(16);
+    expect(TACTICAL_COOLDOWNS.goldShovel).toBe(26);
+
+    state.phase = 'battle';
+    state.wave = 1;
+    state.sides.bottom.tacticals.goldShovel = 0;
+    expect(state.cells[8][4].kind).toBe('locked');
+    expect(canUseTactical(state, 'bottom', 'goldShovel')).toBe(true);
+
+    drainSfxEvents(state);
+    expect(useTactical(state, 'bottom', 'goldShovel', MAP_HULAOGUAN)).toBe(true);
+    // 虎牢关底部凸出格 (4,8) 优先被金铲挖开
+    expect(state.cells[8][4].kind).toBe('unlocked');
+    expect(state.cells[8][4].digTimer).toBeCloseTo(SHOVEL_DIG_DURATION_SEC, 5);
+    expect(state.sides.bottom.tacticals.goldShovel).toBe(26);
+    expect(
+      state.effects.some((fx) => fx.kind === 'shovelDig' && fx.color === '#f2b824'),
+    ).toBe(true);
+    expect(state.texts.some((t) => t.text === '金铲!')).toBe(true);
+    expect(
+      drainSfxEvents(state).some(
+        (ev) => ev.kind === 'tacticalUse' && ev.side === 'bottom' && ev.tacticalId === 'goldShovel',
+      ),
+    ).toBe(true);
+
+    // 所有暗格挖空后，金铲不可再释放
+    for (let r = 0; r < BOARD_ROWS; r++) {
+      for (let c = 0; c < BOARD_COLS; c++) {
+        if (state.cells[r][c].owner === 'bottom' && state.cells[r][c].kind === 'locked') {
+          state.cells[r][c].kind = 'unlocked';
+        }
+      }
+    }
+    state.sides.bottom.tacticals.goldShovel = 0;
+    expect(countLockedCells(state, 'bottom')).toBe(0);
+    expect(canUseTactical(state, 'bottom', 'goldShovel')).toBe(false);
+    expect(useTactical(state, 'bottom', 'goldShovel', MAP_HULAOGUAN)).toBe(false);
+
+    // 顶部 AI 公平使用金铲优先开垦 (3,1) 并弹出「敌方使用了金铲」
+    const aiState = createGameState(MAP_HULAOGUAN);
+    aiState.phase = 'battle';
+    aiState.wave = 1;
+    aiState.sides.top.tacticals.goldShovel = 0;
+    expect(aiState.cells[1][3].kind).toBe('locked');
+    runAiStep(aiState, 'top', MAP_HULAOGUAN, makeRng(55));
+    expect(aiState.cells[1][3].kind).toBe('unlocked');
+    expect(aiState.sides.top.tacticals.goldShovel).toBe(26);
+    expect(aiState.opponentNotice?.text).toBe('敌方使用了金铲');
+  });
 });

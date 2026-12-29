@@ -6,7 +6,7 @@ export type CellKind = 'void' | 'road' | 'locked' | 'unlocked'; // 8×10 满矩�
 export type GamePhase = 'opening' | 'battle';
 export type GameSpeed = 1 | 2;
 export type BossTrait = 'tanky' | 'brisk' | 'warlord' | 'mystic';
-export type TacticalId = 'drill' | 'trap' | 'inkSpill';
+export type TacticalId = 'drill' | 'goldShovel' | 'trap' | 'inkSpill';
 
 export type SfxEventKind =
   | 'recruit'

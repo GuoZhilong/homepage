@@ -38,7 +38,7 @@ import {
   WAVE_CLEAR_TOOL_CHARGE,
   WAVE_DURATION_SEC,
 } from './constants';
-import { buildBoardCells, getPathLength, MAP_HULAOGUAN, samplePath, type MapDef } from './maps';
+import { buildBoardCells, getPath, getPathLength, MAP_HULAOGUAN, samplePath, type MapDef } from './maps';
 import type {
   BenchItem,
   BoardCell,
@@ -101,7 +101,7 @@ const BOSS_TRAIT_CD: Record<BossTrait, number> = {
   warlord: 4.2,
 };
 
-const TACTICAL_IDS: readonly TacticalId[] = ['drill', 'trap', 'inkSpill'];
+const TACTICAL_IDS: readonly TacticalId[] = ['drill', 'goldShovel', 'trap', 'inkSpill'];
 
 const MAX_SFX_QUEUE = 96;
 
@@ -1014,19 +1014,57 @@ export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocat
   return true;
 }
 
-/* ---------- 局内 PvP 战术托盘（练兵符 / 陷阱 / 擂台）---------- */
+/* ---------- 局内 PvP 战术托盘（练兵符 / 金铲 / 陷阱 / 擂台）---------- */
 
-/** 校验指定战术当前是否可释放（需处于战斗阶段、未暂停、未分胜负且冷却归零） */
-export function canUseTactical(state: GameState, side: Side, id: TacticalId): boolean {
-  return (
-    state.phase === 'battle' &&
-    !state.paused &&
-    !state.winner &&
-    state.sides[side].tacticals[id] <= 0
-  );
+function pickBestLockedCellForGoldShovel(
+  state: GameState,
+  side: Side,
+  map: MapDef,
+): BoardCell | null {
+  const path = getPath(map, side);
+  let bestCell: BoardCell | null = null;
+  let bestScore = -Infinity;
+  for (let r = 0; r < BOARD_ROWS; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      const cell = state.cells[r][c];
+      if (cell.owner !== side || cell.kind !== 'locked') continue;
+      let ortho = 0;
+      let cov15 = 0;
+      let cov185 = 0;
+      for (let i = 0; i < path.length; i++) {
+        const p = path[i];
+        if (Math.abs(p.c - c) + Math.abs(p.r - r) === 1) ortho++;
+        const d = Math.hypot(p.c - c, p.r - r);
+        if (d <= 1.52) cov15 += 1 + (i / path.length) * 0.15;
+        if (d <= 1.87) cov185 += 1 + (i / path.length) * 0.15;
+      }
+      const score = ortho * 6.0 + cov15 * 5.0 + cov185 * 1.4;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCell = cell;
+      }
+    }
+  }
+  return bestCell;
 }
 
-/** 释放局内战术：练兵符（全军提速）/ 陷阱（路径陷坑定身）/ 擂台（向敌半场泼墨减速 5s） */
+/** 校验指定战术当前是否可释放（需处于战斗阶段、未暂停、未分胜负且冷却归零；金铲还需场上仍有暗格） */
+export function canUseTactical(state: GameState, side: Side, id: TacticalId): boolean {
+  if (
+    state.phase !== 'battle' ||
+    state.paused ||
+    state.winner !== null ||
+    state.sides[side].tacticals[id] > 0
+  ) {
+    return false;
+  }
+  if (id === 'goldShovel') {
+    return countLockedCells(state, side) > 0;
+  }
+  return true;
+}
+
+/** 释放局内战术：练兵符（全军提速）/ 金铲（立即开垦高价值暗格）/ 陷阱（路径陷坑定身）/ 擂台（向敌半场泼墨减速 5s） */
 export function useTactical(
   state: GameState,
   side: Side,
@@ -1065,6 +1103,47 @@ export function useTactical(
     });
     if (side === 'top') {
       state.opponentNotice = { text: '敌方使用了练兵符', timer: 2.2, maxTimer: 2.2 };
+    }
+  } else if (id === 'goldShovel') {
+    const targetCell = pickBestLockedCellForGoldShovel(state, side, map);
+    if (!targetCell) return false;
+    targetCell.kind = 'unlocked';
+    targetCell.unlockPop = 1;
+    targetCell.digTimer = SHOVEL_DIG_DURATION_SEC;
+    targetCell.digDuration = SHOVEL_DIG_DURATION_SEC;
+    state.effects.push({
+      id: allocId(state),
+      kind: 'shovelDig',
+      x: targetCell.c + 0.5,
+      y: targetCell.r + 0.5,
+      radius: 0.95,
+      color: '#f2b824',
+      life: SHOVEL_DIG_DURATION_SEC,
+      maxLife: SHOVEL_DIG_DURATION_SEC,
+    });
+    state.effects.push({
+      id: allocId(state),
+      kind: 'mergeBurst',
+      x: targetCell.c + 0.5,
+      y: targetCell.r + 0.5,
+      radius: 1.05,
+      color: '#f2b824',
+      life: 0.45,
+      maxLife: 0.45,
+    });
+    state.texts.push({
+      id: allocId(state),
+      x: targetCell.c + 0.5,
+      y: targetCell.r + 0.1,
+      vy: -0.8,
+      text: '金铲!',
+      color: '#ffd24c',
+      scale: 1.15,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+    if (side === 'top') {
+      state.opponentNotice = { text: '敌方使用了金铲', timer: 2.2, maxTimer: 2.2 };
     }
   } else if (id === 'trap') {
     const maxLen = getPathLength(map, side);

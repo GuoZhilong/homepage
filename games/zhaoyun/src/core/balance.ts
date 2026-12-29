@@ -87,15 +87,17 @@ export const TALISMAN_CHARGE_KILLS = 8;
 /** 每推进新波次（第 2 波起）双方获得的道具基础充能 */
 export const WAVE_CLEAR_TOOL_CHARGE = 0.25;
 
-// ---------- 局内 PvP 战术托盘（练兵符 / 陷阱 / 擂台）----------
+// ---------- 局内 PvP 战术托盘（练兵符 / 金铲 / 陷阱 / 擂台）----------
 export const TACTICAL_COOLDOWNS: Record<TacticalId, number> = {
   drill: 22,
+  goldShovel: 26,
   trap: 24,
   inkSpill: 28,
 };
 
 export const TACTICAL_INITIAL_CD: Record<TacticalId, number> = {
   drill: 10,
+  goldShovel: 16,
   trap: 14,
   inkSpill: 20,
 };

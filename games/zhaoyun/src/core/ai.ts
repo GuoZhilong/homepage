@@ -123,6 +123,12 @@ export function runAiStep(
     }
   }
 
+  // 0.5 金铲战术就绪且场上仍有未开垦暗格时，优先以金铲开垦最高价值暗格
+  if (canUseTactical(state, side, 'goldShovel')) {
+    useTactical(state, side, 'goldShovel', map);
+    return;
+  }
+
   // 1. 优先用铲子开离路径最近、覆盖路格最多的暗格（8×10 顶部优先开凸出格 (3,1)，其次拐角与顶边 (1,0)/(5,0) 等）
   for (let i = 0; i < BENCH_SIZE; i++) {
     if (s.bench[i]?.type === 'shovel' && locked.length > 0) {
