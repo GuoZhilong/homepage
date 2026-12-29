@@ -25,6 +25,7 @@ import {
   countLockedCells,
   createGameState,
   drainSfxEvents,
+  ENEMY_SPAWN_DIST,
   getRecruitCost,
   moveItem,
   previewDrop,
@@ -640,6 +641,81 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
     expect(waveEnemyCount(1)).toBe(WAVE_1_ENEMY_COUNT);
     expect(WAVE_1_ENEMY_COUNT).toBe(10);
     expect(MINION_KILL_BUNS).toBe(1);
+  });
+
+  it('spawns enemies at pathDist >= ENEMY_SPAWN_DIST (0.65), clamps knockback, spaces columns ~0.92 cells apart, and drives spawnGateOpen lifecycle', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    expect(ENEMY_SPAWN_DIST).toBe(0.65);
+    expect(state.sides.top.spawnGateOpen).toBe(0);
+    expect(state.sides.bottom.spawnGateOpen).toBe(0);
+
+    // 进入正式战斗并触发第 1 波
+    state.phase = 'battle';
+    state.sides.top.adouArrived = true;
+    state.sides.bottom.adouArrived = true;
+    state.waveTimer = 0.01;
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.wave).toBe(1);
+    expect(state.spawnQueue.length).toBe(WAVE_1_ENEMY_COUNT);
+
+    // 校验刷怪间隔：0.92 / baseSpeed(0.8) = 1.15s，使相邻小兵间距保持 ~0.92 格
+    const interval = state.spawnQueue[1].delay - state.spawnQueue[0].delay;
+    expect(interval).toBeCloseTo(0.92 / 0.8, 5);
+    expect(interval * state.spawnQueue[0].speed).toBeCloseTo(0.92, 5);
+    expect(state.sides.bottom.spawnGateOpen).toBeGreaterThanOrEqual(0.55);
+
+    // 下一帧刷出第 1 只敌人：pathDist >= 0.65 且门全开 (1)
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    const botEnemiesAfterFirst = state.enemies.filter((e) => e.side === 'bottom');
+    expect(botEnemiesAfterFirst.length).toBe(1);
+    expect(botEnemiesAfterFirst[0].pathDist).toBeGreaterThanOrEqual(ENEMY_SPAWN_DIST);
+    expect(state.sides.bottom.spawnGateOpen).toBe(1);
+    expect(state.sides.top.spawnGateOpen).toBe(1);
+
+    // 队列未空期间，木门保持 >= 0.55 敞开，直到刷出第 2 只时校验两只兵的实际路径间距 ~0.92 格
+    let secondSpawned = false;
+    for (let i = 0; i < 40; i++) {
+      stepGame(state, 0.05, MAP_HULAOGUAN);
+      const bots = state.enemies.filter((e) => e.side === 'bottom');
+      if (state.spawnQueue.length > 0) {
+        expect(state.sides.bottom.spawnGateOpen).toBeGreaterThanOrEqual(0.55);
+      }
+      if (bots.length >= 2) {
+        const spacing = bots[0].pathDist - bots[1].pathDist;
+        expect(spacing).toBeGreaterThanOrEqual(0.88);
+        expect(spacing).toBeLessThanOrEqual(0.98);
+        secondSpawned = true;
+        break;
+      }
+    }
+    expect(secondSpawned).toBe(true);
+
+    // 等队列全部刷完后，spawnGateOpen 应以 dt * 1.8 平滑衰减至 0
+    for (let i = 0; i < 300 && state.spawnQueue.length > 0; i++) {
+      stepGame(state, 0.05, MAP_HULAOGUAN);
+    }
+    expect(state.spawnQueue.length).toBe(0);
+    expect(state.sides.bottom.spawnGateOpen).toBe(1);
+
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.spawnGateOpen).toBeCloseTo(1 - 0.05 * 1.8, 5);
+    for (let i = 0; i < 20; i++) {
+      stepGame(state, 0.05, MAP_HULAOGUAN);
+    }
+    expect(state.sides.bottom.spawnGateOpen).toBe(0);
+    expect(state.sides.top.spawnGateOpen).toBe(0);
+
+    // 验证击退不会将敌人推回木门内（下限钳位为 ENEMY_SPAWN_DIST = 0.65）
+    const kbState = createGameState(MAP_HULAOGUAN);
+    kbState.phase = 'battle';
+    kbState.wave = 1;
+    kbState.waveTimer = 99;
+    const gy = spawnFusedHero(kbState, 'bottom', 1, 6, '关', '羽');
+    const target = makeEnemy(kbState, { hp: 500, maxHp: 500, speed: 0, pathDist: 0.7 });
+    kbState.enemies.push(target);
+    gy.skillCharge = 1;
+    stepGame(kbState, 0.05, MAP_HULAOGUAN);
+    expect(target.pathDist).toBe(ENEMY_SPAWN_DIST);
   });
 
   it('grants +10 buns, heartBreak effect, and adouHit/lose SFX when Adou loses hearts', () => {

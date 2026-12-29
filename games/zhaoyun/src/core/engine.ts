@@ -79,6 +79,9 @@ const BOSS_DEFS: readonly BossDef[] = [
 
 const MAX_SFX_QUEUE = 96;
 
+/** 敌军刷出时的初始路径距离（避免重叠在木栅门格 (0,5)/(7,4) 之上） */
+export const ENEMY_SPAWN_DIST = 0.65;
+
 function createSideState(side: Side): SideState {
   return {
     side,
@@ -90,6 +93,7 @@ function createSideState(side: Side): SideState {
     bench: Array.from({ length: BENCH_SIZE }, () => null),
     adouDist: 1,
     adouArrived: false,
+    spawnGateOpen: 0,
     hasteTimer: 0,
     hasteMult: 1,
     dangerPulse: 0,
@@ -718,7 +722,7 @@ function buildWaveEntries(wave: number): SpawnEntry[] {
   const count = waveEnemyCount(wave);
   const baseHp = waveMinionHp(wave);
   const baseSpeed = Math.min(1.55, 0.8 + (wave - 1) * 0.032);
-  const interval = Math.max(0.32, 0.92 - (wave - 1) * 0.028);
+  const interval = Math.max(0.56, 0.92 / baseSpeed);
 
   for (let i = 0; i < count; i++) {
     const isElite = wave >= 4 && i % 4 === 2;
@@ -760,6 +764,7 @@ function startNextWave(state: GameState): void {
 }
 
 function spawnEnemyForSide(state: GameState, side: Side, entry: SpawnEntry): void {
+  state.sides[side].spawnGateOpen = 1;
   state.enemies.push({
     id: allocId(state),
     side,
@@ -770,7 +775,7 @@ function spawnEnemyForSide(state: GameState, side: Side, entry: SpawnEntry): voi
     hp: entry.hp,
     maxHp: entry.hp,
     speed: entry.speed,
-    pathDist: 0,
+    pathDist: ENEMY_SPAWN_DIST,
     reward: entry.reward,
     damage: entry.damage,
     hitFlash: 0,
@@ -835,7 +840,7 @@ function applyTeamHaste(s: SideState, mult: number, duration: number): void {
 
 function applyKnockback(e: Enemy, normalDist: number, bossDist: number): void {
   const amount = e.isBoss ? bossDist : normalDist;
-  e.pathDist = Math.max(0, e.pathDist - amount);
+  e.pathDist = Math.max(ENEMY_SPAWN_DIST, e.pathDist - amount);
 }
 
 function applyStun(e: Enemy, normalSec: number, bossSec: number): void {
@@ -1465,6 +1470,7 @@ function stepGameOnce(
   }
 
   // 开局过场：阿斗沿外圈道路跑到终点安全位（期间玩家和 AI 可以同时征兵布阵）
+  let spawnedThisStep = false;
   if (state.phase === 'opening') {
     for (const side of ['top', 'bottom'] as Side[]) {
       const s = state.sides[side];
@@ -1488,6 +1494,7 @@ function stepGameOnce(
         const entry = state.spawnQueue.shift()!;
         spawnEnemyForSide(state, 'top', entry);
         spawnEnemyForSide(state, 'bottom', entry);
+        spawnedThisStep = true;
         if (entry.isBoss) {
           emitSfx(state, { kind: 'bossSpawn', isBoss: true });
           state.banner = {
@@ -1506,6 +1513,18 @@ function stepGameOnce(
       state.waveTimer -= dt;
       if (state.waveTimer <= 0) {
         startNextWave(state);
+      }
+    }
+  }
+
+  // 出怪木门开合进度：刷怪瞬时全开 (1)，队列未空时维持敞开 (>= 0.55)，队列清空后平滑闭合到 0
+  if (!spawnedThisStep) {
+    for (const side of ['top', 'bottom'] as Side[]) {
+      const s = state.sides[side];
+      if (state.spawnQueue.length > 0) {
+        s.spawnGateOpen = Math.max(0.55, s.spawnGateOpen - dt * 1.8);
+      } else if (s.spawnGateOpen > 0) {
+        s.spawnGateOpen = Math.max(0, s.spawnGateOpen - dt * 1.8);
       }
     }
   }

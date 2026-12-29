@@ -232,6 +232,7 @@ export interface SideState {
   bench: (BenchItem | null)[];
   adouDist: number;
   adouArrived: boolean;
+  spawnGateOpen: number; // 0..1 出怪木门开启进度（0=闭合，1=全开）
   hasteTimer: number; // Liu Bei / Guan Ping buff
   hasteMult: number;
   dangerPulse: number; // 0..1 when enemy near goal
