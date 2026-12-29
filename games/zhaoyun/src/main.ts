@@ -32,9 +32,20 @@ const mapNameEl = document.getElementById('map-name')!;
 const waveLabelEl = document.getElementById('wave-label')!;
 const footerBarEl = document.getElementById('footer-bar') as HTMLElement;
 const unitPanelEl = document.getElementById('unit-panel') as HTMLElement;
+const unitPortraitEl = document.getElementById('unit-portrait') as HTMLElement;
+const unitPortraitGlyphEl = document.getElementById('unit-portrait-glyph') as HTMLElement;
 const unitPanelTitleEl = document.getElementById('unit-panel-title') as HTMLElement;
 const unitPanelBadgeEl = document.getElementById('unit-panel-badge') as HTMLElement;
-const unitPanelLinesEl = document.getElementById('unit-panel-lines') as HTMLElement;
+const unitPanelStatEl = document.getElementById('unit-panel-stat') as HTMLElement;
+const unitPanelSubnoteEl = document.getElementById('unit-panel-subnote') as HTMLElement;
+const unitXpBlockEl = document.getElementById('unit-xp-block') as HTMLElement;
+const unitXpTextEl = document.getElementById('unit-xp-text') as HTMLElement;
+const unitXpFillEl = document.getElementById('unit-xp-fill') as HTMLElement;
+const unitWeaponRowEl = document.getElementById('unit-weapon-row') as HTMLElement;
+const unitWeaponPortraitEl = document.getElementById('unit-weapon-portrait') as HTMLElement;
+const unitWeaponNameEl = document.getElementById('unit-weapon-name') as HTMLElement;
+const unitWeaponAtkEl = document.getElementById('unit-weapon-atk') as HTMLElement;
+const unitWeaponDescEl = document.getElementById('unit-weapon-desc') as HTMLElement;
 const fuseHintEl = document.getElementById('fuse-hint') as HTMLElement;
 const recruitBtn = document.getElementById('recruit-btn') as HTMLButtonElement;
 const recruitFillEl = document.getElementById('recruit-fill') as HTMLElement;
@@ -82,6 +93,77 @@ interface PointerSession {
 
 let pointerDownInfo: PointerSession | null = null;
 
+/** Hand-drawn ink SVG icons for all 12 generals' weapons (matching frame 241's 三尖刀 box) */
+function renderWeaponSvg(skillId: string): string {
+  switch (skillId) {
+    case 'guanping':
+      // 三尖刀 (frame 241 exact silhouette: 3-pronged white blade + tan collar + blue-grey shaft)
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="29.5" y="34" width="5" height="23" rx="1.5" fill="#6b7888" stroke="#181614" stroke-width="2.2"/>
+        <rect x="28" y="54" width="8" height="4" rx="1.2" fill="#d3a356" stroke="#181614" stroke-width="2"/>
+        <rect x="27" y="30" width="10" height="5" rx="1" fill="#d3a356" stroke="#181614" stroke-width="2"/>
+        <path d="M27 30 L22 10 L28 15 L32 6 L36 15 L42 10 L37 30 Z" fill="#faf9f4" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
+      </svg>`;
+    case 'zhaoyun':
+    case 'machao':
+      // 亮银枪 / 虎头湛金枪
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="30" y="26" width="4" height="31" rx="1.5" fill="${skillId === 'machao' ? '#b88b3a' : '#7b8794'}" stroke="#181614" stroke-width="2"/>
+        <rect x="28" y="23" width="8" height="4" rx="1" fill="#d9a646" stroke="#181614" stroke-width="1.8"/>
+        <path d="M32 5 L39 21 L32 25 L25 21 Z" fill="#ffffff" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
+      </svg>`;
+    case 'guanyu':
+    case 'guanxing':
+    case 'zhangyi':
+      // 青龙偃月刀 / 冷艳锯 / 斩马刀
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="30" y="32" width="4.5" height="25" rx="1.5" fill="#7c5638" stroke="#181614" stroke-width="2"/>
+        <path d="M29 33 Q24 16 33 6 Q42 13 38 28 L34 33 Z" fill="${skillId === 'guanyu' ? '#dcfce7' : '#faf9f4'}" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
+      </svg>`;
+    case 'zhangfei':
+    case 'zhangbao':
+      // 丈八蛇矛 / 丈八点钢矛
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="30" y="32" width="4" height="25" rx="1.5" fill="#4f4d4b" stroke="#181614" stroke-width="2"/>
+        <path d="M32 32 C26 26 38 21 29 14 L32 6 L35 14 C27 20 38 26 32 32 Z" fill="#faf9f4" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
+      </svg>`;
+    case 'huangzhong':
+    case 'huangzu':
+      // 宝雕弓 / 雕翎弓
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <path d="M22 10 Q46 32 22 54" fill="none" stroke="#181614" stroke-width="6" stroke-linecap="round"/>
+        <path d="M22 10 Q46 32 22 54" fill="none" stroke="${skillId === 'huangzhong' ? '#c88228' : '#7b589c'}" stroke-width="2.6" stroke-linecap="round"/>
+        <line x1="22" y1="10" x2="22" y2="54" stroke="#181614" stroke-width="1.8"/>
+        <line x1="16" y1="32" x2="48" y2="32" stroke="#181614" stroke-width="2.2"/>
+        <path d="M51 32 L43 27 L45 32 L43 37 Z" fill="#181614"/>
+      </svg>`;
+    case 'liubei':
+      // 双股剑
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <g transform="rotate(-16 32 36)">
+          <path d="M26 10 L30 16 L30 42 L22 42 L22 16 Z" fill="#fef9e7" stroke="#181614" stroke-width="2"/>
+          <rect x="20" y="42" width="12" height="3.5" fill="#d4a348" stroke="#181614" stroke-width="1.6"/>
+          <rect x="24" y="45.5" width="4" height="9" fill="#5c422c" stroke="#181614" stroke-width="1.6"/>
+        </g>
+        <g transform="rotate(16 32 36)">
+          <path d="M38 10 L42 16 L42 42 L34 42 L34 16 Z" fill="#fef9e7" stroke="#181614" stroke-width="2"/>
+          <rect x="32" y="42" width="12" height="3.5" fill="#d4a348" stroke="#181614" stroke-width="1.6"/>
+          <rect x="36" y="45.5" width="4" height="9" fill="#5c422c" stroke="#181614" stroke-width="1.6"/>
+        </g>
+      </svg>`;
+    default:
+      // 黄盖 铁鞭
+      return `<svg viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="29" y="10" width="6" height="32" rx="2" fill="#6b7075" stroke="#181614" stroke-width="2.2"/>
+        <line x1="29" y1="18" x2="35" y2="18" stroke="#181614" stroke-width="1.8"/>
+        <line x1="29" y1="26" x2="35" y2="26" stroke="#181614" stroke-width="1.8"/>
+        <line x1="29" y1="34" x2="35" y2="34" stroke="#181614" stroke-width="1.8"/>
+        <rect x="26" y="42" width="12" height="3.5" fill="#c8923e" stroke="#181614" stroke-width="1.8"/>
+        <rect x="30" y="45.5" width="4" height="11" fill="#6e4b2e" stroke="#181614" stroke-width="1.8"/>
+      </svg>`;
+  }
+}
+
 function sameLocation(a: DragLocation, b: DragLocation): boolean {
   if (a.zone !== b.zone) return false;
   if (a.zone === 'bench' && b.zone === 'bench') return a.index === b.index;
@@ -111,7 +193,6 @@ function syncUtilityButtons(): void {
 function syncLayoutDom(): void {
   const L = renderer.layout;
   footerBarEl.style.top = `${L.recruitTopY}px`;
-  // Anchor fuse hint right at the board midline so it never overlaps top HUD or dragged tiles
   const midlineY = Math.max(L.headerHeight + 4, Math.round(L.board.y + L.board.h * 0.5 - 14));
   fuseHintEl.style.top = `${midlineY}px`;
   positionUnitPanel(true);
@@ -145,9 +226,8 @@ function getEffectiveDragPoint(
   pointerType: string,
 ): { x: number; y: number } {
   const L = renderer.layout;
-  // On touchscreens, gently lift the dragged tile above the fingertip for unobstructed targeting
-  const liftY = pointerType === 'touch' ? -Math.round(L.cellSize * 0.36) : 0;
-  const x = Math.max(8, Math.min(L.width - 8, rawX));
+  const liftY = pointerType === 'touch' ? -Math.round(L.cellSize * 0.34) : 0;
+  const x = Math.max(4, Math.min(L.width - 4, rawX));
   const y = Math.max(L.board.y + 4, Math.min(L.benchY + L.benchSlotSize - 4, rawY + liftY));
   return { x, y };
 }
@@ -238,9 +318,9 @@ function updateHud(): void {
 
   const waveText =
     state.phase === 'opening'
-      ? '阿斗奔逃中'
+      ? '第1波'
       : state.wave === 0
-        ? '准备迎敌'
+        ? '第1波'
         : `第${state.wave}波`;
   if (waveText !== lastWaveText) {
     lastWaveText = waveText;
@@ -282,18 +362,54 @@ function updateHud(): void {
     }
   }
 
-  // 点击查看棋盘单位属性面板（拖拽时隐藏，并根据单位所在半区智能贴靠避免遮挡）
+  // Authentic Charcoal Ink Unit Inspect Card (matching frames 427 & 241)
   const info = drag ? null : getUnitInspectInfo(state, selected);
   if (info) {
     positionUnitPanel();
-    const key = `${info.title}|${info.badge}|${info.lines.join('|')}`;
+    const xpStr = info.xp
+      ? info.xp.max === null
+        ? 'max'
+        : `${info.xp.current.toFixed(1)}/${info.xp.max}`
+      : '';
+    const key = `${info.kind}|${info.title}|${info.statLine}|${info.subNote ?? ''}|${xpStr}|${info.weapon?.name ?? ''}`;
     if (key !== lastPanelKey) {
       lastPanelKey = key;
+      unitPortraitEl.classList.toggle('is-hero', info.kind === 'hero');
+      unitPortraitGlyphEl.textContent = info.portraitText;
+      unitPortraitGlyphEl.style.color = info.portraitColor;
       unitPanelTitleEl.textContent = info.title;
-      unitPanelTitleEl.style.color = info.accent;
-      unitPanelBadgeEl.textContent = info.badge;
-      unitPanelLinesEl.innerHTML = info.lines.map((l) => `<div>${l}</div>`).join('');
-      unitPanelEl.style.borderColor = info.accent;
+      unitPanelBadgeEl.textContent = info.maxLabel;
+      unitPanelStatEl.textContent = info.statLine;
+
+      if (info.subNote) {
+        unitPanelSubnoteEl.textContent = info.subNote;
+        unitPanelSubnoteEl.classList.remove('hidden');
+      } else {
+        unitPanelSubnoteEl.classList.add('hidden');
+      }
+
+      if (info.xp) {
+        const pct =
+          info.xp.max === null
+            ? 100
+            : Math.max(0, Math.min(100, (info.xp.current / Math.max(1, info.xp.max)) * 100));
+        unitXpTextEl.textContent =
+          info.xp.max === null ? '(已满级)' : `(${info.xp.current.toFixed(1)}/${info.xp.max})`;
+        unitXpFillEl.style.width = `${pct.toFixed(1)}%`;
+        unitXpBlockEl.classList.remove('hidden');
+      } else {
+        unitXpBlockEl.classList.add('hidden');
+      }
+
+      if (info.weapon) {
+        unitWeaponPortraitEl.innerHTML = renderWeaponSvg(info.weapon.skillId);
+        unitWeaponNameEl.textContent = info.weapon.name;
+        unitWeaponAtkEl.textContent = `攻击力: ${info.weapon.atk}`;
+        unitWeaponDescEl.textContent = info.weapon.desc;
+        unitWeaponRowEl.classList.remove('hidden');
+      } else {
+        unitWeaponRowEl.classList.add('hidden');
+      }
     }
     unitPanelEl.classList.remove('hidden');
   } else {
@@ -378,7 +494,6 @@ function resetGame(): void {
 canvas.addEventListener('pointerdown', (e) => {
   sfx.unlock();
   if ((e.pointerType === 'mouse' && e.button !== 0) || state.paused || state.winner) return;
-  // Guard against multi-touch interrupting an active drag
   if (pointerDownInfo) return;
 
   const pt = toCanvasCoords(e.clientX, e.clientY);
@@ -388,7 +503,7 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  // 允许点击查看双方棋盘上的任意单位（只允许拖拽己方单位）
+  // Allow inspecting opponent top-half units on tap
   if (loc.zone === 'board') {
     const cell = getCell(state, loc.c, loc.r);
     if (cell && cell.owner === 'top' && cell.occupant) {
@@ -498,7 +613,7 @@ function finishPointer(clientX: number, clientY: number, commit: boolean): void 
     return;
   }
 
-  // 短按点击棋盘己方单位 → 切换选中（显示攻击范围圈与属性面板）
+  // Tap on bottom-half board unit -> toggle inspect card & range circle
   if (commit && info.loc.zone === 'board') {
     const same = selected && selected.c === info.loc.c && selected.r === info.loc.r;
     selected = same ? null : { c: info.loc.c, r: info.loc.r };
@@ -529,7 +644,6 @@ window.addEventListener('blur', () => {
 });
 
 recruitBtn.addEventListener('click', handleRecruit);
-
 speedBtn.addEventListener('click', toggleSpeed);
 
 muteBtn.addEventListener('click', () => {
@@ -598,7 +712,6 @@ function loop(ts: number): void {
   const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
   lastTs = ts;
 
-  // Smooth floating drag tile motion while hover/drop stays instant
   if (drag && dragTarget) {
     const smooth = 1 - Math.exp(-36 * rawDt);
     drag.x += (dragTarget.x - drag.x) * smooth;

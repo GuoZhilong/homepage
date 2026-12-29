@@ -22,36 +22,48 @@ export interface BoardLayout {
 }
 
 export function computeLayout(width: number, height: number): BoardLayout {
-  const padX = Math.max(8, width * 0.024);
-  const headerHeight = Math.max(60, height * 0.105);
-  const footerHeight = Math.max(114, height * 0.195);
+  // Full-width edge-to-edge 8×10 board matching original 9:16 mobile layout
+  const padX = Math.max(1, Math.min(2, Math.floor(width * 0.004)));
+  const minHeader = Math.round(Math.max(52, Math.min(68, height * 0.082)));
+  const minFooter = Math.round(Math.max(130, height * 0.212));
 
   const availW = width - padX * 2;
-  const availH = height - headerHeight - footerHeight;
+  const availH = height - minHeader - minFooter;
   const cellSize = Math.floor(Math.min(availW / BOARD_COLS, availH / BOARD_ROWS));
 
   const boardW = cellSize * BOARD_COLS;
   const boardH = cellSize * BOARD_ROWS;
   const boardX = Math.floor((width - boardW) / 2);
-  const boardY = Math.floor(headerHeight + (availH - boardH) * 0.45);
+  const extraH = Math.max(0, availH - boardH);
+  const boardY = Math.floor(minHeader + extraH * 0.35);
 
-  const benchGap = Math.max(6, Math.floor(cellSize * 0.22));
-  const benchSlotSize = Math.floor(
-    Math.min(cellSize * 1.1, (width - padX * 2 - 8) / (BENCH_SIZE + 1.12)),
-  );
-  const totalBenchW = benchSlotSize * (BENCH_SIZE + 1.12);
-  const benchStartX = Math.floor((width - totalBenchW) / 2);
+  // Bottom grass strip holds 营 hut + 5 large square slots + chunky 征兵 button
+  const benchGap = Math.max(9, Math.round(cellSize * 0.22));
   const benchY = boardY + boardH + benchGap;
 
+  // Match original proportions: 营 hut flush-left, 5 large square slots (~1.16× cellSize),
+  // leaving a touch of hand-drawn sage grass visible to the right of slot 5
+  const maxSlotByW = Math.floor((boardW - 10) / (BENCH_SIZE + 1.05));
+  const remainingH = height - benchY;
+  const maxSlotByH = Math.floor(remainingH * 0.44);
+  const benchSlotSize = Math.max(
+    36,
+    Math.min(Math.round(cellSize * 1.15), maxSlotByW, maxSlotByH),
+  );
+
+  const hutW = Math.round(benchSlotSize * 0.94);
+  const hutGap = Math.max(4, Math.round(cellSize * 0.1));
+  const hutX = Math.max(2, boardX + Math.round(cellSize * 0.05));
+
   const hutRect: Rect = {
-    x: benchStartX,
+    x: hutX,
     y: benchY,
-    w: benchSlotSize,
+    w: hutW,
     h: benchSlotSize,
   };
 
   const benchSlots: Rect[] = [];
-  const slotsStartX = benchStartX + Math.floor(benchSlotSize * 1.12);
+  const slotsStartX = hutX + hutW + hutGap;
   for (let i = 0; i < BENCH_SIZE; i++) {
     benchSlots.push({
       x: slotsStartX + i * benchSlotSize,
@@ -61,7 +73,8 @@ export function computeLayout(width: number, height: number): BoardLayout {
     });
   }
 
-  const recruitTopY = benchY + benchSlotSize + Math.max(7, Math.floor(cellSize * 0.18));
+  const recruitGap = Math.max(10, Math.round(cellSize * 0.22));
+  const recruitTopY = benchY + benchSlotSize + recruitGap;
 
   return {
     width,

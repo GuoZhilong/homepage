@@ -1,4 +1,10 @@
-import { BOARD_COLS, BOARD_ROWS, MAX_HERO_LEVEL, MAX_SOLDIER_LEVEL } from '../core/constants';
+import {
+  BOARD_COLS,
+  BOARD_ROWS,
+  MAX_HERO_LEVEL,
+  MAX_SOLDIER_LEVEL,
+  RECRUIT_ANIM_DURATION_SEC,
+} from '../core/constants';
 import { getCell, previewDrop } from '../core/engine';
 import { getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
 import type {
@@ -26,6 +32,7 @@ import {
   drawBunIcon,
   drawHeroCharGlyph,
   drawHeroWeaponOverlay,
+  drawHitStarburst,
   drawLevelBadge,
   drawShovelDigging,
   drawShovelIcon,
@@ -35,6 +42,23 @@ import {
 } from './morph';
 
 const CALLIGRAPHY = '"Kaiti SC", "STKaiti", "KaiTi", "DFKai-SB", "BiauKai", "Songti SC", serif';
+
+/** Exact sage-grey ink-wash palette sampled directly from the original Bilibili frames */
+const INK_PALETTE = {
+  headerTop: '#c4ccc0',
+  headerBottom: '#b4bdb0',
+  grassTop: '#b6beb2',
+  grassBottom: '#9da69a',
+  road: '#c7cec4',
+  roadGrid: 'rgba(72, 78, 73, 0.34)',
+  locked: '#737a75',
+  lockedGrid: 'rgba(30, 34, 32, 0.56)',
+  unlocked: '#f6f4eb',
+  unlockedBevel: '#dedad0',
+  slotFill: '#d4dbd1',
+  slotStroke: '#2b2e2b',
+  ink: '#1e1c1a',
+};
 
 export interface DragVisualState {
   from: DragLocation;
@@ -50,9 +74,23 @@ export interface SelectedBoardUnit {
 }
 
 export interface UnitInspectInfo {
+  kind: 'soldier' | 'heroChar' | 'hero';
+  portraitText: string;
+  portraitColor: string;
   title: string;
-  badge: string;
-  lines: string[];
+  maxLabel: string;
+  statLine: string;
+  subNote?: string;
+  xp?: {
+    current: number;
+    max: number | null;
+  };
+  weapon?: {
+    skillId: string;
+    name: string;
+    atk: number;
+    desc: string;
+  };
   accent: string;
 }
 
@@ -62,8 +100,6 @@ export class GameRenderer {
   private bgCache: HTMLCanvasElement | null = null;
   private bgW = 0;
   private bgH = 0;
-  private lastDragX: number | null = null;
-  private dragTilt = 0;
   public layout: BoardLayout;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -87,60 +123,196 @@ export class GameRenderer {
     if (this.bgW !== w || this.bgH !== h) {
       this.bgW = w;
       this.bgH = h;
-      this.bgCache = this.buildBgCache(w, h, MAP_HULAOGUAN);
+      this.bgCache = this.buildBgCache(w, h);
     }
     return this.layout;
   }
 
-  private buildBgCache(w: number, h: number, map: MapDef): HTMLCanvasElement {
+  private buildBgCache(w: number, h: number): HTMLCanvasElement {
     const off = document.createElement('canvas');
     off.width = w;
     off.height = h;
     const ctx = off.getContext('2d')!;
+    const L = this.layout;
+    const topY = L.board.y;
+    const botY = L.board.y + L.board.h;
 
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, map.palette.bgTop);
-    grad.addColorStop(1, map.palette.bgBottom);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
+    // 1. Top sage-grey ink-wash header strip
+    const headerGrad = ctx.createLinearGradient(0, 0, 0, topY);
+    headerGrad.addColorStop(0, INK_PALETTE.headerTop);
+    headerGrad.addColorStop(1, INK_PALETTE.headerBottom);
+    ctx.fillStyle = headerGrad;
+    ctx.fillRect(0, 0, w, topY);
 
-    // 宣纸细微纤维与墨尘颗粒
-    ctx.fillStyle = 'rgba(110, 95, 75, 0.042)';
-    for (let i = 0; i < 480; i++) {
+    // Subtle hand-drawn 虎牢关 city wall & double-eaved gatehouse sketch behind header title (frame 241)
+    this.drawHeaderGatehouseSketch(ctx, w, topY);
+
+    // 2. Board backing strip (sage-stone)
+    ctx.fillStyle = INK_PALETTE.road;
+    ctx.fillRect(0, topY, w, botY - topY);
+
+    // 3. Bottom sage-grey grass strip (#b6beb2 -> #9da69a)
+    const grassGrad = ctx.createLinearGradient(0, botY, 0, h);
+    grassGrad.addColorStop(0, INK_PALETTE.grassTop);
+    grassGrad.addColorStop(1, INK_PALETTE.grassBottom);
+    ctx.fillStyle = grassGrad;
+    ctx.fillRect(0, botY, w, h - botY);
+
+    // Subtle ink-wash cloud blotches & grain in header/footer
+    ctx.fillStyle = 'rgba(65, 74, 65, 0.045)';
+    for (let i = 0; i < 240; i++) {
       const px = (((i * 197.3) % w) + w) % w;
       const py = (((i * 353.7) % h) + h) % h;
-      ctx.fillRect(px, py, i % 5 === 0 ? 3.5 : 1.5, 1.3);
+      if (py > topY && py < botY) continue;
+      ctx.fillRect(px, py, i % 4 === 0 ? 3 : 1.5, 1.3);
     }
 
-    // 顶部水墨远山（双层淡墨重峦）
-    const topY = this.layout.headerHeight;
-    ctx.fillStyle = 'rgba(148, 138, 120, 0.09)';
-    ctx.beginPath();
-    ctx.moveTo(0, topY);
-    ctx.lineTo(w * 0.12, topY - 26);
-    ctx.lineTo(w * 0.28, topY - 52);
-    ctx.lineTo(w * 0.46, topY - 22);
-    ctx.lineTo(w * 0.68, topY - 58);
-    ctx.lineTo(w * 0.86, topY - 28);
-    ctx.lineTo(w, topY - 40);
-    ctx.lineTo(w, topY);
-    ctx.closePath();
-    ctx.fill();
+    // Hand-drawn ink grass strokes (/// and \\|/) on header base and bottom grass strip (frames 149, 241, 427)
+    this.drawGrassStrokes(ctx, w, topY, botY, h);
 
-    ctx.fillStyle = 'rgba(120, 110, 94, 0.12)';
-    ctx.beginPath();
-    ctx.moveTo(0, topY);
-    ctx.lineTo(w * 0.16, topY - 36);
-    ctx.lineTo(w * 0.34, topY - 12);
-    ctx.lineTo(w * 0.56, topY - 46);
-    ctx.lineTo(w * 0.78, topY - 18);
-    ctx.lineTo(w * 0.94, topY - 34);
-    ctx.lineTo(w, topY - 22);
-    ctx.lineTo(w, topY);
-    ctx.closePath();
-    ctx.fill();
+    // Stone parapet border bars directly above & below the 8×10 board (frames 149, 27, 270)
+    this.drawBoardParapetBar(ctx, 0, topY - 6, w, 6, true);
+    this.drawBoardParapetBar(ctx, 0, botY, w, 6, false);
 
     return off;
+  }
+
+  private drawHeaderGatehouseSketch(ctx: CanvasRenderingContext2D, w: number, topY: number): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(72, 78, 72, 0.24)';
+    ctx.fillStyle = 'rgba(92, 99, 92, 0.1)';
+    ctx.lineWidth = 1.3;
+    ctx.lineJoin = 'round';
+
+    const cx = w * 0.5;
+    const baseY = topY - 7;
+    const wallH = Math.min(26, topY * 0.42);
+    const gateW = Math.min(118, w * 0.3);
+
+    // Left & right city walls with rectangular merlons (crenellations)
+    const drawWall = (x0: number, x1: number) => {
+      const step = 12;
+      ctx.beginPath();
+      ctx.moveTo(x0, baseY);
+      ctx.lineTo(x0, baseY - wallH);
+      for (let x = x0; x < x1; x += step) {
+        const nx = Math.min(x1, x + step * 0.55);
+        const nx2 = Math.min(x1, x + step);
+        ctx.lineTo(nx, baseY - wallH);
+        ctx.lineTo(nx, baseY - wallH + 4.5);
+        ctx.lineTo(nx2, baseY - wallH + 4.5);
+        ctx.lineTo(nx2, baseY - wallH);
+      }
+      ctx.lineTo(x1, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+    drawWall(w * 0.08, cx - gateW * 0.5);
+    drawWall(cx + gateW * 0.5, w * 0.92);
+
+    // Central gatehouse base tower
+    const towerY = baseY - wallH - 6;
+    ctx.fillRect(cx - gateW * 0.44, towerY, gateW * 0.88, baseY - towerY);
+    ctx.strokeRect(cx - gateW * 0.44, towerY, gateW * 0.88, baseY - towerY);
+
+    // Curved Chinese pavilion roof (lower & upper eaves)
+    const drawEave = (ey: number, halfW: number, ridgeH: number) => {
+      ctx.beginPath();
+      ctx.moveTo(cx - halfW - 6, ey);
+      ctx.quadraticCurveTo(cx - halfW * 0.6, ey - ridgeH * 0.45, cx - halfW * 0.55, ey - ridgeH);
+      ctx.lineTo(cx + halfW * 0.55, ey - ridgeH);
+      ctx.quadraticCurveTo(cx + halfW * 0.6, ey - ridgeH * 0.45, cx + halfW + 6, ey);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+    drawEave(towerY, gateW * 0.5, 9);
+    drawEave(towerY - 10, gateW * 0.36, 9);
+
+    ctx.restore();
+  }
+
+  private drawGrassStrokes(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    topY: number,
+    botY: number,
+    h: number,
+  ): void {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(66, 74, 62, 0.44)';
+    ctx.lineWidth = 1.25;
+    ctx.lineCap = 'round';
+
+    const drawTuft = (x: number, y: number, count: number, heightPx: number) => {
+      for (let i = 0; i < count; i++) {
+        const dx = (i - (count - 1) / 2) * 4.5;
+        const lean = ((i % 3) - 1) * 3.5 + (i % 2 === 0 ? 1.5 : -1.2);
+        const bh = heightPx * (0.72 + ((i * 7) % 4) * 0.12);
+        ctx.beginPath();
+        ctx.moveTo(x + dx, y);
+        ctx.quadraticCurveTo(x + dx + lean * 0.5, y - bh * 0.55, x + dx + lean, y - bh);
+        ctx.stroke();
+      }
+    };
+
+    // Tiny grass strokes along bottom of top header strip (frame 241)
+    for (let x = 18; x < w - 16; x += 42) {
+      drawTuft(x + ((x * 13) % 15), topY - 7, 3, 9);
+    }
+
+    // Grass tufts right beneath the bottom board parapet and along right edge of bench (frames 149, 427, 279)
+    for (let x = 14; x < w - 12; x += 34) {
+      drawTuft(x + ((x * 7) % 11), botY + 18 + ((x * 3) % 6), 3 + (x % 2), 11);
+    }
+    // Right-hand grass meadow tufts next to the 5th bench slot
+    const rightStart = Math.max(w * 0.84, this.layout.benchSlots[this.layout.benchSlots.length - 1]?.x ?? w * 0.85);
+    for (let y = botY + 34; y < Math.min(h - 24, botY + 125); y += 26) {
+      drawTuft(rightStart + 18 + ((y * 5) % 24), y, 3, 12);
+      if (rightStart + 42 < w - 6) {
+        drawTuft(rightStart + 42, y + 10, 2, 10);
+      }
+    }
+    // Lower sparse tufts near bottom corners
+    drawTuft(24, h - 18, 3, 11);
+    drawTuft(w - 28, h - 22, 3, 12);
+
+    ctx.restore();
+  }
+
+  private drawBoardParapetBar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    isTop: boolean,
+  ): void {
+    ctx.save();
+    ctx.fillStyle = '#8b938a';
+    ctx.fillRect(x, y, w, h);
+
+    // Subtle stone block tick seams
+    ctx.strokeStyle = 'rgba(30, 28, 26, 0.55)';
+    ctx.lineWidth = 1.4;
+    for (let sx = 18; sx < w; sx += 28) {
+      ctx.beginPath();
+      ctx.moveTo(sx, y);
+      ctx.lineTo(sx, y + h);
+      ctx.stroke();
+    }
+
+    // Thick ink top & bottom rules
+    ctx.strokeStyle = INK_PALETTE.ink;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(x, isTop ? y + h : y);
+    ctx.lineTo(x + w, isTop ? y + h : y);
+    ctx.moveTo(x, isTop ? y : y + h);
+    ctx.lineTo(x + w, isTop ? y : y + h);
+    ctx.stroke();
+    ctx.restore();
   }
 
   public render(
@@ -152,33 +324,22 @@ export class GameRenderer {
     const ctx = this.ctx;
     const L = this.layout;
 
-    // 拖拽惯性微倾平滑更新
-    if (drag) {
-      if (this.lastDragX !== null) {
-        const vx = Math.max(-24, Math.min(24, drag.x - this.lastDragX));
-        this.dragTilt = this.dragTilt * 0.76 + (vx * 0.011) * 0.24;
-      }
-      this.lastDragX = drag.x;
-    } else {
-      this.lastDragX = null;
-      this.dragTilt = 0;
-    }
-
     ctx.save();
     if (state.screenShake > 0) {
-      const mag = state.screenShake * 6.5;
+      const mag = state.screenShake * 6.0;
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
 
     if (this.bgCache) {
       ctx.drawImage(this.bgCache, 0, 0);
     } else {
-      ctx.fillStyle = map.palette.bgTop;
+      ctx.fillStyle = INK_PALETTE.grassTop;
       ctx.fillRect(0, 0, L.width, L.height);
     }
 
     this.drawBoardCells(ctx, state, map, drag);
-    this.drawCenterDivider(ctx, state, L);
+    this.drawCornerDangerGlyphs(ctx, state);
+    this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
     this.drawUnitsAndHeroes(ctx, state, drag, selected);
     this.drawShovelDigOverlays(ctx, state);
@@ -187,14 +348,11 @@ export class GameRenderer {
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
     this.drawRangeIndicator(ctx, state, drag, selected, 'outline');
+    this.drawBench(ctx, state, drag);
+    this.drawRecruitArcs(ctx, state);
     this.drawDragGuides(ctx, state, drag);
     this.drawFloatingTexts(ctx, state);
     this.drawGoalBubbles(ctx, state, map);
-    this.drawBench(ctx, state, drag);
-
-    if (drag) {
-      this.drawDraggedItem(ctx, state, drag);
-    }
 
     if (state.banner) {
       this.drawHeroBanner(ctx, state);
@@ -207,7 +365,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  /** 计算若在 (hoverC, hoverR) 落子合成名将时，相邻配对字所在格与 2×1 左侧列 */
+  /** Find adjacent heroChar partner when hovering a potential 2×1 hero fusion */
   private findFusePartner(
     state: GameState,
     side: Side,
@@ -264,7 +422,7 @@ export class GameRenderer {
   ): void {
     const L = this.layout;
     const cs = L.cellSize;
-    const pulse = 0.5 + 0.5 * Math.sin(state.time * 9.5);
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * 9.0);
 
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
@@ -274,153 +432,113 @@ export class GameRenderer {
         const y = L.board.y + r * cs;
 
         if (cell.kind === 'road') {
-          ctx.fillStyle = map.palette.road;
+          ctx.fillStyle = INK_PALETTE.road;
           ctx.fillRect(x, y, cs, cs);
-          // 轻微石板纹理线
-          ctx.strokeStyle = 'rgba(130, 120, 108, 0.24)';
+          ctx.strokeStyle = INK_PALETTE.roadGrid;
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
 
           if (cell.isSpawn) {
-            this.drawSpawnGate(ctx, x + cs / 2, y + cs / 2, cs, cell.owner === 'top');
+            this.drawSpawnGate(ctx, x, y, cs, cell.owner === 'top');
           }
         } else if (cell.kind === 'locked') {
-          // 原版黑灰色未开发阵地（带微妙石面层次）
-          ctx.fillStyle = map.palette.locked;
+          // Cool slate-grey locked tile (#737a75) with subtle bevel, NO diagonal gloss streaks
+          ctx.fillStyle = INK_PALETTE.locked;
           ctx.fillRect(x, y, cs, cs);
-          ctx.fillStyle = 'rgba(255,255,255,0.09)';
-          ctx.fillRect(x + 2, y + 2, cs - 4, 2.5);
-          ctx.fillStyle = 'rgba(0,0,0,0.14)';
-          ctx.fillRect(x + 2, y + cs - 4.5, cs - 4, 2.5);
-          // 极浅斜向凿痕纹理
-          ctx.strokeStyle = 'rgba(255,255,255,0.045)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x + cs * 0.22, y + cs * 0.72);
-          ctx.lineTo(x + cs * 0.45, y + cs * 0.48);
-          ctx.moveTo(x + cs * 0.56, y + cs * 0.52);
-          ctx.lineTo(x + cs * 0.78, y + cs * 0.3);
-          ctx.stroke();
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          ctx.fillRect(x + 1.5, y + 1.5, cs - 3, 2);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+          ctx.fillRect(x + 1.5, y + cs - 3.5, cs - 3, 2);
 
-          ctx.strokeStyle = 'rgba(34, 38, 40, 0.65)';
+          ctx.strokeStyle = INK_PALETTE.lockedGrid;
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
         } else {
-          // 已开发白色阵地（挖掘期间呈现暗灰土层裂开退散露出白砖）
+          // Warm ivory ceramic unlocked tile (#f6f4eb) with soft tactile inner-edge shading
           const digDur = cell.digDuration && cell.digDuration > 0 ? cell.digDuration : 0.45;
-          const digFrac = cell.digTimer && cell.digTimer > 0 ? Math.min(1, cell.digTimer / digDur) : 0;
+          const digFrac =
+            cell.digTimer && cell.digTimer > 0 ? Math.min(1, cell.digTimer / digDur) : 0;
           const pop = cell.unlockPop;
 
           ctx.save();
           if (pop > 0 && digFrac === 0) {
-            const s = 1 + Math.sin(pop * Math.PI) * 0.11;
+            const s = 1 + Math.sin(pop * Math.PI) * 0.09;
             ctx.translate(x + cs / 2, y + cs / 2);
             ctx.scale(s, s);
             ctx.translate(-(x + cs / 2), -(y + cs / 2));
           }
-          ctx.fillStyle = map.palette.unlocked;
+
+          ctx.fillStyle = INK_PALETTE.unlocked;
           ctx.fillRect(x, y, cs, cs);
 
-          // 铲地瞬间：残留暗灰裂土逐渐退向边缘
+          // Tactile ceramic inner bevel shading (soft bottom-right shadow + crisp top-left highlight)
+          ctx.fillStyle = INK_PALETTE.unlockedBevel;
+          ctx.fillRect(x + 1, y + cs - 3.5, cs - 2, 2.5);
+          ctx.fillRect(x + cs - 3.5, y + 1, 2.5, cs - 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+          ctx.fillRect(x + 1.5, y + 1.5, cs - 4, 2);
+
+          // Earth crack clearing during shovel dig
           const earthRemaining = digFrac > 0 ? digFrac : pop > 0.45 ? (pop - 0.45) / 0.55 : 0;
           if (earthRemaining > 0.02) {
-            ctx.fillStyle = map.palette.locked;
-            ctx.globalAlpha = Math.min(0.88, earthRemaining * 0.92);
-            const inset = (1 - earthRemaining) * cs * 0.42;
+            ctx.fillStyle = INK_PALETTE.locked;
+            ctx.globalAlpha = Math.min(0.86, earthRemaining * 0.9);
+            const inset = (1 - earthRemaining) * cs * 0.44;
             ctx.fillRect(x + inset, y + inset, cs - inset * 2, cs - inset * 2);
-            // 裂纹线
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            ctx.moveTo(x + cs * 0.25, y + cs * 0.3);
-            ctx.lineTo(x + cs * 0.52, y + cs * 0.52);
-            ctx.lineTo(x + cs * 0.75, y + cs * 0.34);
-            ctx.moveTo(x + cs * 0.52, y + cs * 0.52);
-            ctx.lineTo(x + cs * 0.42, y + cs * 0.78);
-            ctx.stroke();
             ctx.globalAlpha = 1;
           }
 
-          ctx.strokeStyle = 'rgba(65, 62, 58, 0.42)';
+          ctx.strokeStyle = 'rgba(54, 52, 48, 0.46)';
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
           ctx.restore();
         }
 
-        // 拖拽时的合法目标高亮与合体/升级呼吸脉冲
+        // Authentic drag highlights (frame 451 & 235): yellow inner glow + `+` on valid empty unlocked cells
         if (drag && cell.owner === 'bottom') {
           const isHover =
             drag.hover?.zone === 'board' && drag.hover.c === c && drag.hover.r === r;
           const p = previewDrop(state, 'bottom', drag.from, { zone: 'board', c, r });
-          if (isHover && p.valid) {
+
+          if (p.valid) {
             if (p.fuseRarity) {
               const isGold = p.fuseRarity === 'gold';
               ctx.fillStyle = isGold
-                ? `rgba(245, 184, 46, ${(0.28 + pulse * 0.16).toFixed(2)})`
-                : `rgba(156, 91, 232, ${(0.24 + pulse * 0.16).toFixed(2)})`;
-              ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-            } else if (p.action === 'merge') {
-              ctx.fillStyle = `rgba(72, 187, 120, ${(0.24 + pulse * 0.15).toFixed(2)})`;
-              ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-            } else if (p.action === 'unlock') {
-              ctx.fillStyle = `rgba(245, 200, 72, ${(0.28 + pulse * 0.14).toFixed(2)})`;
-              ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-            } else {
-              ctx.fillStyle = 'rgba(245, 210, 90, 0.28)';
-              ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-            }
-          } else if (p.valid) {
-            if (p.fuseRarity === 'gold' || p.fuseRarity === 'purple') {
-              const isGold = p.fuseRarity === 'gold';
-              ctx.fillStyle = isGold
-                ? `rgba(245, 184, 46, ${(0.08 + pulse * 0.09).toFixed(2)})`
-                : `rgba(156, 91, 232, ${(0.08 + pulse * 0.09).toFixed(2)})`;
+                ? `rgba(242, 184, 36, ${(isHover ? 0.3 : 0.14 + pulse * 0.08).toFixed(2)})`
+                : `rgba(155, 81, 224, ${(isHover ? 0.28 : 0.13 + pulse * 0.08).toFixed(2)})`;
               ctx.fillRect(x + 2, y + 2, cs - 4, cs - 4);
-              ctx.strokeStyle = isGold
-                ? `rgba(230, 161, 23, ${(0.72 + pulse * 0.25).toFixed(2)})`
-                : `rgba(147, 51, 234, ${(0.7 + pulse * 0.25).toFixed(2)})`;
-              ctx.lineWidth = 2.3;
+              ctx.strokeStyle = isGold ? '#f2b824' : '#9b51e0';
+              ctx.lineWidth = 2.4;
               ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
-            } else if (p.action === 'merge' || p.action === 'unlock') {
-              ctx.strokeStyle =
-                p.action === 'unlock'
-                  ? `rgba(245, 196, 66, ${(0.62 + pulse * 0.28).toFixed(2)})`
-                  : `rgba(56, 161, 105, ${(0.68 + pulse * 0.26).toFixed(2)})`;
-              ctx.lineWidth = 2.1;
+            } else if (p.action === 'unlock') {
+              ctx.fillStyle = isHover
+                ? 'rgba(245, 214, 96, 0.32)'
+                : `rgba(245, 214, 96, ${(0.12 + pulse * 0.08).toFixed(2)})`;
+              ctx.fillRect(x + 2, y + 2, cs - 4, cs - 4);
+              ctx.strokeStyle = 'rgba(236, 200, 74, 0.82)';
+              ctx.lineWidth = 2;
               ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
-              // 升级提示小上箭头
-              if (p.action === 'merge') {
-                ctx.fillStyle = `rgba(34, 155, 86, ${(0.55 + pulse * 0.35).toFixed(2)})`;
-                const ax = x + cs * 0.2;
-                const ay = y + cs * 0.22 - pulse * 1.5;
-                ctx.beginPath();
-                ctx.moveTo(ax, ay - 3.5);
-                ctx.lineTo(ax - 3.5, ay + 2);
-                ctx.lineTo(ax + 3.5, ay + 2);
-                ctx.closePath();
-                ctx.fill();
-              }
-            } else if (p.action === 'move' && !cell.occupant && drag.from.zone === 'bench') {
-              ctx.strokeStyle = 'rgba(224, 184, 78, 0.65)';
-              ctx.lineWidth = 1.6;
+            } else if (p.action === 'merge') {
+              ctx.strokeStyle = `rgba(64, 172, 108, ${(0.68 + pulse * 0.26).toFixed(2)})`;
+              ctx.lineWidth = 2.2;
               ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
-              ctx.strokeStyle = 'rgba(180, 150, 70, 0.55)';
-              ctx.lineWidth = 1.4;
-              const cx = x + cs / 2;
-              const cy = y + cs / 2;
-              ctx.beginPath();
-              ctx.moveTo(cx - 4, cy);
-              ctx.lineTo(cx + 4, cy);
-              ctx.moveTo(cx, cy - 4);
-              ctx.lineTo(cx, cy + 4);
-              ctx.stroke();
+            } else if (p.action === 'move' && !cell.occupant) {
+              // Authentic warm yellow inner glow + `+` matching frame 451
+              ctx.fillStyle = isHover
+                ? 'rgba(255, 248, 188, 0.52)'
+                : 'rgba(252, 244, 172, 0.24)';
+              ctx.fillRect(x + 2, y + 2, cs - 4, cs - 4);
+              ctx.strokeStyle = 'rgba(224, 210, 104, 0.86)';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x + 2.5, y + 2.5, cs - 5, cs - 5);
+              this.drawEmptyPlus(ctx, x + cs / 2, y + cs / 2, cs);
             }
           }
         }
       }
     }
 
-    // 若悬停目标触发 2×1 名将合体，给整组 2×1 配对格绘制金色/紫色连桥发光预览
+    // 2×1 hero fusion bridge preview when hovering a valid fuse spot
     if (drag && drag.hover?.zone === 'board' && drag.item.type === 'heroChar') {
       const p = previewDrop(state, 'bottom', drag.from, drag.hover);
       if (p.valid && p.fuseRarity) {
@@ -437,24 +555,27 @@ export class GameRenderer {
           const by = L.board.y + partner.partnerR * cs + 1.5;
           const isGold = p.fuseRarity === 'gold';
           ctx.save();
-          ctx.strokeStyle = isGold ? '#f5b82e' : '#9c5be8';
-          ctx.lineWidth = 2.8 + pulse * 1.2;
-          ctx.shadowColor = isGold ? 'rgba(245, 184, 46, 0.78)' : 'rgba(156, 91, 232, 0.72)';
-          ctx.shadowBlur = 10 + pulse * 6;
+          ctx.strokeStyle = isGold ? '#f2b824' : '#9b51e0';
+          ctx.lineWidth = 2.8 + pulse * 1.1;
+          ctx.shadowColor = isGold ? 'rgba(242, 184, 36, 0.8)' : 'rgba(155, 81, 224, 0.74)';
+          ctx.shadowBlur = 10 + pulse * 5;
           ctx.beginPath();
-          ctx.roundRect(bx, by, cs * 2 - 3, cs - 3, 5);
+          ctx.roundRect(bx, by, cs * 2 - 3, cs - 3, 4);
           ctx.stroke();
           ctx.restore();
         }
       }
     }
 
-    // 出怪口旁路径方向小箭头（带轻柔流动感）
-    this.drawRoadChevrons(ctx, map, L, state.time);
+    // Opening direction chevrons near the spawn/path entry (matching frame 149)
+    if (state.phase === 'opening' || state.wave <= 1) {
+      this.drawRoadChevrons(ctx, map, L, state.time, state.phase === 'opening');
+    }
 
-    // 阵地与道路、以及非 void 外轮廓的粗墨边
-    ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2;
+    // Thick crisp #1e1c1a ink outlines separating buildable islands from roads
+    ctx.strokeStyle = INK_PALETTE.ink;
+    ctx.lineWidth = 2.3;
+    ctx.lineCap = 'square';
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
         const cur = state.cells[r][c];
@@ -463,25 +584,78 @@ export class GameRenderer {
         const y = L.board.y + r * cs;
 
         const isEdge = (nr: number, nc: number) => {
-          if (nr < 0 || nr >= BOARD_ROWS || nc < 0 || nc >= BOARD_COLS) return true;
+          if (nr < 0 || nr >= BOARD_ROWS || nc < 0 || nc >= BOARD_COLS) return false;
           const nb = state.cells[nr][nc];
           if (nb.kind === 'void') return true;
           return (cur.kind === 'road') !== (nb.kind === 'road');
         };
 
         if (isEdge(r - 1, c)) {
-          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + cs, y); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + cs, y);
+          ctx.stroke();
         }
         if (isEdge(r + 1, c)) {
-          ctx.beginPath(); ctx.moveTo(x, y + cs); ctx.lineTo(x + cs, y + cs); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x, y + cs);
+          ctx.lineTo(x + cs, y + cs);
+          ctx.stroke();
         }
         if (isEdge(r, c - 1)) {
-          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + cs); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, y + cs);
+          ctx.stroke();
         }
         if (isEdge(r, c + 1)) {
-          ctx.beginPath(); ctx.moveTo(x + cs, y); ctx.lineTo(x + cs, y + cs); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x + cs, y);
+          ctx.lineTo(x + cs, y + cs);
+          ctx.stroke();
         }
       }
+    }
+  }
+
+  private drawEmptyPlus(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number): void {
+    const arm = Math.max(4, size * 0.11);
+    ctx.save();
+    ctx.strokeStyle = '#9e9c7a';
+    ctx.lineWidth = Math.max(2, size * 0.048);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx - arm, cy);
+    ctx.lineTo(cx + arm, cy);
+    ctx.moveTo(cx, cy - arm);
+    ctx.lineTo(cx, cy + arm);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Big translucent crimson brush `危` painted directly on the corner road tile (frame 319) */
+  private drawCornerDangerGlyphs(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const L = this.layout;
+    const cs = L.cellSize;
+    const corners: { side: Side; c: number; r: number }[] = [
+      { side: 'top', c: 0, r: 1 },
+      { side: 'bottom', c: 7, r: 8 },
+    ];
+
+    for (const item of corners) {
+      const pulse = state.sides[item.side].dangerPulse;
+      if (pulse <= 0) continue;
+      const sp = cellToScreen(L, item.c + 0.5, item.r + 0.5);
+      const wave = 0.72 + 0.28 * Math.sin(state.time * 8.5);
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.globalAlpha = Math.min(0.68, (0.32 + pulse * 0.36) * wave);
+      ctx.font = `bold ${Math.round(cs * 0.86)}px ${CALLIGRAPHY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#c43429';
+      ctx.fillText('危', 0, cs * 0.04);
+      ctx.restore();
     }
   }
 
@@ -490,12 +664,12 @@ export class GameRenderer {
     map: MapDef,
     L: BoardLayout,
     time: number,
+    isOpening: boolean,
   ): void {
     const cs = L.cellSize;
     ctx.save();
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
 
     for (const side of ['top', 'bottom'] as const) {
       const path = getPath(map, side);
@@ -503,18 +677,26 @@ export class GameRenderer {
       const b = path[2];
       const ang = Math.atan2(b.r - a.r, b.c - a.c);
       const sp = cellToScreen(L, a.c + 0.5, a.r + 0.5);
+
       ctx.save();
       ctx.translate(sp.x, sp.y);
       ctx.rotate(ang);
-      const offsets = [-cs * 0.14, cs * 0.12];
+      const offsets = [-cs * 0.16, cs * 0.14];
       for (let i = 0; i < offsets.length; i++) {
         const ox = offsets[i];
-        const glow = 0.55 + 0.35 * Math.sin(time * 4.5 - i * 1.4);
-        ctx.strokeStyle = `rgba(218, 128, 42, ${glow.toFixed(2)})`;
+        const glow = (isOpening ? 0.78 : 0.42) + 0.22 * Math.sin(time * 4.8 - i * 1.3);
+        ctx.globalAlpha = Math.min(1, glow);
+        // Chunky dark-outlined terracotta chevron matching frame 149
+        ctx.strokeStyle = '#1e1c1a';
+        ctx.lineWidth = 4.6;
         ctx.beginPath();
-        ctx.moveTo(ox - cs * 0.1, -cs * 0.14);
-        ctx.lineTo(ox + cs * 0.08, 0);
-        ctx.lineTo(ox - cs * 0.1, cs * 0.14);
+        ctx.moveTo(ox - cs * 0.14, -cs * 0.22);
+        ctx.lineTo(ox + cs * 0.1, 0);
+        ctx.lineTo(ox - cs * 0.14, cs * 0.22);
+        ctx.stroke();
+
+        ctx.strokeStyle = i === 0 ? '#d8663a' : '#c44528';
+        ctx.lineWidth = 2.4;
         ctx.stroke();
       }
       ctx.restore();
@@ -522,68 +704,127 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  /**
+   * Authentic brown riveted wooden spiked double-door gate (matching frames 149, 427, 400, 348):
+   * Left & right brown planks with 3 circular iron rivets + white triangular spikes interlocking down the center.
+   */
   private drawSpawnGate(
     ctx: CanvasRenderingContext2D,
-    cx: number,
-    cy: number,
+    x: number,
+    y: number,
     cs: number,
     isTop: boolean,
   ): void {
     ctx.save();
-    ctx.translate(cx, cy);
-    // 尖刺木栅/石门出怪口
-    ctx.fillStyle = '#4a3d33';
-    ctx.strokeStyle = '#181512';
-    ctx.lineWidth = 1.8;
-    const h = cs * 0.28;
-    const w = cs * 0.76;
-    ctx.fillRect(-w / 2, isTop ? 0 : -h, w, h);
-    ctx.strokeRect(-w / 2, isTop ? 0 : -h, w, h);
+    ctx.translate(x, y);
 
-    // 木栅尖刺
-    const dir = isTop ? -1 : 1;
-    ctx.fillStyle = '#735843';
-    for (let i = -2; i <= 2; i++) {
-      const sx = i * cs * 0.14;
+    const pad = 1.5;
+    const h = cs - pad * 2;
+    const plankW = cs * 0.34;
+
+    // Dark doorway backing behind spikes
+    ctx.fillStyle = '#3a3430';
+    ctx.fillRect(pad, pad, cs - pad * 2, h);
+
+    // Interlocking white triangular spikes along vertical seam
+    const spikeCount = 3;
+    const segH = h / spikeCount;
+    ctx.fillStyle = '#f2f0ea';
+    ctx.strokeStyle = INK_PALETTE.ink;
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < spikeCount; i++) {
+      const sy = pad + i * segH;
+      // Left spikes pointing right
       ctx.beginPath();
-      ctx.moveTo(sx - cs * 0.05, 0);
-      ctx.lineTo(sx, dir * cs * 0.22);
-      ctx.lineTo(sx + cs * 0.05, 0);
+      ctx.moveTo(pad + plankW - 1, sy + 1);
+      ctx.lineTo(cs * 0.54, sy + segH * 0.5);
+      ctx.lineTo(pad + plankW - 1, sy + segH - 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Right spikes pointing left
+      ctx.beginPath();
+      ctx.moveTo(cs - pad - plankW + 1, sy + 1);
+      ctx.lineTo(cs * 0.46, sy + segH * 0.5);
+      ctx.lineTo(cs - pad - plankW + 1, sy + segH - 1);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
     }
+
+    // Left & right brown riveted wooden gate planks
+    const drawPlank = (px: number, pw: number, withRivets: boolean) => {
+      ctx.fillStyle = '#9c715c';
+      ctx.strokeStyle = INK_PALETTE.ink;
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(px, pad, pw, h);
+      ctx.strokeRect(px, pad, pw, h);
+
+      // Subtle wood grain line
+      ctx.strokeStyle = 'rgba(46, 28, 20, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px + pw * 0.35, pad + 2);
+      ctx.lineTo(px + pw * 0.35, pad + h - 2);
+      ctx.stroke();
+
+      if (withRivets) {
+        const rivetR = Math.max(2.1, cs * 0.056);
+        for (let i = 0; i < 3; i++) {
+          const ry = pad + (i + 0.5) * (h / 3);
+          ctx.fillStyle = '#c49880';
+          ctx.strokeStyle = INK_PALETTE.ink;
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(px + pw * 0.5, ry, rivetR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+    };
+
+    // Match frame 149 & 427: thick riveted planks framing the spiked gate
+    drawPlank(pad, isTop ? plankW : plankW * 0.96, true);
+    drawPlank(cs - pad - (isTop ? plankW * 0.96 : plankW), isTop ? plankW * 0.96 : plankW, true);
+
     ctx.restore();
   }
 
-  /** 双方半场之间的尖刺石墙分界线 */
-  private drawCenterDivider(ctx: CanvasRenderingContext2D, state: GameState, L: BoardLayout): void {
+  /** Jagged dark stone crenellated center wall separating top & bottom halves (frames 149, 427, 319) */
+  private drawCenterDivider(ctx: CanvasRenderingContext2D, L: BoardLayout): void {
     const cs = L.cellSize;
     const midY = L.board.y + (BOARD_ROWS / 2) * cs;
+    const startX = L.board.x;
+    const totalW = L.board.w;
+
     ctx.save();
-    ctx.fillStyle = '#4f4c48';
-    ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2;
-    ctx.fillRect(L.board.x, midY - 3.5, L.board.w, 7);
-    ctx.strokeRect(L.board.x, midY - 3.5, L.board.w, 7);
+    ctx.fillStyle = '#5d625e';
+    ctx.strokeStyle = INK_PALETTE.ink;
+    ctx.lineWidth = 1.8;
 
-    // 石墙顶缘微亮
-    ctx.fillStyle = 'rgba(255,255,255,0.14)';
-    ctx.fillRect(L.board.x + 2, midY - 2.5, L.board.w - 4, 1.5);
-
-    // 墙面锯齿石块
-    ctx.fillStyle = '#74706a';
-    for (let i = 0; i < BOARD_COLS * 2; i++) {
-      const sx = L.board.x + i * (cs * 0.5) + 4;
-      ctx.beginPath();
-      ctx.moveTo(sx, midY - 3.5);
-      ctx.lineTo(sx + cs * 0.18, midY - 7);
-      ctx.lineTo(sx + cs * 0.36, midY - 3.5);
-      ctx.closePath();
-      ctx.fill();
+    // Jagged/crenellated low stone wall silhouette
+    const step = Math.max(12, cs * 0.34);
+    ctx.beginPath();
+    ctx.moveTo(startX, midY + 3.5);
+    ctx.lineTo(startX, midY - 3);
+    for (let sx = startX; sx < startX + totalW; sx += step) {
+      const x1 = Math.min(startX + totalW, sx + step * 0.18);
+      const x2 = Math.min(startX + totalW, sx + step * 0.62);
+      const x3 = Math.min(startX + totalW, sx + step * 0.78);
+      const x4 = Math.min(startX + totalW, sx + step);
+      ctx.lineTo(x1, midY - 3);
+      ctx.lineTo(x1 + 1.5, midY - 6.2);
+      ctx.lineTo(x2 - 1.5, midY - 6.2);
+      ctx.lineTo(x2, midY - 3);
+      ctx.lineTo(x3, midY - 3);
+      ctx.lineTo(x4, midY - 3);
     }
+    ctx.lineTo(startX + totalW, midY + 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
     ctx.restore();
-    void state;
   }
 
   private drawUnitsAndHeroes(
@@ -595,7 +836,7 @@ export class GameRenderer {
     const L = this.layout;
     const cs = L.cellSize;
 
-    // 单格单位（兵种 / 睡觉的单字金将）
+    // Single-tile units (soldiers / sleeping single golden hero chars)
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
         const cell = state.cells[r][c];
@@ -604,18 +845,9 @@ export class GameRenderer {
         const x = L.board.x + c * cs;
         const y = L.board.y + r * cs;
 
-        const isDraggedSrc =
-          drag?.from.zone === 'board' && drag.from.c === c && drag.from.r === r;
         const isSelected = !drag && selected?.c === c && selected?.r === r;
 
         ctx.save();
-        if (isDraggedSrc) ctx.globalAlpha = 0.28;
-
-        // 仁德/三尖刀气加速增益微光
-        if (occ.type === 'soldier' && state.sides[cell.owner].hasteTimer > 0) {
-          this.drawHasteShimmer(ctx, x, y, cs, cs, state.time, c + r);
-        }
-
         if (isSelected) {
           this.drawCornerBrackets(ctx, x, y, cs, cs, state.time);
         }
@@ -630,54 +862,29 @@ export class GameRenderer {
             occ.morph,
             occ.aimAngle,
             state.time,
+            Boolean(occ.hasTarget),
           );
-          drawLevelBadge(ctx, x, y, cs, occ.level, '#1e1c1a', occ.level >= MAX_SOLDIER_LEVEL);
+          drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
         } else if (occ.type === 'heroChar') {
           drawHeroCharGlyph(ctx, x + cs / 2, y + cs / 2, cs, occ.char, true, state.time);
-          drawLevelBadge(ctx, x, y, cs, occ.level, '#8d5d10', occ.level >= MAX_HERO_LEVEL);
+          drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
         }
         ctx.restore();
       }
     }
 
-    // 2×1 合体武将
+    // 2×1 Fused Heroes
     for (const h of state.heroes.values()) {
       const isSelected =
         !drag &&
         selected !== null &&
         selected.r === h.r &&
         (selected.c === h.c || selected.c === h.c + 1);
-      this.drawHeroUnit(ctx, state, h, drag, isSelected);
+      this.drawHeroUnit(ctx, state, h, isSelected);
     }
   }
 
-  /** 刘备/关平疾攻增益时的柔和翡翠金气流 */
-  private drawHasteShimmer(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    time: number,
-    seed: number,
-  ): void {
-    const p = (time * 1.9 + seed * 0.27) % 1;
-    ctx.save();
-    ctx.fillStyle = 'rgba(52, 211, 153, 0.08)';
-    ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-    ctx.strokeStyle = `rgba(16, 185, 129, ${(0.55 * Math.sin(p * Math.PI)).toFixed(2)})`;
-    ctx.lineWidth = 1.4;
-    const cy = y + h * (0.8 - p * 0.62);
-    const cx = x + w * 0.2;
-    ctx.beginPath();
-    ctx.moveTo(cx - 3, cy + 2.5);
-    ctx.lineTo(cx, cy - 2);
-    ctx.lineTo(cx + 3, cy + 2.5);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  /** 若格子正处于铲地状态且没有对应 shovelDig 特效，直接补绘铲地动画 */
+  /** Draw standing shovel digging overlay on cells currently unlocking */
   private drawShovelDigOverlays(ctx: CanvasRenderingContext2D, state: GameState): void {
     const L = this.layout;
     const cs = L.cellSize;
@@ -709,143 +916,71 @@ export class GameRenderer {
     }
   }
 
+  /**
+   * Authentic 2×1 Fused Hero tile (matching frames 279, 319, 270, 287):
+   * - Clean bright ivory interior
+   * - Glowing purple (#9b51e0) or glowing gold (#f2b824) neon border
+   * - Bold colored calligraphy + single top-right superscript level
+   * - ZERO cluttered top/bottom bars inside the tile!
+   * - Crisp hand-drawn weapon swinging/thrusting cleanly over the tile
+   */
   private drawHeroUnit(
     ctx: CanvasRenderingContext2D,
     state: GameState,
     h: HeroUnit,
-    drag: DragVisualState | null,
     isSelected: boolean,
   ): void {
     const L = this.layout;
     const cs = L.cellSize;
-    const x = L.board.x + h.c * cs + 1.5;
-    const y = L.board.y + h.r * cs + 1.5;
-    const w = cs * 2 - 3;
-    const hPx = cs - 3;
+    const x = L.board.x + h.c * cs + 2;
+    const y = L.board.y + h.r * cs + 2;
+    const w = cs * 2 - 4;
+    const hPx = cs - 4;
     const pal = heroBorderColors(h.rarity);
-    const charge = Math.max(0, Math.min(1, h.skillCharge));
-    const ultReady = charge >= 0.85;
-    const readyPulse = ultReady ? 0.5 + 0.5 * Math.sin(state.time * 10) : 0;
-
-    const draggingLeft =
-      drag?.from.zone === 'board' && drag.from.c === h.c && drag.from.r === h.r;
-    const draggingRight =
-      drag?.from.zone === 'board' && drag.from.c === h.c + 1 && drag.from.r === h.r;
 
     ctx.save();
+    // Bright ivory interior + neon outer glow
     ctx.fillStyle = pal.bg;
     ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = h.skillFlash > 0 ? 18 : ultReady ? 12 + readyPulse * 6 : 8;
+    ctx.shadowBlur = h.skillFlash > 0 ? 18 : 11;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, hPx, 4.5);
+    ctx.roundRect(x, y, w, hPx, 3.5);
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // 柔和斜向流光扫过牌面（大招即将就绪时加速并增亮）
-    ctx.save();
-    ctx.beginPath();
-    ctx.roundRect(x + 1, y + 1, w - 2, hPx - 2, 4);
-    ctx.clip();
-
-    if (state.sides[h.side].hasteTimer > 0) {
-      this.drawHasteShimmer(ctx, x, y, w, hPx, state.time, h.id);
-    }
-
-    const shimmerSpeed = ultReady ? 0.85 : 0.38;
-    const shimmerPhase = ((state.time * shimmerSpeed + (h.id % 5) * 0.23) % 1.45) - 0.22;
-    if (shimmerPhase >= -0.2 && shimmerPhase <= 1.2) {
-      const sx = x + shimmerPhase * w;
-      const shimmerGrad = ctx.createLinearGradient(sx - cs * 0.45, y, sx + cs * 0.45, y + hPx);
-      const shimmerCol = h.rarity === 'gold' ? '255, 232, 148' : '226, 198, 255';
-      const peakA = ultReady ? 0.44 : 0.24;
-      shimmerGrad.addColorStop(0, `rgba(${shimmerCol}, 0)`);
-      shimmerGrad.addColorStop(0.5, `rgba(${shimmerCol}, ${peakA})`);
-      shimmerGrad.addColorStop(1, `rgba(${shimmerCol}, 0)`);
-      ctx.fillStyle = shimmerGrad;
-      ctx.fillRect(x, y, w, hPx);
-    }
-    ctx.restore();
-
-    // 外框（含大招就绪脉动高光）
+    // Outer neon border + crisp inner bright trim
     ctx.strokeStyle = pal.outer;
-    ctx.lineWidth = h.rarity === 'gold' ? 3 : 2.6;
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.roundRect(x, y, w, hPx, 4.5);
+    ctx.roundRect(x, y, w, hPx, 3.5);
     ctx.stroke();
 
-    if (ultReady) {
-      ctx.strokeStyle =
-        h.rarity === 'gold'
-          ? `rgba(255, 241, 168, ${(0.45 + readyPulse * 0.45).toFixed(2)})`
-          : `rgba(233, 213, 255, ${(0.45 + readyPulse * 0.45).toFixed(2)})`;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.roundRect(x + 1.5, y + 1.5, w - 3, hPx - 3, 3.5);
-      ctx.stroke();
-    }
-
-    // 顶部极细技能蓄力微条（不抢戏、清晰预告武将技进度）
-    const topBarW = w - 10;
-    ctx.fillStyle = 'rgba(0,0,0,0.06)';
-    ctx.fillRect(x + 5, y + 2.5, topBarW, 1.8);
-    ctx.fillStyle = ultReady
-      ? h.rarity === 'gold'
-        ? '#f59e0b'
-        : '#a855f7'
-      : h.rarity === 'gold'
-        ? 'rgba(230, 161, 23, 0.55)'
-        : 'rgba(139, 70, 224, 0.55)';
-    ctx.fillRect(x + 5, y + 2.5, topBarW * charge, 1.8);
-
-    // 底部精美经验条（满级显示金/紫满格亮条）
-    const nextXp = heroNextXp(h.level);
-    const xpRatio = nextXp === null ? 1 : Math.max(0, Math.min(1, h.xp / nextXp));
-    const barX = x + 4.5;
-    const barY = y + hPx - 5;
-    const barW = w - 9;
-    const barH = 3.2;
-    ctx.fillStyle = 'rgba(24, 20, 16, 0.14)';
+    ctx.strokeStyle = pal.inner;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.roundRect(barX, barY, barW, barH, 1.6);
-    ctx.fill();
+    ctx.roundRect(x + 2, y + 2, w - 4, hPx - 4, 2.5);
+    ctx.stroke();
 
-    if (xpRatio > 0.01) {
-      const xpGrad = ctx.createLinearGradient(barX, barY, barX + barW, barY);
-      if (h.rarity === 'gold') {
-        xpGrad.addColorStop(0, '#d97706');
-        xpGrad.addColorStop(1, '#fcd34d');
-      } else {
-        xpGrad.addColorStop(0, '#7c3aed');
-        xpGrad.addColorStop(1, '#d8b4fe');
-      }
-      ctx.fillStyle = xpGrad;
-      ctx.beginPath();
-      ctx.roundRect(barX, barY, Math.max(3, barW * xpRatio), barH, 1.6);
-      ctx.fill();
-    }
-
-    // 武将名双字（攻击/技能释放时微弹）
-    const scale = 1 + h.morph * 0.085 + h.skillFlash * 0.095;
-    ctx.font = `bold ${Math.round(cs * 0.65)}px ${CALLIGRAPHY}`;
+    // Bold colored hero name calligraphy centered cleanly in left & right halves
+    const scale = 1 + h.morph * 0.07 + h.skillFlash * 0.08;
+    ctx.font = `bold ${Math.round(cs * 0.72)}px ${CALLIGRAPHY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = pal.text;
 
     ctx.save();
-    ctx.translate(x + cs * 0.5 - 1.5, y + hPx * 0.5 + 0.5);
+    ctx.translate(x + cs * 0.5 - 2, y + hPx * 0.54);
     ctx.scale(scale, scale);
-    if (draggingLeft) ctx.globalAlpha = 0.25;
     ctx.fillText(h.leftChar, 0, 0);
     ctx.restore();
 
     ctx.save();
-    ctx.translate(x + cs * 1.5 - 1.5, y + hPx * 0.5 + 0.5);
+    ctx.translate(x + cs * 1.5 - 2, y + hPx * 0.54);
     ctx.scale(scale, scale);
-    if (draggingRight) ctx.globalAlpha = 0.25;
     ctx.fillText(h.rightChar, 0, 0);
     ctx.restore();
 
-    // 专属兵器与招式叠加层
+    // Crisp hand-drawn signature weapon cleanly overlaid
     drawHeroWeaponOverlay(
       ctx,
       x + w / 2,
@@ -859,15 +994,8 @@ export class GameRenderer {
       state.time,
     );
 
-    drawLevelBadge(
-      ctx,
-      x + cs - 1.5,
-      y - 1.5,
-      cs,
-      h.level,
-      pal.text,
-      h.level >= MAX_HERO_LEVEL,
-    );
+    // Single top-right superscript level digit
+    drawLevelBadge(ctx, x + cs - 2, y - 1, cs, h.level, '#181614');
 
     if (isSelected) {
       this.drawCornerBrackets(ctx, L.board.x + h.c * cs, L.board.y + h.r * cs, cs * 2, cs, state.time);
@@ -884,7 +1012,7 @@ export class GameRenderer {
       const pNext = samplePath(map, side, s.adouDist + 0.2);
       const runAngle = Math.atan2(pNext.y - p.y, pNext.x - p.x);
       const sp = cellToScreen(L, p.x, p.y);
-      const runningBob = s.adouArrived ? 0 : Math.abs(Math.sin(state.time * 16)) * 4.2;
+      const runningBob = s.adouArrived ? 0 : Math.abs(Math.sin(state.time * 16)) * 4.0;
       drawAdouGoal(
         ctx,
         sp.x,
@@ -910,83 +1038,69 @@ export class GameRenderer {
       const p = samplePath(map, e.side, e.pathDist);
       const sp = cellToScreen(L, p.x, p.y);
       const stunned = e.stunTimer > 0;
-      const bob = stunned ? 0 : Math.abs(Math.sin(e.wobblePhase)) * (e.isBoss ? 3.2 : 2.5);
-      const strideTilt = stunned ? 0 : Math.sin(e.wobblePhase) * (e.isBoss ? 0.055 : 0.09);
+      const bob = stunned ? 0 : Math.abs(Math.sin(e.wobblePhase)) * (e.isBoss ? 2.8 : 2.2);
+      const strideTilt = stunned ? 0 : Math.sin(e.wobblePhase) * (e.isBoss ? 0.05 : 0.075);
 
-      // 受击后退回弹位移
       const recoilMag = e.recoil;
-      const rx = Math.cos(e.hitAngle) * recoilMag * cs * 0.14;
-      const ry = Math.sin(e.hitAngle) * recoilMag * cs * 0.14;
-      const stunJitter = stunned ? Math.sin(state.time * 42 + e.id) * 1.8 : 0;
+      const rx = Math.cos(e.hitAngle) * recoilMag * cs * 0.12;
+      const ry = Math.sin(e.hitAngle) * recoilMag * cs * 0.12;
+      const stunJitter = stunned ? Math.sin(state.time * 42 + e.id) * 1.6 : 0;
 
       ctx.save();
       ctx.translate(sp.x + rx + stunJitter, sp.y + ry);
 
-      // 脚底淡墨接触影（Boss 依特性呈现独特威压影）
-      let shadowFill = 'rgba(26, 22, 18, 0.17)';
-      if (e.isBoss) {
-        shadowFill =
-          e.bossTrait === 'tanky'
-            ? 'rgba(110, 62, 18, 0.28)'
-            : e.bossTrait === 'brisk'
-              ? 'rgba(180, 83, 9, 0.28)'
-              : e.bossTrait === 'mystic'
-                ? 'rgba(109, 40, 217, 0.26)'
-                : 'rgba(140, 22, 18, 0.28)';
-      } else if (e.isElite) {
-        shadowFill = 'rgba(42, 24, 18, 0.24)';
-      }
-      ctx.fillStyle = shadowFill;
+      // Subtle contact shadow
+      ctx.fillStyle = e.isBoss ? 'rgba(120, 24, 20, 0.24)' : 'rgba(26, 26, 24, 0.14)';
       ctx.beginPath();
       ctx.ellipse(
         0,
-        cs * (e.isBoss ? 0.32 : 0.26),
-        cs * (e.isBoss ? 0.36 : 0.24),
-        cs * (e.isBoss ? 0.11 : 0.075),
+        cs * (e.isBoss ? 0.34 : 0.28),
+        cs * (e.isBoss ? 0.34 : 0.22),
+        cs * (e.isBoss ? 0.1 : 0.07),
         0,
         0,
         Math.PI * 2,
       );
       ctx.fill();
 
-      // 主体上下步伐与微倾
+      // Chunky black 兵 calligraphy
       ctx.save();
       ctx.translate(0, -bob);
       ctx.rotate(strideTilt);
       if (e.hitFlash > 0.35) {
-        ctx.scale(1.12, 0.9);
+        ctx.scale(1.1, 0.92);
       }
 
-      const fontSize = Math.round(
-        cs * (e.isBoss ? 0.7 : e.isElite ? 0.66 : 0.61),
-      );
+      const fontSize = Math.round(cs * (e.isBoss ? 0.74 : e.isElite ? 0.7 : 0.67));
       ctx.font = `bold ${fontSize}px ${CALLIGRAPHY}`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       if (e.isBoss) {
-        ctx.lineWidth = 4.2;
+        ctx.lineWidth = 3.8;
         ctx.strokeStyle = e.hitFlash > 0.2 ? '#fff' : '#2a0806';
-        ctx.fillStyle = e.hitFlash > 0.2 ? '#ffdf8e' : e.slowTimer > 0 ? '#7c3aed' : '#d62828';
+        ctx.fillStyle = e.hitFlash > 0.2 ? '#ffe08a' : e.slowTimer > 0 ? '#7c3aed' : '#c92a2a';
         ctx.strokeText(e.char, 0, 2);
         ctx.fillText(e.char, 0, 2);
       } else {
-        ctx.lineWidth = e.isElite ? 3.2 : 2.4;
-        ctx.strokeStyle = e.isElite ? 'rgba(180, 56, 36, 0.82)' : 'rgba(255,255,255,0.72)';
-        ctx.strokeText(e.char, 0, 2);
+        if (e.isElite) {
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle = 'rgba(180, 56, 36, 0.78)';
+          ctx.strokeText(e.char, 0, 2);
+        }
         ctx.fillStyle =
-          e.hitFlash > 0.2
-            ? '#ffffff'
+          e.hitFlash > 0.25
+            ? '#524f4c'
             : e.slowTimer > 0
               ? '#1d5fb0'
               : e.burnTimer > 0
                 ? '#7c2d12'
-                : '#181614';
+                : '#161514';
         ctx.fillText(e.char, 0, 2);
       }
       ctx.restore();
 
-      // 冰霜减速微粒（冰晶漂浮）
+      // Status cues (frost / burn / stun)
       if (e.slowTimer > 0) {
         ctx.save();
         ctx.fillStyle = 'rgba(147, 197, 253, 0.9)';
@@ -997,10 +1111,10 @@ export class GameRenderer {
           const fx = Math.cos(a) * cs * 0.28;
           const fy = -bob + Math.sin(a) * cs * 0.16;
           ctx.beginPath();
-          ctx.moveTo(fx, fy - 2.6);
-          ctx.lineTo(fx + 2.2, fy);
-          ctx.lineTo(fx, fy + 2.6);
-          ctx.lineTo(fx - 2.2, fy);
+          ctx.moveTo(fx, fy - 2.4);
+          ctx.lineTo(fx + 2, fy);
+          ctx.lineTo(fx, fy + 2.4);
+          ctx.lineTo(fx - 2, fy);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
@@ -1008,59 +1122,53 @@ export class GameRenderer {
         ctx.restore();
       }
 
-      // 灼烧火星余烬（向上飘升）
       if (e.burnTimer > 0) {
         ctx.save();
         for (let i = 0; i < 3; i++) {
           const lp = (state.time * 2.8 + i * 0.33 + e.id * 0.17) % 1;
-          const ex = Math.sin(lp * 7 + i * 2) * cs * 0.18;
-          const ey = cs * 0.12 - lp * cs * 0.48;
+          const ex = Math.sin(lp * 7 + i * 2) * cs * 0.16;
+          const ey = cs * 0.1 - lp * cs * 0.44;
           ctx.globalAlpha = Math.sin(lp * Math.PI);
           ctx.fillStyle = i % 2 === 0 ? '#fb923c' : '#fde047';
           ctx.beginPath();
-          ctx.arc(ex, ey, Math.max(1.4, (1 - lp * 0.5) * 2.8), 0, Math.PI * 2);
+          ctx.arc(ex, ey, Math.max(1.3, (1 - lp * 0.5) * 2.5), 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();
       }
 
-      // 眩晕旋转金星
       if (stunned) {
         ctx.save();
         const starY = -cs * (e.isBoss ? 0.58 : 0.48);
         for (let i = 0; i < 3; i++) {
           const a = state.time * 6.5 + (i * Math.PI * 2) / 3;
-          const sx = Math.cos(a) * cs * 0.24;
-          const sy = starY + Math.sin(a) * cs * 0.06;
           ctx.fillStyle = '#facc15';
           ctx.strokeStyle = '#78350f';
           ctx.lineWidth = 0.9;
           ctx.beginPath();
-          ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+          ctx.arc(Math.cos(a) * cs * 0.22, starY + Math.sin(a) * cs * 0.05, 2.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // 细红血条（普通小兵不显示冗余数字，Boss 显示血量）
-      const bw = cs * (e.isBoss ? 0.98 : e.isElite ? 0.74 : 0.66);
-      const bh = e.isBoss ? 5.4 : 3.5;
-      const by = -bob - cs * (e.isBoss ? 0.5 : 0.4);
-      ctx.fillStyle = 'rgba(20, 16, 14, 0.76)';
+      // Thick black-outlined bright red HP bar directly above 兵 (matching frames 279, 319, 348)
+      const bw = cs * (e.isBoss ? 0.98 : 0.78);
+      const bh = e.isBoss ? 6.6 : 5.2;
+      const by = -bob - cs * (e.isBoss ? 0.52 : 0.43);
+      ctx.fillStyle = '#181614';
       ctx.beginPath();
-      ctx.roundRect(-bw / 2, by, bw, bh, 1.5);
+      ctx.roundRect(-bw / 2, by, bw, bh, 2.2);
       ctx.fill();
-      ctx.fillStyle = e.burnTimer > 0 ? '#ff7b00' : e.slowTimer > 0 ? '#3b82f6' : '#e03526';
-      ctx.beginPath();
-      ctx.roundRect(
-        -bw / 2 + 0.5,
-        by + 0.5,
-        Math.max(0, (bw - 1) * (e.hp / e.maxHp)),
-        bh - 1,
-        1,
-      );
-      ctx.fill();
+
+      const hpRatio = Math.max(0, Math.min(1, e.hp / Math.max(1, e.maxHp)));
+      ctx.fillStyle = e.burnTimer > 0 ? '#ff7b00' : e.slowTimer > 0 ? '#3b82f6' : '#e6392e';
+      if (hpRatio > 0) {
+        ctx.beginPath();
+        ctx.roundRect(-bw / 2 + 1.3, by + 1.3, Math.max(1.5, (bw - 2.6) * hpRatio), bh - 2.6, 1.2);
+        ctx.fill();
+      }
 
       if (e.isBoss) {
         ctx.font = `bold ${Math.max(10, Math.round(cs * 0.24))}px sans-serif`;
@@ -1088,99 +1196,59 @@ export class GameRenderer {
       ctx.rotate(pr.angle);
 
       if (pr.kind === 'arrow' || pr.kind === 'fireArrow') {
-        // 运动淡迹
-        ctx.strokeStyle =
-          pr.kind === 'fireArrow' ? 'rgba(251, 146, 60, 0.45)' : 'rgba(30, 28, 26, 0.18)';
-        ctx.lineWidth = pr.kind === 'fireArrow' ? 3.5 : 1.8;
+        ctx.strokeStyle = pr.kind === 'fireArrow' ? '#ea580c' : '#181614';
+        ctx.lineWidth = pr.kind === 'fireArrow' ? 2.6 : 1.9;
         ctx.beginPath();
-        ctx.moveTo(-cs * 0.5, 0);
-        ctx.lineTo(-cs * 0.2, 0);
-        ctx.stroke();
-
-        // 箭杆
-        ctx.strokeStyle = pr.color;
-        ctx.lineWidth = pr.kind === 'fireArrow' ? 2.8 : 2;
-        ctx.beginPath();
-        ctx.moveTo(-cs * 0.26, 0);
+        ctx.moveTo(-cs * 0.24, 0);
         ctx.lineTo(cs * 0.24, 0);
         ctx.stroke();
 
-        // 锋利箭头
-        ctx.fillStyle = pr.kind === 'fireArrow' ? '#fb923c' : pr.color;
+        ctx.fillStyle = pr.kind === 'fireArrow' ? '#fb923c' : '#181614';
         ctx.beginPath();
         ctx.moveTo(cs * 0.31, 0);
-        ctx.lineTo(cs * 0.18, -3.2);
-        ctx.lineTo(cs * 0.21, 0);
-        ctx.lineTo(cs * 0.18, 3.2);
+        ctx.lineTo(cs * 0.16, -3.2);
+        ctx.lineTo(cs * 0.2, 0);
+        ctx.lineTo(cs * 0.16, 3.2);
         ctx.closePath();
         ctx.fill();
 
-        // 双排尾羽
-        ctx.strokeStyle = pr.kind === 'fireArrow' ? '#fef08a' : '#4a433b';
-        ctx.lineWidth = 1.4;
+        // Crisp fletching
+        ctx.strokeStyle = pr.kind === 'fireArrow' ? '#fef08a' : '#2c2926';
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
-        ctx.moveTo(-cs * 0.24, 0);
-        ctx.lineTo(-cs * 0.33, -3.5);
-        ctx.moveTo(-cs * 0.24, 0);
-        ctx.lineTo(-cs * 0.33, 3.5);
+        ctx.moveTo(-cs * 0.22, 0);
+        ctx.lineTo(-cs * 0.3, -3.2);
+        ctx.moveTo(-cs * 0.22, 0);
+        ctx.lineTo(-cs * 0.3, 3.2);
         ctx.stroke();
-
-        if (pr.kind === 'fireArrow') {
-          ctx.fillStyle = '#ff6b00';
-          ctx.beginPath();
-          ctx.arc(cs * 0.22, 0, 3.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(cs * 0.24, 0, 1.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
       } else if (pr.kind === 'spear') {
-        // 穿刺风痕
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.moveTo(-cs * 0.42, 0);
-        ctx.lineTo(cs * 0.12, 0);
+        ctx.moveTo(-cs * 0.34, 0);
+        ctx.lineTo(cs * 0.3, 0);
         ctx.stroke();
 
-        ctx.strokeStyle = pr.color;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(-cs * 0.32, 0);
-        ctx.lineTo(cs * 0.32, 0);
-        ctx.stroke();
-
-        // 银色菱形枪头
-        ctx.fillStyle = '#f1f5f9';
-        ctx.strokeStyle = pr.color;
-        ctx.lineWidth = 1.2;
+        ctx.fillStyle = '#181614';
         ctx.beginPath();
         ctx.moveTo(cs * 0.42, 0);
-        ctx.lineTo(cs * 0.26, -3.5);
-        ctx.lineTo(cs * 0.23, 0);
-        ctx.lineTo(cs * 0.26, 3.5);
+        ctx.lineTo(cs * 0.24, -3.6);
+        ctx.lineTo(cs * 0.27, 0);
+        ctx.lineTo(cs * 0.24, 3.6);
         ctx.closePath();
         ctx.fill();
-        ctx.stroke();
-
-        // 红缨流苏
-        ctx.fillStyle = '#e63946';
-        ctx.beginPath();
-        ctx.arc(cs * 0.2, 0, 2.8, 0, Math.PI * 2);
-        ctx.fill();
       } else {
-        // 月牙刀气弹道
+        // Crescent energy blade (e.g. 三尖刀气 / 青龙斩)
         ctx.strokeStyle = pr.color;
         ctx.lineWidth = 4.2;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(-4, 0, cs * 0.26, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.arc(-4, 0, cs * 0.28, -Math.PI * 0.48, Math.PI * 0.48);
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(255,255,255,0.82)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(-2, 0, cs * 0.23, -Math.PI * 0.36, Math.PI * 0.36);
+        ctx.arc(-2, 0, cs * 0.25, -Math.PI * 0.36, Math.PI * 0.36);
         ctx.stroke();
       }
       ctx.restore();
@@ -1199,112 +1267,95 @@ export class GameRenderer {
       ctx.globalAlpha = alpha;
 
       if (fx.kind === 'cavalrySweep') {
-        // 骑：360° 柔和白色圆弧横扫 + 外圈尘环 + 多向带红缨长枪突刺
+        // Clean translucent white 360° sweep + sharp black ink lance streaks (frames 270, 319)
         const r = (fx.radius || 1.85) * cs;
-        const curR = r * (0.68 + t * 0.32);
+        const curR = r * (0.72 + t * 0.28);
 
-        const grad = ctx.createRadialGradient(sp.x, sp.y, curR * 0.2, sp.x, sp.y, curR);
-        grad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
-        grad.addColorStop(0.7, 'rgba(255, 255, 255, 0.34)');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0.56)');
+        const grad = ctx.createRadialGradient(sp.x, sp.y, curR * 0.25, sp.x, sp.y, curR);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+        grad.addColorStop(0.74, 'rgba(255, 255, 255, 0.28)');
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0.48)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, curR, 0, Math.PI * 2);
         ctx.fill();
 
-        // 亮白外扫边
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-        ctx.lineWidth = 3.5 * alpha;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 2.6 * alpha;
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, curR, 0, Math.PI * 2);
         ctx.stroke();
 
-        // 外缘淡墨尘烟点
-        ctx.fillStyle = 'rgba(130, 120, 108, 0.45)';
-        for (let i = 0; i < 10; i++) {
-          const da = (Math.PI * 2 * i) / 10 + t * 0.8;
-          ctx.beginPath();
-          ctx.arc(
-            sp.x + Math.cos(da) * curR * 0.98,
-            sp.y + Math.sin(da) * curR * 0.98,
-            2.4 * alpha,
-            0,
-            Math.PI * 2,
-          );
-          ctx.fill();
-        }
-
-        // 8 向放射长枪突刺
         const baseAng = fx.angle || 0;
-        for (let i = 0; i < 8; i++) {
-          const a = (Math.PI * 2 * i) / 8 + baseAng + t * 0.35;
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6 + baseAng + t * 0.25;
           const ca = Math.cos(a);
           const sa = Math.sin(a);
-          const inner = cs * 0.3;
-          const outer = curR * (i % 2 === 0 ? 0.92 : 0.78);
-          ctx.strokeStyle = '#1e1c1a';
-          ctx.lineWidth = 2.1;
+          const inner = cs * 0.28;
+          const outer = curR * (i % 2 === 0 ? 0.94 : 0.78);
+          ctx.strokeStyle = '#181614';
+          ctx.lineWidth = 1.9;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(sp.x + ca * inner, sp.y + sa * inner);
           ctx.lineTo(sp.x + ca * outer, sp.y + sa * outer);
           ctx.stroke();
-
-          ctx.fillStyle = '#c83e2b';
+        }
+      } else if (fx.kind === 'hitSpark') {
+        // Authentic comic jagged white-with-black-outline starburst (✸) on hit (frames 400, 279, 319, 458)
+        ctx.globalAlpha = 1;
+        const burstR = Math.max(cs * 0.34, (fx.radius || 0.38) * cs * 0.96);
+        drawHitStarburst(ctx, sp.x, sp.y, burstR, t, fx.id);
+      } else if (fx.kind === 'inkSplatter') {
+        // Comic starburst + crisp ink droplets on enemy kill (frames 400, 279, 319, 458)
+        ctx.globalAlpha = 1;
+        drawHitStarburst(ctx, sp.x, sp.y, cs * 0.44, t, fx.id);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#181614';
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6 + (fx.id % 7) * 0.2;
+          const dist = cs * (0.28 + t * 0.45);
           ctx.beginPath();
-          ctx.arc(
-            sp.x + ca * (outer - cs * 0.11),
-            sp.y + sa * (outer - cs * 0.11),
-            2.2,
-            0,
-            Math.PI * 2,
-          );
+          ctx.arc(sp.x + Math.cos(a) * dist, sp.y + Math.sin(a) * dist, Math.max(1.2, 2.6 * (1 - t * 0.6)), 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (fx.kind === 'slashArc') {
-        // 书法收锋月牙刀弧（中厚两端尖）
         ctx.translate(sp.x, sp.y);
         ctx.rotate((fx.angle || 0) + (t - 0.5) * 0.35);
         const rad = (fx.radius || 0.7) * cs * (0.64 + t * 0.18);
-        const thick = Math.max(3, (fx.radius || 0.8) * 6.5 * alpha);
+        const thick = Math.max(2.6, (fx.radius || 0.8) * 5.8 * alpha);
         ctx.fillStyle = fx.color;
         ctx.beginPath();
-        ctx.arc(-cs * 0.1, 0, rad + thick * 0.5, -Math.PI * 0.54, Math.PI * 0.54);
-        ctx.arc(-cs * 0.1 - thick * 0.4, 0, Math.max(2, rad - thick * 0.45), Math.PI * 0.54, -Math.PI * 0.54, true);
+        ctx.arc(-cs * 0.1, 0, rad + thick * 0.5, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.arc(
+          -cs * 0.1 - thick * 0.38,
+          0,
+          Math.max(2, rad - thick * 0.42),
+          Math.PI * 0.5,
+          -Math.PI * 0.5,
+          true,
+        );
         ctx.closePath();
         ctx.fill();
 
-        // 刀光内缘高光
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.lineWidth = Math.max(1.2, thick * 0.25);
+        ctx.lineWidth = Math.max(1.2, thick * 0.24);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(-cs * 0.08, 0, rad + thick * 0.12, -Math.PI * 0.4, Math.PI * 0.4);
+        ctx.arc(-cs * 0.08, 0, rad + thick * 0.1, -Math.PI * 0.38, Math.PI * 0.38);
         ctx.stroke();
       } else if (fx.kind === 'spearLunge') {
-        // 穿刺银枪锋芒
         ctx.translate(sp.x, sp.y);
         ctx.rotate(fx.angle || 0);
-        const len = (fx.radius || 1.2) * cs * (0.6 + t * 0.55);
-        ctx.strokeStyle = fx.color;
-        ctx.lineWidth = 3.2 * alpha;
+        const len = (fx.radius || 1.2) * cs * (0.6 + t * 0.52);
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = 2.8 * alpha;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-len * 0.25, 0);
-        ctx.lineTo(len * 0.85, 0);
+        ctx.moveTo(-len * 0.2, 0);
+        ctx.lineTo(len * 0.88, 0);
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.lineWidth = 1.4 * alpha;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(len * 0.92, 0);
-        ctx.stroke();
-        ctx.fillStyle = '#dc2626';
-        ctx.beginPath();
-        ctx.arc(len * 0.65, 0, 3 * alpha, 0, Math.PI * 2);
-        ctx.fill();
       } else if (fx.kind === 'flameRain') {
-        // 黄忠/黄盖 烈焰箭雨：自武将位置抛射斜落至目标敌军 (x2, y2) 并爆开烈焰火星
         const tp =
           fx.x2 !== undefined && fx.y2 !== undefined ? cellToScreen(L, fx.x2, fx.y2) : sp;
         const fallT = Math.min(1, t * 2.1);
@@ -1317,46 +1368,25 @@ export class GameRenderer {
 
         if (fallT < 0.96) {
           ctx.strokeStyle = fx.color || '#f97316';
-          ctx.lineWidth = 3;
+          ctx.lineWidth = 2.8;
           ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.moveTo(curX - Math.cos(trailAng) * cs * 0.45, curY - Math.sin(trailAng) * cs * 0.45);
+          ctx.moveTo(curX - Math.cos(trailAng) * cs * 0.42, curY - Math.sin(trailAng) * cs * 0.42);
           ctx.lineTo(curX, curY);
           ctx.stroke();
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(curX, curY, 3.2, 0, Math.PI * 2);
-          ctx.fill();
         }
         if (t > 0.32) {
           const bt = (t - 0.32) / 0.68;
           const burstR = (fx.radius || 0.75) * cs * (0.24 + bt * 0.76);
-          ctx.fillStyle = `rgba(251, 146, 60, ${(0.44 * (1 - bt)).toFixed(2)})`;
+          ctx.fillStyle = `rgba(251, 146, 60, ${(0.42 * (1 - bt)).toFixed(2)})`;
           ctx.beginPath();
           ctx.arc(tp.x, tp.y, burstR, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = '#ea580c';
-          ctx.lineWidth = 2.6 * (1 - bt);
-          ctx.beginPath();
-          ctx.arc(tp.x, tp.y, burstR, 0, Math.PI * 2);
+          ctx.lineWidth = 2.4 * (1 - bt);
           ctx.stroke();
-          // 飞溅火星
-          ctx.fillStyle = '#fde047';
-          for (let i = 0; i < 6; i++) {
-            const a = (Math.PI * 2 * i) / 6 + fx.id * 0.5;
-            ctx.beginPath();
-            ctx.arc(
-              tp.x + Math.cos(a) * burstR * 1.05,
-              tp.y + Math.sin(a) * burstR * 0.85 - bt * 8,
-              2.2 * (1 - bt * 0.6),
-              0,
-              Math.PI * 2,
-            );
-            ctx.fill();
-          }
         }
       } else if (fx.kind === 'sonicWave') {
-        // 张飞 当阳爆喝：多层水墨金环声波冲击
         const maxR = (fx.radius || 2.1) * cs;
         for (let ring = 0; ring < 3; ring++) {
           const rt = Math.max(0, Math.min(1, t * 1.25 - ring * 0.16));
@@ -1364,80 +1394,38 @@ export class GameRenderer {
           const rad = maxR * (0.18 + rt * 0.82);
           ctx.strokeStyle = ring === 1 ? '#1e1c1a' : fx.color;
           ctx.globalAlpha = alpha * (1 - rt * 0.55);
-          ctx.lineWidth = (ring === 0 ? 4.5 : 2.6) * (1 - rt * 0.5);
+          ctx.lineWidth = (ring === 0 ? 4 : 2.2) * (1 - rt * 0.5);
           ctx.beginPath();
           ctx.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
           ctx.stroke();
         }
-      } else if (fx.kind === 'hitSpark') {
-        // 凌厉十字星芒命中火花
-        ctx.translate(sp.x, sp.y);
-        ctx.rotate((fx.angle || 0) + t * 0.4);
-        const r = (fx.radius || 0.36) * cs * (0.45 + t * 0.75);
-        ctx.strokeStyle = fx.color || '#fffbeb';
-        ctx.lineWidth = 2.4 * alpha;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-r, 0);
-        ctx.lineTo(r, 0);
-        ctx.moveTo(0, -r);
-        ctx.lineTo(0, r);
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(0, 0, Math.max(1.5, 3.6 * alpha), 0, Math.PI * 2);
-        ctx.fill();
       } else if (fx.kind === 'shovelDig') {
         ctx.globalAlpha = 1;
         drawShovelDigging(ctx, sp.x, sp.y, cs, t);
       } else if (fx.kind === 'heartBreak') {
         ctx.globalAlpha = 1;
-        const hy = sp.y - cs * 0.18;
-        drawBrokenHeart(ctx, sp.x, hy, cs * 0.24, t);
-        // 细小碎心血珠溅射
-        ctx.fillStyle = `rgba(224, 53, 38, ${(1 - t).toFixed(2)})`;
-        for (let i = 0; i < 5; i++) {
-          const a = -Math.PI * 0.85 + (i * Math.PI * 0.7) / 4;
-          const d = cs * (0.14 + t * 0.42);
-          ctx.beginPath();
-          ctx.arc(
-            sp.x + Math.cos(a) * d,
-            hy + Math.sin(a) * d + t * t * cs * 0.25,
-            Math.max(1.2, 2.4 * (1 - t * 0.6)),
-            0,
-            Math.PI * 2,
-          );
-          ctx.fill();
-        }
+        drawBrokenHeart(ctx, sp.x, sp.y - cs * 0.18, cs * 0.24, t);
       } else if (fx.kind === 'ring' || fx.kind === 'aura') {
         const rad = (fx.radius || 1.5) * cs * (0.25 + t * 0.75);
         ctx.strokeStyle = fx.color;
-        ctx.lineWidth = (fx.kind === 'aura' ? 5 : 4) * alpha;
+        ctx.lineWidth = (fx.kind === 'aura' ? 4.2 : 3.4) * alpha;
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.globalAlpha = alpha * 0.22;
-        ctx.fillStyle = fx.color;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, rad, 0, Math.PI * 2);
-        ctx.fill();
       } else if (fx.kind === 'lightning' || fx.kind === 'dashLine') {
         const sp2 = cellToScreen(L, fx.x2 ?? fx.x, fx.y2 ?? fx.y);
         if (fx.kind === 'lightning') {
-          // 多段折线闪电（外光晕 + 白炽核心）
           const segs = 5;
           const pts: { x: number; y: number }[] = [{ x: sp.x, y: sp.y }];
           for (let i = 1; i < segs; i++) {
             const f = i / segs;
-            const jitter = Math.sin(fx.id * 11 + i * 4.7 + t * 24) * 11;
+            const jitter = Math.sin(fx.id * 11 + i * 4.7 + t * 24) * 10;
             const dx = sp2.x - sp.x;
             const dy = sp2.y - sp.y;
             const len = Math.max(1, Math.hypot(dx, dy));
-            const nx = -dy / len;
-            const ny = dx / len;
             pts.push({
-              x: sp.x + dx * f + nx * jitter,
-              y: sp.y + dy * f + ny * jitter,
+              x: sp.x + dx * f + (-dy / len) * jitter,
+              y: sp.y + dy * f + (dx / len) * jitter,
             });
           }
           pts.push({ x: sp2.x, y: sp2.y });
@@ -1445,70 +1433,27 @@ export class GameRenderer {
           ctx.lineCap = 'round';
           ctx.lineJoin = 'round';
           ctx.strokeStyle = fx.color;
-          ctx.lineWidth = 4.6 * alpha;
+          ctx.lineWidth = 4.2 * alpha;
           ctx.beginPath();
           pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
           ctx.stroke();
-
           ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.8 * alpha;
+          ctx.lineWidth = 1.6 * alpha;
           ctx.stroke();
         } else {
-          // 赵云七进七出银白突刺残线 + 终点星闪
-          const grad = ctx.createLinearGradient(sp.x, sp.y, sp2.x, sp2.y);
-          grad.addColorStop(0, 'rgba(224, 242, 254, 0.12)');
-          grad.addColorStop(0.65, fx.color);
-          grad.addColorStop(1, '#ffffff');
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = 5.2 * alpha;
+          ctx.strokeStyle = fx.color;
+          ctx.lineWidth = 4.2 * alpha;
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(sp.x, sp.y);
           ctx.lineTo(sp2.x, sp2.y);
           ctx.stroke();
-
-          // 终点交叉枪芒
-          const sr = cs * 0.24 * alpha;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2 * alpha;
-          ctx.beginPath();
-          ctx.moveTo(sp2.x - sr, sp2.y - sr);
-          ctx.lineTo(sp2.x + sr, sp2.y + sr);
-          ctx.moveTo(sp2.x + sr, sp2.y - sr);
-          ctx.lineTo(sp2.x - sr, sp2.y + sr);
-          ctx.stroke();
-        }
-      } else if (fx.kind === 'inkSplatter') {
-        // 小兵死亡水墨飞溅（多尺寸墨滴 + 受击方向偏斜甩墨）
-        ctx.fillStyle = fx.color;
-        ctx.strokeStyle = fx.color;
-        const drops = 9;
-        const biasX = fx.angle !== undefined ? Math.cos(fx.angle) * cs * 0.16 * t : 0;
-        const biasY = fx.angle !== undefined ? Math.sin(fx.angle) * cs * 0.16 * t : 0;
-        for (let i = 0; i < drops; i++) {
-          const a = (Math.PI * 2 * i) / drops + ((fx.id * 13 + i * 7) % 10) * 0.08;
-          const speed = 0.65 + ((i * 3) % 4) * 0.22;
-          const dist = (fx.radius || 0.55) * cs * (0.16 + t * 0.95 * speed);
-          const dotR = Math.max(1.1, (4.5 - (i % 3) * 1.1) * (1 - t * 0.6));
-          const px = sp.x + biasX + Math.cos(a) * dist;
-          const py = sp.y + biasY + Math.sin(a) * dist;
-          ctx.beginPath();
-          ctx.arc(px, py, dotR, 0, Math.PI * 2);
-          ctx.fill();
-
-          if (i % 2 === 0 && t < 0.6) {
-            ctx.lineWidth = Math.max(1, dotR * 0.6);
-            ctx.beginPath();
-            ctx.moveTo(sp.x + Math.cos(a) * dist * 0.45, sp.y + Math.sin(a) * dist * 0.45);
-            ctx.lineTo(px, py);
-            ctx.stroke();
-          }
         }
       } else if (fx.kind === 'dust' || fx.kind === 'mergeBurst') {
-        const count = fx.kind === 'mergeBurst' ? 10 : 6;
+        const count = fx.kind === 'mergeBurst' ? 8 : 6;
         if (fx.kind === 'mergeBurst') {
           ctx.strokeStyle = fx.color;
-          ctx.lineWidth = 3 * alpha;
+          ctx.lineWidth = 2.8 * alpha;
           ctx.beginPath();
           ctx.arc(sp.x, sp.y, (fx.radius || 0.9) * cs * (0.25 + t * 0.78), 0, Math.PI * 2);
           ctx.stroke();
@@ -1516,8 +1461,8 @@ export class GameRenderer {
         ctx.fillStyle = fx.color;
         for (let i = 0; i < count; i++) {
           const a = (Math.PI * 2 * i) / count + fx.id * 0.4;
-          const dist = (fx.radius || 0.7) * cs * (0.15 + t * 0.9);
-          const pr = Math.max(1.2, (fx.kind === 'mergeBurst' ? 4.8 : 4.2) - t * 3.1);
+          const dist = (fx.radius || 0.7) * cs * (0.15 + t * 0.85);
+          const pr = Math.max(1.2, 4.0 - t * 2.8);
           ctx.beginPath();
           ctx.arc(sp.x + Math.cos(a) * dist, sp.y + Math.sin(a) * dist, pr, 0, Math.PI * 2);
           ctx.fill();
@@ -1529,8 +1474,8 @@ export class GameRenderer {
   }
 
   /**
-   * 原版半透明白色攻击范围圈 + 射程内道路格精确高亮
-   * （例如凸出格放「刀」立即看清覆盖 5 格路线，放「关平」看清覆盖 9+ 格）
+   * Super clean translucent white range circle with thin dark border (frames 427, 451, 279).
+   * ZERO orange/amber road-tile grid boxes!
    */
   private drawRangeIndicator(
     ctx: CanvasRenderingContext2D,
@@ -1544,12 +1489,10 @@ export class GameRenderer {
     let centerCellX: number | null = null;
     let centerCellY: number | null = null;
     let radiusCells = 0;
-    let ownerSide: Side = 'bottom';
 
     if (drag && drag.hover?.zone === 'board') {
       const p = previewDrop(state, 'bottom', drag.from, drag.hover);
       if (p.valid) {
-        ownerSide = 'bottom';
         if (drag.item.type === 'soldier') {
           centerCellX = drag.hover.c + 0.5;
           centerCellY = drag.hover.r + 0.5;
@@ -1574,7 +1517,6 @@ export class GameRenderer {
     } else if (!drag && selected) {
       const cell = getCell(state, selected.c, selected.r);
       const occ = cell?.occupant;
-      if (cell) ownerSide = cell.owner;
       if (occ?.type === 'soldier') {
         centerCellX = selected.c + 0.5;
         centerCellY = selected.r + 0.5;
@@ -1583,7 +1525,6 @@ export class GameRenderer {
         const h = state.heroes.get(occ.heroId);
         const recipe = h ? getHeroRecipe(h.name) : undefined;
         if (h && recipe) {
-          ownerSide = h.side;
           centerCellX = h.c + 1;
           centerCellY = h.r + 0.5;
           radiusCells = recipe.range;
@@ -1599,51 +1540,27 @@ export class GameRenderer {
 
     ctx.save();
     if (layer === 'under') {
-      // 1. 精确高亮覆盖到的敌军行军道路格（置于敌军与单位之下保持清晰可读）
-      const r2 = (radiusCells + 0.001) * (radiusCells + 0.001);
-      for (let r = 0; r < BOARD_ROWS; r++) {
-        for (let c = 0; c < BOARD_COLS; c++) {
-          const cell = state.cells[r][c];
-          if (cell.kind !== 'road' || cell.owner !== ownerSide) continue;
-          const dx = c + 0.5 - centerCellX;
-          const dy = r + 0.5 - centerCellY;
-          if (dx * dx + dy * dy <= r2) {
-            const rx = L.board.x + c * cs;
-            const ry = L.board.y + r * cs;
-            ctx.fillStyle = 'rgba(255, 249, 226, 0.46)';
-            ctx.fillRect(rx + 1.5, ry + 1.5, cs - 3, cs - 3);
-            ctx.strokeStyle = 'rgba(214, 146, 38, 0.65)';
-            ctx.lineWidth = 1.6;
-            ctx.strokeRect(rx + 2, ry + 2, cs - 4, cs - 4);
-          }
-        }
-      }
-
-      // 2. 半透明白色圆域填充
       ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
       ctx.beginPath();
       ctx.arc(cx, cy, rPx, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // 3. 顶层清晰墨色范围圈边线（不被 2×1 武将牌遮断）
-      ctx.strokeStyle = 'rgba(30, 28, 26, 0.72)';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = 'rgba(42, 46, 44, 0.58)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.arc(cx, cy, rPx, 0, Math.PI * 2);
       ctx.stroke();
-
-      ctx.setLineDash([4, 5]);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(4, rPx - 3), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
     }
     ctx.restore();
   }
 
-  /** 原版拖拽引导线（流动白边黑虚线）+ 起点圆环 + 目标四角框 */
+  /**
+   * Authentic drag guides (matching frames 451 & 235):
+   * - Origin tile ringed by thick white-outlined black circle
+   * - Bold black-with-white-outline dashed tether straight to target cell center (or pointer)
+   * - 4 crisp black corner brackets on target cell
+   * - NO huge opaque floating card covering the target cell!
+   */
   private drawDragGuides(
     ctx: CanvasRenderingContext2D,
     state: GameState,
@@ -1654,51 +1571,60 @@ export class GameRenderer {
     const cs = L.cellSize;
     const origin = locationCenter(L, drag.from);
 
-    ctx.save();
-    // 起点圆环
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 4.2;
-    ctx.beginPath();
-    ctx.arc(origin.x, origin.y, cs * 0.31, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2.1;
-    ctx.stroke();
-
-    // 粗虚线连线（白底黑线，蚂蚁线轻柔流动）
-    ctx.lineCap = 'round';
-    ctx.setLineDash([7, 6]);
-    ctx.lineDashOffset = -state.time * 26;
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
-    ctx.lineWidth = 4.6;
-    ctx.beginPath();
-    ctx.moveTo(origin.x, origin.y);
-    ctx.lineTo(drag.x, drag.y);
-    ctx.stroke();
-    ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // 目标格黑色四角括号
+    let targetPt = { x: drag.x, y: drag.y };
+    let validHover = false;
     if (drag.hover) {
       const p = previewDrop(state, 'bottom', drag.from, drag.hover);
       if (p.valid) {
-        if (drag.hover.zone === 'board') {
-          this.drawCornerBrackets(
-            ctx,
-            L.board.x + drag.hover.c * cs,
-            L.board.y + drag.hover.r * cs,
-            cs,
-            cs,
-            state.time,
-          );
-        } else {
-          const r = L.benchSlots[drag.hover.index];
-          this.drawCornerBrackets(ctx, r.x, r.y, r.w, r.h, state.time);
-        }
+        validHover = true;
+        targetPt = locationCenter(L, drag.hover);
       }
     }
+
+    ctx.save();
+    // 1. Origin tile thick white-outlined black circle (wrapping whole glyph cleanly like frames 451 & 235)
+    const ringR = (drag.from.zone === 'bench' ? L.benchSlotSize : cs) * 0.48;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6.2;
+    ctx.beginPath();
+    ctx.arc(origin.x, origin.y, ringR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#181614';
+    ctx.lineWidth = 3.0;
+    ctx.stroke();
+
+    // 2. Target cell 4 crisp black corner brackets
+    if (validHover && drag.hover) {
+      if (drag.hover.zone === 'board') {
+        this.drawCornerBrackets(
+          ctx,
+          L.board.x + drag.hover.c * cs,
+          L.board.y + drag.hover.r * cs,
+          cs,
+          cs,
+          state.time,
+        );
+      } else {
+        const r = L.benchSlots[drag.hover.index];
+        this.drawCornerBrackets(ctx, r.x, r.y, r.w, r.h, state.time);
+      }
+    }
+
+    // 3. Bold black-with-white-outline dashed tether line (frames 451 & 235)
+    ctx.lineCap = 'round';
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = -state.time * 22;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6.0;
+    ctx.beginPath();
+    ctx.moveTo(origin.x, origin.y);
+    ctx.lineTo(targetPt.x, targetPt.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#181614';
+    ctx.lineWidth = 3.1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
     ctx.restore();
   }
 
@@ -1710,41 +1636,39 @@ export class GameRenderer {
     h: number,
     time = 0,
   ): void {
-    const squeeze = Math.sin(time * 8) * 1.1;
+    const squeeze = Math.sin(time * 7) * 0.9;
     const bx = x + squeeze;
     const by = y + squeeze;
     const bw = w - squeeze * 2;
     const bh = h - squeeze * 2;
-    const len = Math.max(7, Math.min(bw, bh) * 0.25);
+    const len = Math.max(8, Math.min(bw, bh) * 0.27);
 
     ctx.save();
     ctx.lineCap = 'square';
     const trace = () => {
       ctx.beginPath();
-      // 左上
       ctx.moveTo(bx + 1, by + len);
       ctx.lineTo(bx + 1, by + 1);
       ctx.lineTo(bx + len, by + 1);
-      // 右上
+
       ctx.moveTo(bx + bw - len, by + 1);
       ctx.lineTo(bx + bw - 1, by + 1);
       ctx.lineTo(bx + bw - 1, by + len);
-      // 左下
+
       ctx.moveTo(bx + 1, by + bh - len);
       ctx.lineTo(bx + 1, by + bh - 1);
       ctx.lineTo(bx + len, by + bh - 1);
-      // 右下
+
       ctx.moveTo(bx + bw - len, by + bh - 1);
       ctx.lineTo(bx + bw - 1, by + bh - 1);
       ctx.lineTo(bx + bw - 1, by + bh - len);
     };
-    // 白外晕确保在深灰暗格上也清晰锐利
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 4.6;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 5.4;
     trace();
     ctx.stroke();
-    ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#181614';
+    ctx.lineWidth = 3.0;
     trace();
     ctx.stroke();
     ctx.restore();
@@ -1757,17 +1681,16 @@ export class GameRenderer {
     for (const ft of state.texts) {
       const sp = cellToScreen(L, ft.x, ft.y);
       const t = 1 - ft.life / Math.max(0.001, ft.maxLife);
-      const alpha = Math.min(1, (ft.life / Math.max(0.001, ft.maxLife)) * 1.45);
+      const alpha = Math.min(1, (ft.life / Math.max(0.001, ft.maxLife)) * 1.5);
       ctx.save();
       ctx.globalAlpha = alpha;
 
-      // 弹跳 +1 包子掉落动效 vs 伤害文字弹入
       let bounceY = 0;
       let popScale = 1;
       if (ft.isBun) {
         const hop = Math.abs(Math.sin(Math.min(1, t * 2.2) * Math.PI)) * (1 - t * 0.55);
-        bounceY = -hop * cs * 0.34;
-        popScale = t < 0.18 ? 0.65 + (t / 0.18) * 0.5 : 1.15 - Math.min(0.15, (t - 0.18) * 0.4);
+        bounceY = -hop * cs * 0.3;
+        popScale = t < 0.18 ? 0.65 + (t / 0.18) * 0.5 : 1.12 - Math.min(0.12, (t - 0.18) * 0.35);
       } else if (t < 0.15) {
         popScale = 0.72 + (t / 0.15) * 0.38;
       }
@@ -1775,20 +1698,20 @@ export class GameRenderer {
       ctx.translate(sp.x, sp.y + bounceY);
       ctx.scale(popScale, popScale);
 
-      const px = Math.max(11, Math.round(cs * 0.3 * ft.scale));
-      ctx.font = `bold ${px}px ${CALLIGRAPHY}`;
+      const px = Math.max(12, Math.round(cs * 0.32 * ft.scale));
+      ctx.font = `800 ${px}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       let tx = 0;
       if (ft.isBun) {
-        drawBunIcon(ctx, -px * 0.76, 0, px * 0.44);
-        tx += px * 0.25;
+        drawBunIcon(ctx, -px * 0.78, 0, px * 0.48);
+        tx += px * 0.28;
       }
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = 'rgba(20, 16, 12, 0.88)';
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = '#181614';
       ctx.strokeText(ft.text, tx, 0);
-      ctx.fillStyle = ft.color;
+      ctx.fillStyle = ft.isBun ? '#ffffff' : ft.color;
       ctx.fillText(ft.text, tx, 0);
       ctx.restore();
     }
@@ -1806,8 +1729,8 @@ export class GameRenderer {
       const alignRight = p.x > BOARD_COLS / 2;
       drawSpeechBubble(
         ctx,
-        sp.x + (alignRight ? -cs * 0.25 : cs * 0.25),
-        sp.y - cs * 0.15,
+        sp.x + (alignRight ? -cs * 0.2 : cs * 0.2),
+        sp.y - cs * 0.2,
         bubble.text,
         alignRight,
         bubble.timer * 2,
@@ -1822,63 +1745,167 @@ export class GameRenderer {
   ): void {
     const L = this.layout;
     const hut = L.hutRect;
-    const pulse = 0.5 + 0.5 * Math.sin(state.time * 9.5);
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * 9.0);
+    const recruitAnim = state.sides.bottom.recruitAnimTimer;
+    const recruitProgress =
+      recruitAnim > 0
+        ? Math.max(0, Math.min(1, 1 - recruitAnim / Math.max(0.001, RECRUIT_ANIM_DURATION_SEC)))
+        : 1;
 
-    // 左侧「营」草屋
+    // 1. Rustic left-side `营` hut (brown gabled roof + grey base + bold white-with-black-outline `营`, frames 149 & 458)
     ctx.save();
-    ctx.fillStyle = '#d4c3a3';
-    ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2.1;
-    ctx.fillRect(hut.x + 3, hut.y + hut.h * 0.34, hut.w - 6, hut.h * 0.64);
-    ctx.strokeRect(hut.x + 3, hut.y + hut.h * 0.34, hut.w - 6, hut.h * 0.64);
-    ctx.fillStyle = '#7c4d2b';
+    const wallY = hut.y + hut.h * 0.34;
+    const wallH = hut.h * 0.66;
+    ctx.fillStyle = '#4e5250';
+    ctx.strokeStyle = INK_PALETTE.ink;
+    ctx.lineWidth = 2.2;
+    ctx.fillRect(hut.x + 3, wallY, hut.w - 6, wallH);
+    ctx.strokeRect(hut.x + 3, wallY, hut.w - 6, wallH);
+
+    // Gabled brown roof
+    ctx.fillStyle = '#8b5839';
     ctx.beginPath();
-    ctx.moveTo(hut.x - 2, hut.y + hut.h * 0.38);
-    ctx.lineTo(hut.x + hut.w / 2, hut.y - 3);
-    ctx.lineTo(hut.x + hut.w + 2, hut.y + hut.h * 0.38);
+    ctx.moveTo(hut.x - 3, wallY + 4);
+    ctx.lineTo(hut.x + hut.w * 0.5, hut.y - 4);
+    ctx.lineTo(hut.x + hut.w + 3, wallY + 4);
+    ctx.lineTo(hut.x + hut.w - 1, wallY + 9);
+    ctx.lineTo(hut.x + hut.w * 0.5, hut.y + 4);
+    ctx.lineTo(hut.x + 1, wallY + 9);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.font = `bold ${Math.round(hut.w * 0.48)}px ${CALLIGRAPHY}`;
-    ctx.fillStyle = '#1e1c1a';
+
+    // Subtle roof shingle ridges
+    ctx.strokeStyle = 'rgba(30, 22, 16, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(hut.x + hut.w * 0.5, hut.y - 2);
+    ctx.lineTo(hut.x + hut.w * 0.25, wallY + 4);
+    ctx.moveTo(hut.x + hut.w * 0.5, hut.y - 2);
+    ctx.lineTo(hut.x + hut.w * 0.75, wallY + 4);
+    ctx.stroke();
+
+    // Crisp white `营` calligraphy with thick black outline
+    ctx.font = `bold ${Math.round(hut.w * 0.54)}px ${CALLIGRAPHY}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('营', hut.x + hut.w / 2, hut.y + hut.h * 0.68);
+    ctx.lineWidth = 3.8;
+    ctx.strokeStyle = '#181614';
+    ctx.strokeText('营', hut.x + hut.w * 0.5, hut.y + hut.h * 0.69);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('营', hut.x + hut.w * 0.5, hut.y + hut.h * 0.69);
     ctx.restore();
 
-    // 6 个征兵格（点征兵会整排刷新覆盖）
+    // 2. 5 large square sage-ivory slots matching frames 149, 427, 279, 458
     const bench = state.sides.bottom.bench;
     for (let i = 0; i < L.benchSlots.length; i++) {
       const r = L.benchSlots[i];
-      ctx.fillStyle = '#f8f4ea';
+      ctx.fillStyle = INK_PALETTE.slotFill;
       ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.strokeStyle = '#3b352e';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(r.x, r.y, r.w, r.h);
 
+      // Subtle inner slot depth
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, 2);
+      ctx.strokeStyle = INK_PALETTE.slotStroke;
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
+
+      const item = bench[i];
       if (drag) {
         const p = previewDrop(state, 'bottom', drag.from, { zone: 'bench', index: i });
         if (drag.hover?.zone === 'bench' && drag.hover.index === i && p.valid) {
           ctx.fillStyle =
             p.action === 'merge'
               ? `rgba(72, 187, 120, ${(0.24 + pulse * 0.14).toFixed(2)})`
-              : 'rgba(30,28,26,0.12)';
-          ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+              : 'rgba(255, 248, 188, 0.42)';
+          ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
         } else if (p.valid && p.action === 'merge') {
-          ctx.strokeStyle = `rgba(56, 161, 105, ${(0.65 + pulse * 0.3).toFixed(2)})`;
+          ctx.strokeStyle = `rgba(56, 161, 105, ${(0.65 + pulse * 0.28).toFixed(2)})`;
           ctx.lineWidth = 2.2;
           ctx.strokeRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
+        } else if (p.valid && !item) {
+          // Empty bench slots also get soft yellow glow + `+` when dragging (frame 451)
+          ctx.fillStyle = 'rgba(252, 244, 172, 0.22)';
+          ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
+          ctx.strokeStyle = 'rgba(224, 210, 104, 0.84)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5);
+          this.drawEmptyPlus(ctx, r.x + r.w / 2, r.y + r.h / 2, r.w);
         }
       }
 
-      const item = bench[i];
       if (!item) continue;
-      const isDragged = drag?.from.zone === 'bench' && drag.from.index === i;
       ctx.save();
-      if (isDragged) ctx.globalAlpha = 0.25;
+      // Subtle bounce-in as recruit white parabolic arcs land in each slot
+      if (recruitAnim > 0) {
+        const slotDelay = i * 0.08;
+        const lp = Math.max(0, Math.min(1, (recruitProgress - slotDelay) / (1 - slotDelay)));
+        const sc = lp < 0.7 ? lp / 0.7 : 1 + Math.sin(((lp - 0.7) / 0.3) * Math.PI) * 0.12;
+        ctx.translate(r.x + r.w / 2, r.y + r.h / 2);
+        ctx.scale(sc, sc);
+        ctx.translate(-(r.x + r.w / 2), -(r.y + r.h / 2));
+        ctx.globalAlpha = Math.min(1, lp * 1.4);
+      }
       this.drawBenchItem(ctx, item, r.x, r.y, r.w, state.time);
       ctx.restore();
     }
+  }
+
+  /**
+   * Iconic translucent white parabolic arcs launching from `营` into all 5 bench slots on recruit (frame 27)
+   */
+  private drawRecruitArcs(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const timer = state.sides.bottom.recruitAnimTimer;
+    if (timer <= 0) return;
+
+    const L = this.layout;
+    const dur = Math.max(0.001, RECRUIT_ANIM_DURATION_SEC);
+    const p = Math.max(0, Math.min(1, 1 - timer / dur));
+    const startX = L.hutRect.x + L.hutRect.w * 0.52;
+    const startY = L.hutRect.y + L.hutRect.h * 0.25;
+    const apexLift = L.cellSize * 1.75;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    for (let i = 0; i < L.benchSlots.length; i++) {
+      const slot = L.benchSlots[i];
+      const endX = slot.x + slot.w * 0.5;
+      const endY = slot.y + slot.h * 0.42;
+      const ctrlX = startX + (endX - startX) * 0.45;
+      const ctrlY = Math.min(startY, endY) - apexLift * (0.78 + i * 0.08);
+
+      // Sweeping ribbon segment along quadratic bezier
+      const headT = Math.min(1, p * 1.45 - i * 0.05);
+      const tailT = Math.max(0, p * 1.15 - 0.55 - i * 0.04);
+      if (headT <= 0.01 || tailT >= 0.99) continue;
+
+      const fade = (1 - p) * 0.85 + 0.15;
+      const steps = 14;
+      const pts: { x: number; y: number }[] = [];
+      for (let s = 0; s <= steps; s++) {
+        const u = tailT + ((headT - tailT) * s) / steps;
+        const inv = 1 - u;
+        pts.push({
+          x: inv * inv * startX + 2 * inv * u * ctrlX + u * u * endX,
+          y: inv * inv * startY + 2 * inv * u * ctrlY + u * u * endY,
+        });
+      }
+
+      // Soft outer white motion ribbon
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.52 * fade).toFixed(2)})`;
+      ctx.lineWidth = Math.max(6, L.cellSize * 0.17 * (1 - p * 0.35));
+      ctx.beginPath();
+      pts.forEach((pt, idx) => (idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)));
+      ctx.stroke();
+
+      // Brighter inner white core streak
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.78 * fade).toFixed(2)})`;
+      ctx.lineWidth = Math.max(2.5, L.cellSize * 0.07 * (1 - p * 0.3));
+      ctx.stroke();
+    }
+
+    ctx.restore();
   }
 
   private drawBenchItem(
@@ -1900,82 +1927,74 @@ export class GameRenderer {
         0,
         -Math.PI / 2,
         time,
+        false,
       );
-      drawLevelBadge(ctx, x, y, size, item.level, '#1e1c1a', item.level >= MAX_SOLDIER_LEVEL);
+      drawLevelBadge(ctx, x, y, size, item.level, '#181614');
     } else if (item.type === 'heroChar') {
-      // 营帐内的金字不戴睡帽，放到棋盘上才睡觉
       drawHeroCharGlyph(ctx, x + size / 2, y + size / 2, size, item.char, false, time);
-      drawLevelBadge(ctx, x, y, size, item.level, '#8d5d10', item.level >= MAX_HERO_LEVEL);
+      drawLevelBadge(ctx, x, y, size, item.level, '#181614');
     } else {
       drawShovelIcon(ctx, x + size / 2, y + size / 2, size);
     }
   }
 
-  private drawDraggedItem(
-    ctx: CanvasRenderingContext2D,
-    state: GameState,
-    drag: DragVisualState,
-  ): void {
-    const size = this.layout.cellSize * 1.18;
-    const hoverPreview = drag.hover ? previewDrop(state, 'bottom', drag.from, drag.hover) : null;
-    const borderColor = hoverPreview?.fuseRarity
-      ? hoverPreview.fuseRarity === 'gold'
-        ? '#e6a117'
-        : '#8b46e0'
-      : hoverPreview?.action === 'merge'
-        ? '#2f9e5b'
-        : '#1e1c1a';
-
-    ctx.save();
-    ctx.translate(drag.x, drag.y - 5);
-    ctx.rotate(this.dragTilt);
-
-    const x = -size / 2;
-    const y = -size / 2;
-    ctx.fillStyle = 'rgba(255, 253, 248, 0.97)';
-    ctx.shadowColor = 'rgba(20, 16, 12, 0.34)';
-    ctx.shadowBlur = 15;
-    ctx.shadowOffsetY = 8;
-    ctx.beginPath();
-    ctx.roundRect(x, y, size, size, 7);
-    ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-    ctx.strokeStyle = borderColor;
-    ctx.lineWidth = hoverPreview?.fuseRarity || hoverPreview?.action === 'merge' ? 2.6 : 2;
-    ctx.stroke();
-
-    this.drawBenchItem(ctx, drag.item, x, y, size, state.time);
-    ctx.restore();
-  }
-
+  /**
+   * Glowing golden calligraphy "合成武将 / 攻击提升" floating directly above the fused hero tile (frames 270 & 287).
+   */
   private drawHeroBanner(ctx: CanvasRenderingContext2D, state: GameState): void {
     const b = state.banner;
     if (!b) return;
     const L = this.layout;
-    const alpha = Math.min(1, b.timer * 3, (b.maxTimer - b.timer + 0.15) * 4);
-    const cy = L.board.y + L.board.h * 0.5;
-    const bw = Math.min(L.width * 0.72, 244);
-    const bh = 48;
+    const cs = L.cellSize;
+    const progress = 1 - b.timer / Math.max(0.001, b.maxTimer);
+    const alpha = Math.min(1, b.timer * 3, (progress + 0.12) * 5);
+    const rise = progress * cs * 0.24;
+
+    let cx = L.width * 0.5;
+    let cy = L.board.y + L.board.h * 0.45;
+    if (b.gx !== undefined && b.gy !== undefined) {
+      const sp = cellToScreen(L, b.gx, b.gy);
+      cx = Math.max(76, Math.min(L.width - 76, sp.x));
+      cy = Math.max(L.board.y + 34, sp.y - cs * 0.36);
+    }
+
+    const scale = progress < 0.15 ? 0.78 + (progress / 0.15) * 0.3 : 1.08 - Math.min(0.08, (progress - 0.15) * 0.3);
 
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
-    ctx.fillStyle = 'rgba(26, 22, 18, 0.9)';
-    ctx.strokeStyle = b.color;
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.roundRect((L.width - bw) / 2, cy - bh / 2, bw, bh, 9);
-    ctx.fill();
-    ctx.stroke();
-
+    ctx.translate(cx, cy - rise);
+    ctx.scale(scale, scale);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = b.color;
-    ctx.font = `bold 16px ${CALLIGRAPHY}`;
-    ctx.fillText(b.title, L.width / 2, cy - 8);
-    ctx.fillStyle = '#fff8eb';
-    ctx.font = `bold 12px ${CALLIGRAPHY}`;
-    ctx.fillText(b.sub, L.width / 2, cy + 10);
+
+    // Warm golden aura behind calligraphy
+    ctx.shadowColor = 'rgba(255, 214, 72, 0.92)';
+    ctx.shadowBlur = 14;
+
+    // Big golden calligraphy title: 合成武将
+    const titlePx = Math.max(20, Math.round(cs * 0.46));
+    ctx.font = `900 ${titlePx}px ${CALLIGRAPHY}`;
+    ctx.lineWidth = 4.4;
+    ctx.strokeStyle = '#5a3606';
+    ctx.strokeText(b.title, 0, -9);
+
+    const goldGrad = ctx.createLinearGradient(0, -titlePx * 0.9, 0, 4);
+    goldGrad.addColorStop(0, '#fff7b8');
+    goldGrad.addColorStop(0.55, '#ffd447');
+    goldGrad.addColorStop(1, '#e89b14');
+    ctx.fillStyle = goldGrad;
+    ctx.fillText(b.title, 0, -9);
+
+    // Subtitle directly beneath: 攻击提升
+    ctx.shadowBlur = 6;
+    const subPx = Math.max(13, Math.round(cs * 0.28));
+    ctx.font = `800 ${subPx}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#2d1c06';
+    ctx.strokeText(b.sub, 0, titlePx * 0.42);
+    ctx.fillStyle = '#fff5c8';
+    ctx.fillText(b.sub, 0, titlePx * 0.42);
+
     ctx.restore();
   }
 
@@ -1987,8 +2006,8 @@ export class GameRenderer {
     const w = ctx.measureText(text).width + 26;
     const h = 32;
     const x = (L.width - w) / 2;
-    const y = L.benchY - 44;
-    ctx.fillStyle = 'rgba(24, 20, 16, 0.88)';
+    const y = L.benchY - 42;
+    ctx.fillStyle = 'rgba(30, 28, 26, 0.9)';
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, 16);
     ctx.fill();
@@ -2022,10 +2041,13 @@ export function getUnitInspectInfo(
     const atk = soldierDamage(occ.kind, occ.level).toFixed(2);
     const aspd = soldierAspd(occ.kind, occ.level).toFixed(2);
     return {
-      title: `${occ.kind} Lv.${occ.level} (${stat.modeLabel})`,
-      badge: `满级${MAX_SOLDIER_LEVEL}级`,
-      lines: [`攻击力: ${atk}　攻速: ${aspd}　射程: ${stat.range.toFixed(1)}格`],
-      accent: '#d8c9b0',
+      kind: 'soldier',
+      portraitText: occ.kind,
+      portraitColor: '#181614',
+      title: `${occ.kind}Lv.${occ.level}(${stat.modeLabel})`,
+      maxLabel: `满级${MAX_SOLDIER_LEVEL}级`,
+      statLine: `攻击力: ${atk}　攻速: ${aspd}`,
+      accent: '#c2b396',
     };
   }
 
@@ -2033,10 +2055,14 @@ export function getUnitInspectInfo(
     const recipes = getRecipesForChar(occ.char);
     const names = recipes.map((r) => r.name).join(' / ');
     return {
-      title: `${occ.char} Lv.${occ.level} (休眠中)`,
-      badge: '无法攻击',
-      lines: [`需横向拼出武将名激活：${names}`],
-      accent: '#f5b82e',
+      kind: 'heroChar',
+      portraitText: occ.char,
+      portraitColor: '#9e7b34',
+      title: `${occ.char}Lv.${occ.level}(休眠)`,
+      maxLabel: '无法攻击',
+      statLine: '需横向拼出武将名激活',
+      subNote: `可合成：${names}`,
+      accent: '#f2b824',
     };
   }
 
@@ -2047,16 +2073,24 @@ export function getUnitInspectInfo(
     const atk = heroDamage(recipe.baseDamage, h.level).toFixed(2);
     const aspd = heroAspd(recipe.baseAspd, h.level).toFixed(2);
     const nextXp = heroNextXp(h.level);
-    const xpStr =
-      nextXp === null ? '已满级' : `经验: ${h.xp.toFixed(1)}/${nextXp}`;
     return {
-      title: `${h.name} Lv.${h.level} (${recipe.modeLabel})`,
-      badge: `满级${MAX_HERO_LEVEL}级`,
-      lines: [
-        `攻击力: ${atk}　攻速: ${aspd}　${xpStr}`,
-        `武将技「${recipe.skillName}」 · 射程 ${recipe.range.toFixed(1)}格`,
-      ],
-      accent: h.rarity === 'gold' ? '#f5b82e' : '#b77dff',
+      kind: 'hero',
+      portraitText: `${h.leftChar} ${h.rightChar}`,
+      portraitColor: h.rarity === 'gold' ? '#a97719' : '#967638',
+      title: `${h.name}Lv.${h.level}(${recipe.modeLabel})`,
+      maxLabel: `满级${MAX_HERO_LEVEL}级`,
+      statLine: `攻击力: ${atk}　攻速: ${aspd}`,
+      xp: {
+        current: h.xp,
+        max: nextXp,
+      },
+      weapon: {
+        skillId: recipe.skillId,
+        name: recipe.weaponName,
+        atk: recipe.weaponAtk,
+        desc: recipe.weaponDesc,
+      },
+      accent: h.rarity === 'gold' ? '#f2b824' : '#9b51e0',
     };
   }
 
