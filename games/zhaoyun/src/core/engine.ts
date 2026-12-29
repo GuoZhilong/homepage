@@ -1164,7 +1164,7 @@ function buildWaveEntries(wave: number): SpawnEntry[] {
       isElite,
       hp: Math.round(baseHp * (isElite ? 1.25 : 1)),
       speed: baseSpeed * (isElite ? 1.08 : 1),
-      reward: MINION_KILL_BUNS,
+      reward: isElite ? MINION_KILL_BUNS + 1 : MINION_KILL_BUNS,
       damage: 1,
     });
   }
@@ -1251,12 +1251,45 @@ function spawnEnemyForSide(state: GameState, side: Side, entry: SpawnEntry): voi
     burnDps: 0,
     burnTick: 0,
     wobblePhase: (state.nextId * 1.7) % (Math.PI * 2),
+    laneOffset: entry.isBoss ? 0 : (((state.nextId * 37) % 11) - 5) * 0.022,
     traitTimer: entry.isBoss && entry.bossTrait ? BOSS_TRAIT_CD[entry.bossTrait] : 0,
     surgeTimer: 0,
   });
 }
 
 /* ---------- 战斗与武将经验/技能 ---------- */
+
+const MAX_STUCK_ARROWS = 10;
+
+function pushStuckArrow(
+  state: GameState,
+  x: number,
+  y: number,
+  angle: number,
+  color: string,
+): void {
+  let count = 0;
+  let oldestIdx = -1;
+  for (let i = 0; i < state.effects.length; i++) {
+    if (state.effects[i].kind === 'stuckArrow') {
+      if (oldestIdx === -1) oldestIdx = i;
+      count++;
+    }
+  }
+  if (count >= MAX_STUCK_ARROWS && oldestIdx !== -1) {
+    state.effects.splice(oldestIdx, 1);
+  }
+  state.effects.push({
+    id: allocId(state),
+    kind: 'stuckArrow',
+    x,
+    y,
+    angle,
+    color,
+    life: 1.4,
+    maxLife: 1.4,
+  });
+}
 
 function enemyPos(map: MapDef, e: Enemy) {
   return samplePath(map, e.side, e.pathDist);
@@ -2184,6 +2217,17 @@ function stepGameOnce(
         life: 0.5,
         maxLife: 0.5,
       });
+      state.texts.push({
+        id: allocId(state),
+        x: gp.x,
+        y: gp.y - 0.15,
+        vy: -0.65,
+        text: '砰!',
+        color: '#fff8e7',
+        scale: 1.32,
+        life: 0.55,
+        maxLife: 0.55,
+      });
       emitSfx(state, { kind: 'adouHit', side: e.side, isBoss: e.isBoss });
       if (lost > 0 && HEART_LOSS_BUN_BONUS > 0) {
         const bonus = lost * HEART_LOSS_BUN_BONUS;
@@ -2741,6 +2785,16 @@ function stepGameOnce(
           break;
         }
       }
+    }
+
+    if (pr.life <= 0 && (pr.kind === 'arrow' || pr.kind === 'fireArrow')) {
+      pushStuckArrow(
+        state,
+        pr.x,
+        pr.y,
+        pr.angle,
+        pr.kind === 'fireArrow' ? '#ea580c' : '#181614',
+      );
     }
   }
   state.projectiles = state.projectiles.filter((p) => p.life > 0);

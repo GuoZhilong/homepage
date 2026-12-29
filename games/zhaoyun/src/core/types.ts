@@ -145,6 +145,7 @@ export interface Enemy {
   burnDps: number;
   burnTick: number;
   wobblePhase: number;
+  laneOffset: number; // 垂直路面的微小偏移（[-0.11, +0.11]，Boss 为 0）
   traitTimer?: number;
   surgeTimer?: number;
 }
@@ -189,7 +190,8 @@ export type EffectKind =
   | 'flameRain'
   | 'sonicWave'
   | 'hitSpark'
-  | 'spearLunge';
+  | 'spearLunge'
+  | 'stuckArrow';
 
 export interface VisualEffect {
   id: number;

@@ -108,6 +108,7 @@ function makeEnemy(
     burnDps: 0,
     burnTick: 0,
     wobblePhase: 0,
+    laneOffset: 0,
     ...overrides,
   };
 }
@@ -825,11 +826,54 @@ describe('speedMult 1x/2x, boss variety, and SfxEvent lifecycle', () => {
       if (state.enemies.some((e) => e.isBoss)) break;
     }
     expect(state.wave).toBe(5);
-    expect(state.enemies.some((e) => e.isElite)).toBe(true);
+    const elites = state.enemies.filter((e) => e.isElite);
+    expect(elites.length).toBeGreaterThan(0);
+    expect(elites.every((e) => e.reward === MINION_KILL_BUNS + 1)).toBe(true);
+    const regularMinions = state.enemies.filter((e) => !e.isBoss && !e.isElite);
+    expect(regularMinions.every((e) => e.reward === MINION_KILL_BUNS)).toBe(true);
+    for (const m of state.enemies.filter((e) => !e.isBoss)) {
+      expect(m.laneOffset).toBeGreaterThanOrEqual(-0.11 - 1e-6);
+      expect(m.laneOffset).toBeLessThanOrEqual(0.11 + 1e-6);
+    }
     const boss = state.enemies.find((e) => e.isBoss);
     expect(boss).toBeDefined();
+    expect(boss!.laneOffset).toBe(0);
     expect(boss!.bossTrait).toBe('mystic');
     expect(drainSfxEvents(state).some((ev) => ev.kind === 'bossSpawn' && ev.isBoss)).toBe(true);
+  });
+
+  it('emits stuckArrow effects on arrow/fireArrow hit or expiry and caps active stuckArrows at 10', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    state.phase = 'battle';
+    state.wave = 1;
+    state.waveTimer = 99;
+
+    // 注入 12 支即将到期的普通箭与火箭，验证落箭特效颜色、时长及最多保留 10 支上限
+    for (let i = 0; i < 12; i++) {
+      state.projectiles.push({
+        id: state.nextId++,
+        side: 'bottom',
+        kind: i === 11 ? 'fireArrow' : 'arrow',
+        x: 1 + i * 0.2,
+        y: 8.5,
+        vx: 1,
+        vy: 0,
+        angle: 0.4,
+        targetId: null,
+        damage: 2,
+        life: 0.01,
+        maxLife: 0.5,
+        pierce: 1,
+        hitIds: [],
+        color: '#1e1c1a',
+      });
+    }
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    const stuck = state.effects.filter((fx) => fx.kind === 'stuckArrow');
+    expect(stuck.length).toBe(10);
+    expect(stuck[0].maxLife).toBeCloseTo(1.4, 5);
+    expect(stuck[0].color).toBe('#181614');
+    expect(stuck[stuck.length - 1].color).toBe('#ea580c');
   });
 });
 
@@ -948,6 +992,11 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
     expect(state.sides.bottom.buns).toBe(5 + HEART_LOSS_BUN_BONUS);
     expect(state.sides.bottom.speechBubble?.text).toBe('快拿去招兵买马');
     expect(state.effects.some((fx) => fx.kind === 'heartBreak')).toBe(true);
+    const bang = state.texts.find((t) => t.text === '砰!');
+    expect(bang).toBeDefined();
+    expect(bang!.color).toBe('#fff8e7');
+    expect(bang!.scale).toBeCloseTo(1.32, 5);
+    expect(bang!.maxLife).toBeCloseTo(0.55, 5);
     expect(drainSfxEvents(state).some((ev) => ev.kind === 'adouHit' && ev.side === 'bottom')).toBe(true);
 
     // 完整模拟：AI 正常布阵，玩家不操作，最终 AI 获胜并触发 lose SFX
