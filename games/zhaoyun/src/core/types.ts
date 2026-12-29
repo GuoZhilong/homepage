@@ -27,6 +27,7 @@ export type SfxEventKind =
   | 'talismanUse'
   | 'tacticalUse'
   | 'bunHarvest'
+  | 'waveStart'
   | 'win'
   | 'lose';
 

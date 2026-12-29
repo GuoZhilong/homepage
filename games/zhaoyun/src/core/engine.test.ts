@@ -526,6 +526,12 @@ describe('sleeping golden chars, valid hero fusion, hero weapons, and soldier at
     drainSfxEvents(state);
     expect(moveItem(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'board', c: 3, r: 6 })).toBe(true);
     expect((state.cells[6][3].occupant as SoldierItem).level).toBe(2);
+    expect(state.cells[6][3].unlockPop).toBeCloseTo(0.65, 5);
+    const lvText = state.texts.find((t) => t.text === 'Lv.2!');
+    expect(lvText).toBeDefined();
+    expect(lvText!.color).toBe('#ffe680');
+    expect(lvText!.scale).toBeCloseTo(0.95, 5);
+    expect(lvText!.maxLife).toBeCloseTo(0.62, 5);
     expect(
       drainSfxEvents(state).some((e) => e.kind === 'merge' && e.side === 'bottom' && e.soldierKind === '骑' && e.level === 2),
     ).toBe(true);
@@ -917,8 +923,10 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
     state.sides.top.adouArrived = true;
     state.sides.bottom.adouArrived = true;
     state.waveTimer = 0.01;
+    drainSfxEvents(state);
     stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.wave).toBe(1);
+    expect(drainSfxEvents(state)).toContainEqual({ kind: 'waveStart', level: 1 });
     expect(state.spawnQueue.length).toBe(WAVE_1_ENEMY_COUNT);
 
     // 校验刷怪间隔：0.92 / baseSpeed(0.8) = 1.15s，使相邻小兵间距保持 ~0.92 格

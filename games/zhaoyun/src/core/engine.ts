@@ -701,6 +701,7 @@ export function moveItem(
         else h.rightLevel = Math.min(MAX_HERO_LEVEL, h.rightLevel + 1);
         h.level = Math.min(MAX_HERO_LEVEL, Math.max(h.level + 1, h.leftLevel, h.rightLevel));
         h.skillFlash = 0.85;
+        dstCell.unlockPop = 0.65;
         state.effects.push({
           id: allocId(state),
           kind: 'mergeBurst',
@@ -711,6 +712,17 @@ export function moveItem(
           life: 0.38,
           maxLife: 0.38,
           skillId: h.skillId,
+        });
+        state.texts.push({
+          id: allocId(state),
+          x: h.c + 1,
+          y: h.r + 0.18,
+          vy: -0.75,
+          text: `Lv.${h.level}!`,
+          color: '#ffe680',
+          scale: 0.95,
+          life: 0.62,
+          maxLife: 0.62,
         });
         emitSfx(state, {
           kind: 'heroLevelUp',
@@ -745,6 +757,9 @@ export function moveItem(
     }
     putAtLocation(state, side, to, merged);
     if (to.zone === 'board') {
+      const dstCell = getCell(state, to.c, to.r);
+      if (dstCell) dstCell.unlockPop = 0.65;
+      const mergedLv = merged.type === 'shovel' ? 1 : merged.level;
       state.effects.push({
         id: allocId(state),
         kind: 'mergeBurst',
@@ -754,6 +769,17 @@ export function moveItem(
         color: '#f5b82e',
         life: 0.32,
         maxLife: 0.32,
+      });
+      state.texts.push({
+        id: allocId(state),
+        x: to.c + 0.5,
+        y: to.r + 0.18,
+        vy: -0.75,
+        text: `Lv.${mergedLv}!`,
+        color: '#ffe680',
+        scale: 0.95,
+        life: 0.62,
+        maxLife: 0.62,
       });
     }
     emitSfx(state, {
@@ -1326,6 +1352,7 @@ function startNextWave(state: GameState): void {
   state.waveTotalCount = state.spawnQueue.length;
   state.spawnElapsed = 0;
   state.waveTimer = WAVE_DURATION_SEC + (state.wave % 5 === 0 ? 5 : 0);
+  emitSfx(state, { kind: 'waveStart', level: state.wave });
 }
 
 /** 计算当前波次平滑进度（0..1，开局阶段返回 0，战斗中融合出怪/清怪与波次倒计时） */
