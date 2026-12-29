@@ -963,34 +963,56 @@ export class ProceduralSfx {
     });
   }
 
-  /** War drum cue on wave start (double beat for boss waves) */
-  public playWaveStart(isBossWave = false): void {
-    if (!this.canPlay('waveStart', 250, 'normal')) return;
+  /** Crisp traditional war-drum double-beat + subtle pentatonic fifth on wave start */
+  public playWaveStart(wave = 1): void {
+    if (!this.canPlay('waveStart', 500, 'high')) return;
+    const isBossWave = wave > 0 && wave % 5 === 0;
+    // War-drum double-beat (softened slightly on boss wave to complement bossSpawn horn)
     this.playTone({
       type: 'sine',
-      freqStart: 108,
+      freqStart: 112,
       freqEnd: 46,
-      duration: 0.24,
-      gain: isBossWave ? 0.3 : 0.18,
+      duration: 0.22,
+      gain: isBossWave ? 0.16 : 0.22,
       attack: 0.005,
     });
-    if (isBossWave) {
+    this.playTone({
+      type: 'sine',
+      freqStart: 124,
+      freqEnd: 44,
+      duration: 0.28,
+      delay: 0.14,
+      gain: isBossWave ? 0.2 : 0.26,
+      attack: 0.005,
+    });
+    this.playNoise({
+      duration: 0.065,
+      delay: 0.14,
+      gain: 0.09,
+      filterType: 'lowpass',
+      freqStart: 680,
+      freqEnd: 200,
+    });
+
+    if (!isBossWave) {
+      // Subtle pentatonic horn/flute fifth (D5 -> A5)
       this.playTone({
-        type: 'sine',
-        freqStart: 120,
-        freqEnd: 42,
-        duration: 0.34,
-        delay: 0.17,
-        gain: 0.36,
-        attack: 0.005,
+        type: 'triangle',
+        freqStart: PENTA.D5,
+        duration: 0.2,
+        delay: 0.06,
+        gain: 0.11,
+        attack: 0.015,
+        filterFreq: 1800,
       });
-      this.playNoise({
-        duration: 0.09,
-        delay: 0.17,
+      this.playTone({
+        type: 'triangle',
+        freqStart: PENTA.A5,
+        duration: 0.28,
+        delay: 0.15,
         gain: 0.12,
-        filterType: 'lowpass',
-        freqStart: 700,
-        freqEnd: 200,
+        attack: 0.015,
+        filterFreq: 2200,
       });
     }
   }
@@ -1354,6 +1376,9 @@ export class ProceduralSfx {
         break;
       case 'bossSpawn':
         this.playBossSpawn();
+        break;
+      case 'waveStart':
+        this.playWaveStart(ev.level ?? 1);
         break;
       case 'bossSkill':
         this.playBossSkill();

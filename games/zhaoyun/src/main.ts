@@ -243,6 +243,7 @@ let recruitPressTimer: number | null = null;
 let recruitShakeTimer: number | null = null;
 let recruitPulseTimer: number | null = null;
 let bunBumpTimer: number | null = null;
+let waveBumpTimer: number | null = null;
 let brushShakeTimer: number | null = null;
 let talismanShakeTimer: number | null = null;
 let brushPulseTimer: number | null = null;
@@ -713,6 +714,17 @@ function triggerBunBump(): void {
   }, 240);
 }
 
+function triggerWaveBump(isBoss: boolean): void {
+  waveLabelEl.classList.remove('wave-bump', 'wave-bump-boss');
+  void (waveLabelEl as HTMLElement).offsetWidth;
+  waveLabelEl.classList.add(isBoss ? 'wave-bump-boss' : 'wave-bump');
+  if (waveBumpTimer !== null) window.clearTimeout(waveBumpTimer);
+  waveBumpTimer = window.setTimeout(() => {
+    waveLabelEl.classList.remove('wave-bump', 'wave-bump-boss');
+    waveBumpTimer = null;
+  }, isBoss ? 500 : 380);
+}
+
 function triggerRecruitPress(): void {
   recruitBtn.classList.add('pressed');
   if (recruitPressTimer !== null) window.clearTimeout(recruitPressTimer);
@@ -769,8 +781,12 @@ function updateHud(): void {
         ? '第1波'
         : `第${state.wave}波`;
   if (waveText !== lastWaveText) {
+    const hadPrev = lastWaveText !== '';
     lastWaveText = waveText;
     waveLabelEl.textContent = waveText;
+    if (hadPrev && state.phase === 'battle' && state.wave > 0) {
+      triggerWaveBump(state.wave % 5 === 0);
+    }
   }
 
   const waveProgPct = `${Math.max(0, Math.min(100, getWaveProgress(state) * 100)).toFixed(1)}%`;

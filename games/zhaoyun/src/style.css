@@ -264,6 +264,43 @@ body {
   -webkit-text-stroke: 3.4px #181614;
   paint-order: stroke fill;
   text-shadow: 0 1.5px 2px rgba(0, 0, 0, 0.35);
+  display: inline-block;
+  transform-origin: center center;
+}
+
+.wave-label.wave-bump {
+  animation: wave-bump 0.36s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.wave-label.wave-bump-boss {
+  animation: wave-bump-boss 0.48s cubic-bezier(0.22, 1.45, 0.36, 1);
+}
+
+@keyframes wave-bump {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.24);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes wave-bump-boss {
+  0% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(214, 48, 38, 0));
+  }
+  38% {
+    transform: scale(1.32);
+    filter: drop-shadow(0 0 8px rgba(220, 38, 38, 0.92));
+  }
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 rgba(214, 48, 38, 0));
+  }
 }
 
 .wave-progress-wrap {

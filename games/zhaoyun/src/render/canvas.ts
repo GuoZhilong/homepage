@@ -576,7 +576,7 @@ export class GameRenderer {
     this.drawRangeIndicator(ctx, state, drag, selected, 'outline', map);
     this.drawBench(ctx, state, drag, effectiveTool, selected, mergeSource);
     this.drawRecruitArcs(ctx, state);
-    this.drawDragGuides(ctx, state, drag);
+    this.drawDragGuides(ctx, state, drag, map);
     this.drawToolDragGuides(ctx, state, toolDrag);
     this.drawFloatingTexts(ctx, state);
     this.drawGoalBubbles(ctx, state, map);
@@ -712,8 +712,9 @@ export class GameRenderer {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
           ctx.fillRect(x + 1.5, y + 1.5, cs - 4, 2);
 
-          // Earth crack clearing during shovel dig
-          const earthRemaining = digFrac > 0 ? digFrac : pop > 0.45 ? (pop - 0.45) / 0.55 : 0;
+          // Earth crack clearing during shovel dig (never on occupied merged tiles!)
+          const earthRemaining =
+            digFrac > 0 ? digFrac : !cell.occupant && pop > 0.45 ? (pop - 0.45) / 0.55 : 0;
           if (earthRemaining > 0.02) {
             ctx.fillStyle = INK_PALETTE.locked;
             ctx.globalAlpha = Math.min(0.86, earthRemaining * 0.9);
@@ -1567,6 +1568,13 @@ export class GameRenderer {
         if (isSelected) {
           this.drawCornerBrackets(ctx, x, y, cs, cs, state.time);
         }
+        // Snappy spring-pop on merged board units
+        if (cell.unlockPop > 0 && cell.digTimer <= 0) {
+          const popScale = 1 + Math.sin(cell.unlockPop * Math.PI) * 0.14;
+          ctx.translate(x + cs / 2, y + cs / 2);
+          ctx.scale(popScale, popScale);
+          ctx.translate(-(x + cs / 2), -(y + cs / 2));
+        }
         if (occ.type === 'soldier') {
           drawSoldierGlyph(
             ctx,
@@ -1762,7 +1770,7 @@ export class GameRenderer {
         let progress = -1;
         if (digTimer > 0) {
           progress = 1 - Math.min(1, digTimer / digDur);
-        } else if (cell.unlockPop > 0.05) {
+        } else if (!cell.occupant && cell.unlockPop > 0.05) {
           progress = 1 - cell.unlockPop;
         }
         if (progress >= 0) {
@@ -2840,6 +2848,7 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     state: GameState,
     drag: DragVisualState | null,
+    map: MapDef = MAP_HULAOGUAN,
   ): void {
     if (!drag) return;
     const L = this.layout;
@@ -2848,11 +2857,13 @@ export class GameRenderer {
 
     let targetPt = { x: drag.x, y: drag.y };
     let validHover = false;
+    let isShovelUnlock = false;
     if (drag.hover) {
       const p = previewDrop(state, 'bottom', drag.from, drag.hover);
       if (p.valid) {
         validHover = true;
         targetPt = locationCenter(L, drag.hover);
+        isShovelUnlock = drag.item.type === 'shovel' && p.action === 'unlock';
       }
     }
 
@@ -2899,6 +2910,31 @@ export class GameRenderer {
     ctx.lineWidth = 3.1;
     ctx.stroke();
     ctx.setLineDash([]);
+
+    // 4. Shovel excavation road-value preview pill (开垦 · 覆N格 / 开垦 · 后排)
+    if (isShovelUnlock && drag.hover?.zone === 'board') {
+      const cov = countRoadCoverage(map, 'bottom', drag.hover.c + 0.5, drag.hover.r + 0.5, 1.5);
+      const label = cov > 0 ? `开垦 · 覆${cov}格` : '开垦 · 后排';
+      const isHigh = cov >= 5;
+      ctx.font = '800 11.5px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+      const w = Math.max(72, ctx.measureText(label).width + 16);
+      const h = 21;
+      const px = Math.max(8, Math.min(L.width - w - 8, targetPt.x - w / 2));
+      const py = Math.max(L.board.y + 4, L.board.y + drag.hover.r * cs - h - 6);
+
+      ctx.fillStyle = 'rgba(26, 24, 22, 0.92)';
+      ctx.strokeStyle = isHigh ? '#f2b824' : 'rgba(232, 224, 198, 0.6)';
+      ctx.lineWidth = isHigh ? 1.6 : 1.15;
+      ctx.beginPath();
+      ctx.roundRect(px, py, w, h, 10.5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isHigh ? '#ffe27a' : '#f7f3e4';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + w / 2, py + h / 2 + 0.5);
+    }
 
     ctx.restore();
   }
