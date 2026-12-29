@@ -1,44 +1,53 @@
 import {
-  HERO_CD_MULT,
+  HERO_ASPD_MULT,
   HERO_DMG_MULT,
-  SINGLE_CHAR_DAMAGE,
-  SOLDIER_COOLDOWN_BY_LEVEL,
+  HERO_XP_THRESHOLDS,
+  SOLDIER_ASPD_BY_LEVEL,
   SOLDIER_DAMAGE_BY_LEVEL,
 } from './balance';
-import type { HeroRarity, SoldierKind } from './types';
+import type { SoldierKind } from './types';
 
 export interface SoldierStat {
   kind: SoldierKind;
-  range: number; // in cells
-  projSpeed: number; // cells/sec (0 = melee)
+  modeLabel: '单体' | '贯穿' | '范围';
+  range: number; // 攻击半径（格）
+  projSpeed: number; // 格/秒 (0 = 近战/瞬发)
   pierce: number;
-  cleaveRadius: number;
+  isAoeAll: boolean; // 骑：360° 同时攻击范围内所有敌人
   color: string;
 }
 
-export const SOLDIER_KINDS: SoldierKind[] = ['刀', '枪', '弓', '骑'];
+export const SOLDIER_KINDS: SoldierKind[] = ['刀', '弓', '枪', '骑'];
 
 export const SOLDIER_STATS: Record<SoldierKind, SoldierStat> = {
-  刀: { kind: '刀', range: 1.75, projSpeed: 0, pierce: 1, cleaveRadius: 0.85, color: '#1e1c1a' },
-  枪: { kind: '枪', range: 2.5, projSpeed: 10.5, pierce: 3, cleaveRadius: 0, color: '#1e1c1a' },
-  弓: { kind: '弓', range: 4.0, projSpeed: 11.5, pierce: 1, cleaveRadius: 0, color: '#1e1c1a' },
-  骑: { kind: '骑', range: 2.1, projSpeed: 0, pierce: 2, cleaveRadius: 0.7, color: '#1e1c1a' },
+  // 刀：半径 1.5 格（覆盖周围 3×3，放凸出格 (4,10) 恰好打 5 格路线），高伤单体
+  刀: { kind: '刀', modeLabel: '单体', range: 1.5, projSpeed: 0, pierce: 1, isAoeAll: false, color: '#1e1c1a' },
+  // 弓：大射程单体跟踪箭
+  弓: { kind: '弓', modeLabel: '单体', range: 3.5, projSpeed: 12.0, pierce: 1, isAoeAll: false, color: '#1e1c1a' },
+  // 枪：中程直线贯穿
+  枪: { kind: '枪', modeLabel: '贯穿', range: 2.35, projSpeed: 11.0, pierce: 3, isAoeAll: false, color: '#1e1c1a' },
+  // 骑：以自身为中心同时攻击周围所有敌人
+  骑: { kind: '骑', modeLabel: '范围', range: 1.85, projSpeed: 0, pierce: 99, isAoeAll: true, color: '#1e1c1a' },
 };
 
-function clampLvIdx(level: number): number {
+function clampSoldierIdx(level: number): number {
   return Math.max(0, Math.min(4, Math.floor(level) - 1));
 }
 
+function clampHeroIdx(level: number): number {
+  return Math.max(0, Math.min(2, Math.floor(level) - 1));
+}
+
 export function soldierDamage(kind: SoldierKind, level: number): number {
-  return SOLDIER_DAMAGE_BY_LEVEL[kind][clampLvIdx(level)];
+  return SOLDIER_DAMAGE_BY_LEVEL[kind][clampSoldierIdx(level)];
+}
+
+export function soldierAspd(kind: SoldierKind, level: number): number {
+  return SOLDIER_ASPD_BY_LEVEL[kind][clampSoldierIdx(level)];
 }
 
 export function soldierCooldown(kind: SoldierKind, level: number): number {
-  return SOLDIER_COOLDOWN_BY_LEVEL[kind][clampLvIdx(level)];
-}
-
-export function singleCharDamage(level: number): number {
-  return SINGLE_CHAR_DAMAGE[clampLvIdx(level)];
+  return 1 / soldierAspd(kind, level);
 }
 
 export interface HeroRecipe {
@@ -46,30 +55,32 @@ export interface HeroRecipe {
   right: string;
   name: string;
   rarity: 'gold' | 'purple';
+  modeLabel: '单体' | '范围' | '辅助';
   baseDamage: number;
-  cooldown: number;
-  range: number;
+  baseAspd: number; // 次/秒
+  range: number; // 攻击半径（格，以 2×1 中心为圆心）
+  isAoeBasic?: boolean; // 普攻是否为范围斩击（如关平、关羽）
   skillId: string;
   skillName: string;
   skillCd: number;
 }
 
 export const HERO_RECIPES: HeroRecipe[] = [
-  // 6 位金框核心名将（1 级 7–11，5 级 62–97，大招约 140–340，贴合实机第 13–18 波跳字）
-  { left: '赵', right: '云', name: '赵云', rarity: 'gold', baseDamage: 9, cooldown: 0.62, range: 2.9, skillId: 'zhaoyun', skillName: '七进七出', skillCd: 6.0 },
-  { left: '关', right: '羽', name: '关羽', rarity: 'gold', baseDamage: 11, cooldown: 0.82, range: 2.7, skillId: 'guanyu', skillName: '青龙斩', skillCd: 6.4 },
-  { left: '张', right: '飞', name: '张飞', rarity: 'gold', baseDamage: 9, cooldown: 0.72, range: 2.5, skillId: 'zhangfei', skillName: '当阳爆喝', skillCd: 6.0 },
-  { left: '黄', right: '忠', name: '黄忠', rarity: 'gold', baseDamage: 8, cooldown: 0.72, range: 4.6, skillId: 'huangzhong', skillName: '烈焰神箭', skillCd: 6.8 },
-  { left: '刘', right: '备', name: '刘备', rarity: 'gold', baseDamage: 7, cooldown: 0.76, range: 3.1, skillId: 'liubei', skillName: '仁德号令', skillCd: 7.2 },
-  { left: '马', right: '超', name: '马超', rarity: 'gold', baseDamage: 8, cooldown: 0.56, range: 2.8, skillId: 'machao', skillName: '锦骑突袭', skillCd: 5.8 },
+  // 6 位金框名将（满级 3 级）
+  { left: '赵', right: '云', name: '赵云', rarity: 'gold', modeLabel: '范围', baseDamage: 9.0, baseAspd: 1.45, range: 2.6, skillId: 'zhaoyun', skillName: '七进七出', skillCd: 5.5 },
+  { left: '关', right: '羽', name: '关羽', rarity: 'gold', modeLabel: '范围', baseDamage: 11.0, baseAspd: 1.05, range: 2.5, isAoeBasic: true, skillId: 'guanyu', skillName: '青龙斩', skillCd: 6.0 },
+  { left: '张', right: '飞', name: '张飞', rarity: 'gold', modeLabel: '范围', baseDamage: 9.0, baseAspd: 1.15, range: 2.35, isAoeBasic: true, skillId: 'zhangfei', skillName: '当阳爆喝', skillCd: 5.8 },
+  { left: '黄', right: '忠', name: '黄忠', rarity: 'gold', modeLabel: '范围', baseDamage: 8.5, baseAspd: 1.25, range: 4.1, skillId: 'huangzhong', skillName: '烈焰神箭', skillCd: 6.2 },
+  { left: '刘', right: '备', name: '刘备', rarity: 'gold', modeLabel: '辅助', baseDamage: 7.5, baseAspd: 1.15, range: 2.8, skillId: 'liubei', skillName: '仁德号令', skillCd: 6.8 },
+  { left: '马', right: '超', name: '马超', rarity: 'gold', modeLabel: '单体', baseDamage: 9.5, baseAspd: 1.35, range: 2.55, skillId: 'machao', skillName: '锦骑突袭', skillCd: 5.8 },
 
-  // 6 位紫框次级名将
-  { left: '关', right: '平', name: '关平', rarity: 'purple', baseDamage: 6, cooldown: 0.78, range: 2.4, skillId: 'guanping', skillName: '拖刀斩', skillCd: 6.5 },
-  { left: '关', right: '兴', name: '关兴', rarity: 'purple', baseDamage: 5, cooldown: 0.62, range: 2.5, skillId: 'guanxing', skillName: '疾风刺', skillCd: 6.0 },
-  { left: '张', right: '苞', name: '张苞', rarity: 'purple', baseDamage: 6, cooldown: 0.74, range: 2.4, skillId: 'zhangbao', skillName: '蛇矛震', skillCd: 6.5 },
-  { left: '张', right: '翼', name: '张翼', rarity: 'purple', baseDamage: 6, cooldown: 0.72, range: 2.7, skillId: 'zhangyi', skillName: '稳阵剑', skillCd: 6.5 },
-  { left: '黄', right: '盖', name: '黄盖', rarity: 'purple', baseDamage: 5, cooldown: 0.78, range: 2.5, skillId: 'huanggai', skillName: '火攻', skillCd: 6.8 },
-  { left: '黄', right: '祖', name: '黄祖', rarity: 'purple', baseDamage: 5, cooldown: 0.74, range: 3.8, skillId: 'huangzu', skillName: '乱箭', skillCd: 6.5 },
+  // 6 位紫框名将（关平对齐视频 02:30 tooltip：攻击力 7.00、攻速 1.00、范围）
+  { left: '关', right: '平', name: '关平', rarity: 'purple', modeLabel: '范围', baseDamage: 7.0, baseAspd: 1.0, range: 2.4, isAoeBasic: true, skillId: 'guanping', skillName: '三尖刀气', skillCd: 6.0 },
+  { left: '关', right: '兴', name: '关兴', rarity: 'purple', modeLabel: '范围', baseDamage: 6.5, baseAspd: 1.25, range: 2.4, skillId: 'guanxing', skillName: '疾风刺', skillCd: 5.8 },
+  { left: '张', right: '苞', name: '张苞', rarity: 'purple', modeLabel: '范围', baseDamage: 7.0, baseAspd: 1.05, range: 2.3, isAoeBasic: true, skillId: 'zhangbao', skillName: '蛇矛震', skillCd: 6.2 },
+  { left: '张', right: '翼', name: '张翼', rarity: 'purple', modeLabel: '单体', baseDamage: 6.8, baseAspd: 1.15, range: 2.55, skillId: 'zhangyi', skillName: '稳阵剑', skillCd: 6.2 },
+  { left: '黄', right: '盖', name: '黄盖', rarity: 'purple', modeLabel: '范围', baseDamage: 6.5, baseAspd: 1.05, range: 2.4, skillId: 'huanggai', skillName: '苦肉火攻', skillCd: 6.4 },
+  { left: '黄', right: '祖', name: '黄祖', rarity: 'purple', modeLabel: '范围', baseDamage: 6.0, baseAspd: 1.15, range: 3.4, skillId: 'huangzu', skillName: '江夏乱箭', skillCd: 6.2 },
 ];
 
 const RECIPE_MAP = new Map<string, HeroRecipe>();
@@ -89,7 +100,7 @@ for (const r of HERO_RECIPES) {
 export const HERO_CHAR_POOL: { char: string; weight: number }[] = Array.from(ALL_HERO_CHARS).map(
   (char) => ({
     char,
-    weight: GOLD_CHARS.has(char) ? 2.2 : 1.0,
+    weight: GOLD_CHARS.has(char) ? 2.0 : 1.1,
   }),
 );
 
@@ -97,53 +108,33 @@ export function isGoldHeroChar(char: string): boolean {
   return GOLD_CHARS.has(char);
 }
 
-export interface ResolvedHero {
-  name: string;
-  rarity: HeroRarity;
-  baseDamage: number;
-  cooldown: number;
-  range: number;
-  skillId: string | null;
-  skillCd: number;
-}
-
-export function resolveHeroPair(left: string, right: string): ResolvedHero {
-  const recipe = RECIPE_MAP.get(left + right);
-  if (recipe) {
-    return {
-      name: recipe.name,
-      rarity: recipe.rarity,
-      baseDamage: recipe.baseDamage,
-      cooldown: recipe.cooldown,
-      range: recipe.range,
-      skillId: recipe.skillId,
-      skillCd: recipe.skillCd,
-    };
-  }
-  // 任意错拼生成蓝框杂牌将（如 刘云、马祖），只拿小木棍平 A
-  return {
-    name: left + right,
-    rarity: 'blue',
-    baseDamage: 2.2,
-    cooldown: 0.92,
-    range: 2.0,
-    skillId: null,
-    skillCd: 999,
-  };
-}
-
-export function heroDamage(baseDamage: number, level: number): number {
-  return Math.max(1, Math.round(baseDamage * HERO_DMG_MULT[clampLvIdx(level)]));
-}
-
-export function heroCooldown(baseCooldown: number, level: number): number {
-  return baseCooldown * HERO_CD_MULT[clampLvIdx(level)];
-}
-
-export function heroLevel(leftLevel: number, rightLevel: number): number {
-  return Math.max(leftLevel, rightLevel);
+/** 仅合法三国名将配方可合体；错拼（如「马云」）返回 null，两字继续睡觉不攻击 */
+export function resolveHeroPair(left: string, right: string): HeroRecipe | null {
+  return RECIPE_MAP.get(left + right) ?? null;
 }
 
 export function getHeroRecipe(name: string): HeroRecipe | undefined {
   return RECIPE_MAP.get(name);
+}
+
+/** 查询单个金字能合成的武将列表（用于选中单字时提示） */
+export function getRecipesForChar(char: string): HeroRecipe[] {
+  return HERO_RECIPES.filter((r) => r.left === char || r.right === char);
+}
+
+export function heroDamage(baseDamage: number, level: number): number {
+  return Number((baseDamage * HERO_DMG_MULT[clampHeroIdx(level)]).toFixed(2));
+}
+
+export function heroAspd(baseAspd: number, level: number): number {
+  return Number((baseAspd * HERO_ASPD_MULT[clampHeroIdx(level)]).toFixed(2));
+}
+
+export function heroCooldown(baseAspd: number, level: number): number {
+  return 1 / heroAspd(baseAspd, level);
+}
+
+export function heroNextXp(level: number): number | null {
+  if (level >= 3) return null;
+  return HERO_XP_THRESHOLDS[Math.max(0, level - 1)];
 }

@@ -1,9 +1,18 @@
-import { BOARD_COLS, BOARD_ROWS } from '../core/constants';
+import { BOARD_COLS, BOARD_ROWS, MAX_HERO_LEVEL, MAX_SOLDIER_LEVEL } from '../core/constants';
 import { getCell, previewDrop } from '../core/engine';
-import { MAP_JULU, samplePath, type MapDef } from '../core/maps';
+import { getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
 import type { BenchItem, DragLocation, GameState, HeroUnit } from '../core/types';
-import { heroLevel } from '../core/units';
-import { cellToScreen, computeLayout, type BoardLayout } from './layout';
+import {
+  getHeroRecipe,
+  getRecipesForChar,
+  heroAspd,
+  heroDamage,
+  heroNextXp,
+  SOLDIER_STATS,
+  soldierAspd,
+  soldierDamage,
+} from '../core/units';
+import { cellToScreen, computeLayout, locationCenter, type BoardLayout } from './layout';
 import {
   drawAdouGoal,
   drawBunIcon,
@@ -23,6 +32,18 @@ export interface DragVisualState {
   x: number;
   y: number;
   hover: DragLocation | null;
+}
+
+export interface SelectedBoardUnit {
+  c: number;
+  r: number;
+}
+
+export interface UnitInspectInfo {
+  title: string;
+  badge: string;
+  lines: string[];
+  accent: string;
 }
 
 export class GameRenderer {
@@ -54,7 +75,7 @@ export class GameRenderer {
     if (this.bgW !== w || this.bgH !== h) {
       this.bgW = w;
       this.bgH = h;
-      this.bgCache = this.buildBgCache(w, h, MAP_JULU);
+      this.bgCache = this.buildBgCache(w, h, MAP_HULAOGUAN);
     }
     return this.layout;
   }
@@ -74,71 +95,35 @@ export class GameRenderer {
     // 宣纸细微颗粒
     ctx.fillStyle = 'rgba(110, 95, 75, 0.04)';
     for (let i = 0; i < 420; i++) {
-      const px = ((i * 197.3) % w + w) % w;
-      const py = ((i * 353.7) % h + h) % h;
+      const px = (((i * 197.3) % w) + w) % w;
+      const py = (((i * 353.7) % h) + h) % h;
       ctx.fillRect(px, py, 1.5, 1.5);
     }
 
-    // 顶部水墨远山（巨鹿主题）
+    // 顶部水墨远山
     const topY = this.layout.headerHeight;
-    ctx.fillStyle = 'rgba(130, 120, 102, 0.14)';
+    ctx.fillStyle = 'rgba(130, 120, 102, 0.13)';
     ctx.beginPath();
     ctx.moveTo(0, topY);
-    ctx.lineTo(w * 0.16, topY - 46);
+    ctx.lineTo(w * 0.16, topY - 40);
     ctx.lineTo(w * 0.34, topY - 14);
-    ctx.lineTo(w * 0.56, topY - 58);
-    ctx.lineTo(w * 0.78, topY - 22);
-    ctx.lineTo(w * 0.94, topY - 44);
-    ctx.lineTo(w, topY - 28);
+    ctx.lineTo(w * 0.56, topY - 50);
+    ctx.lineTo(w * 0.78, topY - 20);
+    ctx.lineTo(w * 0.94, topY - 38);
+    ctx.lineTo(w, topY - 24);
     ctx.lineTo(w, topY);
     ctx.closePath();
     ctx.fill();
 
-    // 远山飞鸟
-    ctx.strokeStyle = 'rgba(90, 82, 70, 0.45)';
-    ctx.lineWidth = 1.4;
-    const drawBird = (bx: number, by: number, s: number) => {
-      ctx.beginPath();
-      ctx.moveTo(bx - s, by + s * 0.3);
-      ctx.quadraticCurveTo(bx - s * 0.4, by - s * 0.4, bx, by);
-      ctx.quadraticCurveTo(bx + s * 0.4, by - s * 0.4, bx + s, by + s * 0.3);
-      ctx.stroke();
-    };
-    drawBird(w * 0.19, topY - 52, 8);
-    drawBird(w * 0.25, topY - 38, 6);
-
-    // 右上角极简「巨鹿」剪影
-    ctx.save();
-    ctx.translate(w - 28, topY - 12);
-    ctx.fillStyle = 'rgba(115, 100, 84, 0.42)';
-    ctx.beginPath();
-    ctx.ellipse(0, -10, 10, 5.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillRect(-8, -6, 2.2, 10);
-    ctx.fillRect(5, -6, 2.2, 10);
-    ctx.beginPath();
-    ctx.moveTo(-6, -13);
-    ctx.lineTo(-10, -24);
-    ctx.lineTo(-14, -22);
-    ctx.lineTo(-11, -18);
-    ctx.lineTo(-3, -12);
-    ctx.closePath();
-    ctx.fill();
-    // 鹿角
-    ctx.strokeStyle = 'rgba(115, 100, 84, 0.5)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(-10, -24);
-    ctx.lineTo(-13, -31);
-    ctx.moveTo(-10, -24);
-    ctx.lineTo(-6, -30);
-    ctx.stroke();
-    ctx.restore();
-
     return off;
   }
 
-  public render(state: GameState, drag: DragVisualState | null, map: MapDef = MAP_JULU): void {
+  public render(
+    state: GameState,
+    drag: DragVisualState | null,
+    selected: SelectedBoardUnit | null,
+    map: MapDef = MAP_HULAOGUAN,
+  ): void {
     const ctx = this.ctx;
     const L = this.layout;
 
@@ -157,16 +142,23 @@ export class GameRenderer {
 
     this.drawBoardCells(ctx, state, map, drag);
     this.drawCenterDivider(ctx, state, L);
-    this.drawUnitsAndHeroes(ctx, state, drag);
+    this.drawUnitsAndHeroes(ctx, state, drag, selected);
+    this.drawAdouUnits(ctx, state, map);
     this.drawEnemies(ctx, state, map);
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
+    this.drawRangeIndicator(ctx, state, drag, selected);
+    this.drawDragGuides(ctx, state, drag);
     this.drawFloatingTexts(ctx, state);
-    this.drawGoalBubbles(ctx, state);
+    this.drawGoalBubbles(ctx, state, map);
     this.drawBench(ctx, state, drag);
 
     if (drag) {
-      this.drawDraggedItem(ctx, drag);
+      this.drawDraggedItem(ctx, drag, state.time);
+    }
+
+    if (state.banner) {
+      this.drawHeroBanner(ctx, state);
     }
 
     if (state.toast) {
@@ -185,53 +177,34 @@ export class GameRenderer {
     const L = this.layout;
     const cs = L.cellSize;
 
-    // 棋盘底框阴影
-    ctx.fillStyle = 'rgba(40, 32, 24, 0.12)';
-    ctx.fillRect(L.board.x + 2, L.board.y + 3, L.board.w, L.board.h);
-
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
         const cell = state.cells[r][c];
+        if (cell.kind === 'void') continue;
         const x = L.board.x + c * cs;
         const y = L.board.y + r * cs;
 
         if (cell.kind === 'road') {
           ctx.fillStyle = map.palette.road;
           ctx.fillRect(x, y, cs, cs);
-          // 轻微石砖缝
-          ctx.strokeStyle = 'rgba(110, 92, 72, 0.25)';
+          ctx.strokeStyle = 'rgba(130, 120, 108, 0.24)';
           ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(x, y + cs * 0.5);
-          ctx.lineTo(x + cs, y + cs * 0.5);
-          ctx.moveTo(x + cs * 0.5, y);
-          ctx.lineTo(x + cs * 0.5, y + cs * 0.5);
-          ctx.stroke();
+          ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
 
           if (cell.isSpawn) {
-            this.drawSpawnRock(ctx, x + cs / 2, y + cs / 2, cs);
+            this.drawSpawnGate(ctx, x + cs / 2, y + cs / 2, cs, cell.owner === 'top');
           }
         } else if (cell.kind === 'locked') {
+          // 原版黑灰色未开发阵地
           ctx.fillStyle = map.palette.locked;
           ctx.fillRect(x, y, cs, cs);
           ctx.fillStyle = 'rgba(255,255,255,0.08)';
-          ctx.fillRect(x + 2, y + 2, cs - 4, 3);
-          ctx.strokeStyle = 'rgba(42, 58, 46, 0.55)';
+          ctx.fillRect(x + 2, y + 2, cs - 4, 2.5);
+          ctx.fillStyle = 'rgba(0,0,0,0.12)';
+          ctx.fillRect(x + 2, y + cs - 4, cs - 4, 2.5);
+          ctx.strokeStyle = 'rgba(34, 38, 40, 0.65)';
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
-          // 极简草丛纹理
-          ctx.strokeStyle = 'rgba(54, 76, 58, 0.38)';
-          ctx.lineWidth = 1.2;
-          const gx = x + cs * 0.28 + ((c * 7 + r * 3) % 5);
-          const gy = y + cs * 0.62;
-          ctx.beginPath();
-          ctx.moveTo(gx, gy);
-          ctx.lineTo(gx - 3, gy - 6);
-          ctx.moveTo(gx, gy);
-          ctx.lineTo(gx + 1, gy - 7);
-          ctx.moveTo(gx, gy);
-          ctx.lineTo(gx + 4, gy - 5);
-          ctx.stroke();
         } else {
           const pop = cell.unlockPop;
           ctx.save();
@@ -243,13 +216,13 @@ export class GameRenderer {
           }
           ctx.fillStyle = map.palette.unlocked;
           ctx.fillRect(x, y, cs, cs);
-          ctx.strokeStyle = 'rgba(70, 62, 52, 0.45)';
+          ctx.strokeStyle = 'rgba(65, 62, 58, 0.42)';
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
           ctx.restore();
         }
 
-        // 拖拽目标高亮
+        // 拖拽时的合法目标高亮（对齐视频：空位淡黄框 + 「+」，合体/升级高亮）
         if (drag && cell.owner === 'bottom') {
           const isHover =
             drag.hover?.zone === 'board' && drag.hover.c === c && drag.hover.r === r;
@@ -258,153 +231,217 @@ export class GameRenderer {
             if (p.fuseRarity) {
               ctx.fillStyle =
                 p.fuseRarity === 'gold'
-                  ? 'rgba(245, 184, 46, 0.36)'
-                  : p.fuseRarity === 'purple'
-                    ? 'rgba(156, 91, 232, 0.32)'
-                    : 'rgba(74, 143, 231, 0.28)';
+                  ? 'rgba(245, 184, 46, 0.34)'
+                  : 'rgba(156, 91, 232, 0.3)';
             } else if (p.action === 'merge' || p.action === 'unlock') {
-              ctx.fillStyle = 'rgba(72, 187, 120, 0.32)';
+              ctx.fillStyle = 'rgba(72, 187, 120, 0.3)';
             } else {
-              ctx.fillStyle = 'rgba(30, 28, 26, 0.12)';
+              ctx.fillStyle = 'rgba(245, 210, 90, 0.24)';
             }
             ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-          } else if (p.valid && (p.action === 'merge' || p.action === 'unlock' || p.fuseRarity === 'gold')) {
-            ctx.strokeStyle =
-              p.fuseRarity === 'gold'
-                ? 'rgba(230, 161, 23, 0.85)'
-                : p.action === 'unlock'
-                  ? 'rgba(230, 184, 66, 0.7)'
-                  : 'rgba(56, 161, 105, 0.8)';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
+          } else if (p.valid) {
+            if (p.fuseRarity === 'gold' || p.fuseRarity === 'purple') {
+              ctx.strokeStyle =
+                p.fuseRarity === 'gold'
+                  ? 'rgba(230, 161, 23, 0.9)'
+                  : 'rgba(147, 51, 234, 0.85)';
+              ctx.lineWidth = 2.2;
+              ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
+            } else if (p.action === 'merge' || p.action === 'unlock') {
+              ctx.strokeStyle =
+                p.action === 'unlock'
+                  ? 'rgba(245, 196, 66, 0.78)'
+                  : 'rgba(56, 161, 105, 0.85)';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
+            } else if (p.action === 'move' && !cell.occupant && drag.from.zone === 'bench') {
+              ctx.strokeStyle = 'rgba(230, 192, 86, 0.65)';
+              ctx.lineWidth = 1.6;
+              ctx.strokeRect(x + 2, y + 2, cs - 4, cs - 4);
+              ctx.strokeStyle = 'rgba(180, 150, 70, 0.55)';
+              ctx.lineWidth = 1.4;
+              const cx = x + cs / 2;
+              const cy = y + cs / 2;
+              ctx.beginPath();
+              ctx.moveTo(cx - 4, cy);
+              ctx.lineTo(cx + 4, cy);
+              ctx.moveTo(cx, cy - 4);
+              ctx.lineTo(cx, cy + 4);
+              ctx.stroke();
+            }
           }
         }
       }
     }
 
-    // 路与地格之间的粗墨边
+    // 出怪口旁路径方向小箭头（对齐原版橙色前进方向标识）
+    this.drawRoadChevrons(ctx, map, L);
+
+    // 阵地与道路、以及非 void 外轮廓的粗墨边
     ctx.strokeStyle = '#1e1c1a';
     ctx.lineWidth = 2;
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
         const cur = state.cells[r][c];
-        if (cur.kind === 'road') continue;
+        if (cur.kind === 'void') continue;
         const x = L.board.x + c * cs;
         const y = L.board.y + r * cs;
-        if (r > 0 && state.cells[r - 1][c].kind === 'road') {
+
+        const isEdge = (nr: number, nc: number) => {
+          if (nr < 0 || nr >= BOARD_ROWS || nc < 0 || nc >= BOARD_COLS) return true;
+          const nb = state.cells[nr][nc];
+          if (nb.kind === 'void') return true;
+          return (cur.kind === 'road') !== (nb.kind === 'road');
+        };
+
+        if (isEdge(r - 1, c)) {
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + cs, y); ctx.stroke();
         }
-        if (r < BOARD_ROWS - 1 && state.cells[r + 1][c].kind === 'road') {
+        if (isEdge(r + 1, c)) {
           ctx.beginPath(); ctx.moveTo(x, y + cs); ctx.lineTo(x + cs, y + cs); ctx.stroke();
         }
-        if (c > 0 && state.cells[r][c - 1].kind === 'road') {
+        if (isEdge(r, c - 1)) {
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + cs); ctx.stroke();
         }
-        if (c < BOARD_COLS - 1 && state.cells[r][c + 1].kind === 'road') {
+        if (isEdge(r, c + 1)) {
           ctx.beginPath(); ctx.moveTo(x + cs, y); ctx.lineTo(x + cs, y + cs); ctx.stroke();
         }
       }
     }
-
-    // 棋盘外框
-    ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2.6;
-    ctx.strokeRect(L.board.x, L.board.y, L.board.w, L.board.h);
   }
 
-  private drawSpawnRock(ctx: CanvasRenderingContext2D, cx: number, cy: number, cs: number): void {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.fillStyle = '#3c3c3a';
-    ctx.strokeStyle = '#141413';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-cs * 0.36, cs * 0.28);
-    ctx.lineTo(-cs * 0.28, -cs * 0.16);
-    ctx.lineTo(-cs * 0.08, -cs * 0.34);
-    ctx.lineTo(cs * 0.14, -cs * 0.22);
-    ctx.lineTo(cs * 0.36, -cs * 0.06);
-    ctx.lineTo(cs * 0.34, cs * 0.28);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    // 洞口阴影
-    ctx.fillStyle = '#161616';
-    ctx.beginPath();
-    ctx.ellipse(0, cs * 0.12, cs * 0.15, cs * 0.12, 0, Math.PI, 0);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  /** 沿 top/bottom 所有共享边自动绘制锯齿石块楚河汉界 */
-  private drawCenterDivider(ctx: CanvasRenderingContext2D, state: GameState, L: BoardLayout): void {
+  private drawRoadChevrons(ctx: CanvasRenderingContext2D, map: MapDef, L: BoardLayout): void {
     const cs = L.cellSize;
     ctx.save();
-    ctx.strokeStyle = '#4f4a45';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(218, 128, 42, 0.72)';
+    ctx.lineWidth = 2;
     ctx.lineCap = 'round';
-    for (let r = 0; r < BOARD_ROWS; r++) {
-      for (let c = 0; c < BOARD_COLS; c++) {
-        const cur = state.cells[r][c];
-        const x = L.board.x + c * cs;
-        const y = L.board.y + r * cs;
-        if (r < BOARD_ROWS - 1 && state.cells[r + 1][c].owner !== cur.owner) {
-          ctx.beginPath();
-          ctx.moveTo(x, y + cs);
-          ctx.lineTo(x + cs, y + cs);
-          ctx.stroke();
-          // 小碎石点缀
-          ctx.fillStyle = '#756f67';
-          ctx.fillRect(x + cs * 0.15, y + cs - 3, cs * 0.24, 5);
-          ctx.fillRect(x + cs * 0.58, y + cs - 2, cs * 0.22, 4);
-        }
-        if (c < BOARD_COLS - 1 && state.cells[r][c + 1].owner !== cur.owner) {
-          ctx.beginPath();
-          ctx.moveTo(x + cs, y);
-          ctx.lineTo(x + cs, y + cs);
-          ctx.stroke();
-          ctx.fillStyle = '#756f67';
-          ctx.fillRect(x + cs - 3, y + cs * 0.2, 5, cs * 0.24);
-          ctx.fillRect(x + cs - 2, y + cs * 0.62, 4, cs * 0.22);
-        }
+    ctx.lineJoin = 'round';
+
+    for (const side of ['top', 'bottom'] as const) {
+      const path = getPath(map, side);
+      const a = path[1];
+      const b = path[2];
+      const ang = Math.atan2(b.r - a.r, b.c - a.c);
+      const sp = cellToScreen(L, a.c + 0.5, a.r + 0.5);
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.rotate(ang);
+      for (const ox of [-cs * 0.12, cs * 0.12]) {
+        ctx.beginPath();
+        ctx.moveTo(ox - cs * 0.1, -cs * 0.14);
+        ctx.lineTo(ox + cs * 0.08, 0);
+        ctx.lineTo(ox - cs * 0.1, cs * 0.14);
+        ctx.stroke();
       }
+      ctx.restore();
     }
     ctx.restore();
+  }
+
+  private drawSpawnGate(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    cs: number,
+    isTop: boolean,
+  ): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    // 尖刺木栅/石门出怪口
+    ctx.fillStyle = '#4a3d33';
+    ctx.strokeStyle = '#181512';
+    ctx.lineWidth = 1.8;
+    const h = cs * 0.28;
+    const w = cs * 0.76;
+    ctx.fillRect(-w / 2, isTop ? 0 : -h, w, h);
+    ctx.strokeRect(-w / 2, isTop ? 0 : -h, w, h);
+
+    // 木栅尖刺
+    const dir = isTop ? -1 : 1;
+    const baseY = isTop ? 0 : 0;
+    ctx.fillStyle = '#735843';
+    for (let i = -2; i <= 2; i++) {
+      const sx = i * cs * 0.14;
+      ctx.beginPath();
+      ctx.moveTo(sx - cs * 0.05, baseY);
+      ctx.lineTo(sx, baseY + dir * cs * 0.22);
+      ctx.lineTo(sx + cs * 0.05, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** 双方半场之间的尖刺石墙分界线 */
+  private drawCenterDivider(ctx: CanvasRenderingContext2D, state: GameState, L: BoardLayout): void {
+    const cs = L.cellSize;
+    const midY = L.board.y + (BOARD_ROWS / 2) * cs;
+    ctx.save();
+    ctx.fillStyle = '#4f4c48';
+    ctx.strokeStyle = '#1e1c1a';
+    ctx.lineWidth = 2;
+    ctx.fillRect(L.board.x, midY - 3.5, L.board.w, 7);
+    ctx.strokeRect(L.board.x, midY - 3.5, L.board.w, 7);
+
+    // 墙面锯齿石块
+    ctx.fillStyle = '#74706a';
+    for (let i = 0; i < BOARD_COLS * 2; i++) {
+      const sx = L.board.x + i * (cs * 0.5) + 4;
+      ctx.beginPath();
+      ctx.moveTo(sx, midY - 3.5);
+      ctx.lineTo(sx + cs * 0.18, midY - 7);
+      ctx.lineTo(sx + cs * 0.36, midY - 3.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+    void state;
   }
 
   private drawUnitsAndHeroes(
     ctx: CanvasRenderingContext2D,
     state: GameState,
     drag: DragVisualState | null,
+    selected: SelectedBoardUnit | null,
   ): void {
     const L = this.layout;
     const cs = L.cellSize;
 
-    // 单格单位（兵种 / 单字武将）
+    // 单格单位（兵种 / 睡觉的单字金将）
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
         const cell = state.cells[r][c];
+        const occ = cell.occupant;
+        if (!occ || occ.type === 'heroRef') continue;
         const x = L.board.x + c * cs;
         const y = L.board.y + r * cs;
 
-        if (cell.isGoal) {
-          const s = state.sides[cell.owner];
-          drawAdouGoal(ctx, x + cs / 2, y + cs / 2, cs, s.hearts, s.maxHearts, s.goalHitFlash, s.dangerPulse, true);
-          continue;
-        }
-
-        const occ = cell.occupant;
-        if (!occ || occ.type === 'heroRef') continue;
         const isDraggedSrc =
           drag?.from.zone === 'board' && drag.from.c === c && drag.from.r === r;
+        const isSelected = !drag && selected?.c === c && selected?.r === r;
+
         ctx.save();
         if (isDraggedSrc) ctx.globalAlpha = 0.28;
+        if (isSelected) {
+          this.drawCornerBrackets(ctx, x, y, cs, cs);
+        }
         if (occ.type === 'soldier') {
-          drawSoldierGlyph(ctx, x + cs / 2, y + cs / 2, cs, occ.kind, occ.level, occ.morph, occ.aimAngle);
+          drawSoldierGlyph(
+            ctx,
+            x + cs / 2,
+            y + cs / 2,
+            cs,
+            occ.kind,
+            occ.level,
+            occ.morph,
+            occ.aimAngle,
+          );
           drawLevelBadge(ctx, x, y, cs, occ.level);
         } else if (occ.type === 'heroChar') {
-          drawHeroCharGlyph(ctx, x + cs / 2, y + cs / 2, cs, occ.char, occ.morph);
-          drawLevelBadge(ctx, x, y, cs, occ.level);
+          drawHeroCharGlyph(ctx, x + cs / 2, y + cs / 2, cs, occ.char, true, state.time);
+          drawLevelBadge(ctx, x, y, cs, occ.level, '#8d5d10');
         }
         ctx.restore();
       }
@@ -412,7 +449,12 @@ export class GameRenderer {
 
     // 2×1 合体武将
     for (const h of state.heroes.values()) {
-      this.drawHeroUnit(ctx, h, drag);
+      const isSelected =
+        !drag &&
+        selected !== null &&
+        selected.r === h.r &&
+        (selected.c === h.c || selected.c === h.c + 1);
+      this.drawHeroUnit(ctx, h, drag, isSelected);
     }
   }
 
@@ -420,13 +462,14 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     h: HeroUnit,
     drag: DragVisualState | null,
+    isSelected: boolean,
   ): void {
     const L = this.layout;
     const cs = L.cellSize;
-    const x = L.board.x + h.c * cs + 2;
-    const y = L.board.y + h.r * cs + 2;
-    const w = cs * 2 - 4;
-    const hPx = cs - 4;
+    const x = L.board.x + h.c * cs + 1.5;
+    const y = L.board.y + h.r * cs + 1.5;
+    const w = cs * 2 - 3;
+    const hPx = cs - 3;
     const pal = heroBorderColors(h.rarity);
 
     const draggingLeft =
@@ -437,39 +480,23 @@ export class GameRenderer {
     ctx.save();
     ctx.fillStyle = pal.bg;
     ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = h.skillFlash > 0 ? 18 : 6;
+    ctx.shadowBlur = h.skillFlash > 0 ? 18 : 9;
     ctx.beginPath();
     ctx.roundRect(x, y, w, hPx, 4);
     ctx.fill();
     ctx.shadowBlur = 0;
 
     ctx.strokeStyle = pal.outer;
-    ctx.lineWidth = h.rarity === 'gold' ? 3 : 2.4;
+    ctx.lineWidth = h.rarity === 'gold' ? 3 : 2.6;
     ctx.stroke();
 
-    // 技能充能细条（金/紫）
-    if (h.skillId) {
-      const ratio = Math.max(0, Math.min(1, 1 - h.skillTimer / h.skillCd));
-      ctx.fillStyle = 'rgba(0,0,0,0.08)';
-      ctx.fillRect(x + 4, y + hPx - 5, w - 8, 2.8);
-      ctx.fillStyle = pal.outer;
-      ctx.fillRect(x + 4, y + hPx - 5, (w - 8) * ratio, 2.8);
-    }
-
-    // 蓝框杂牌将：中间画一根小木棍体现喜剧感
-    if (h.rarity === 'blue') {
-      ctx.save();
-      ctx.translate(x + w / 2, y + hPx / 2);
-      ctx.rotate(-0.35 + h.morph * 0.6);
-      ctx.strokeStyle = '#7c4d21';
-      ctx.lineWidth = 3.2;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, hPx * 0.34);
-      ctx.lineTo(0, -hPx * 0.32);
-      ctx.stroke();
-      ctx.restore();
-    }
+    // 底部经验条（满级显示满格亮条）
+    const nextXp = heroNextXp(h.level);
+    const xpRatio = nextXp === null ? 1 : Math.max(0, Math.min(1, h.xp / nextXp));
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(x + 4, y + hPx - 4.5, w - 8, 2.5);
+    ctx.fillStyle = pal.outer;
+    ctx.fillRect(x + 4, y + hPx - 4.5, (w - 8) * xpRatio, 2.5);
 
     const scale = 1 + h.morph * 0.08 + h.skillFlash * 0.08;
     ctx.font = `bold ${Math.round(cs * 0.66)}px ${CALLIGRAPHY}`;
@@ -478,21 +505,47 @@ export class GameRenderer {
     ctx.fillStyle = pal.text;
 
     ctx.save();
-    ctx.translate(x + cs * 0.5 - 2, y + hPx * 0.5 + 1);
+    ctx.translate(x + cs * 0.5 - 1.5, y + hPx * 0.5 + 1);
     ctx.scale(scale, scale);
     if (draggingLeft) ctx.globalAlpha = 0.25;
     ctx.fillText(h.leftChar, 0, 0);
     ctx.restore();
 
     ctx.save();
-    ctx.translate(x + cs * 1.5 - 2, y + hPx * 0.5 + 1);
+    ctx.translate(x + cs * 1.5 - 1.5, y + hPx * 0.5 + 1);
     ctx.scale(scale, scale);
     if (draggingRight) ctx.globalAlpha = 0.25;
     ctx.fillText(h.rightChar, 0, 0);
     ctx.restore();
 
-    drawLevelBadge(ctx, x + cs - 2, y - 2, cs, heroLevel(h.leftLevel, h.rightLevel));
+    drawLevelBadge(ctx, x + cs - 1.5, y - 1.5, cs, h.level, pal.text);
+
+    if (isSelected) {
+      this.drawCornerBrackets(ctx, L.board.x + h.c * cs, L.board.y + h.r * cs, cs * 2, cs);
+    }
     ctx.restore();
+  }
+
+  private drawAdouUnits(ctx: CanvasRenderingContext2D, state: GameState, map: MapDef): void {
+    const L = this.layout;
+    const cs = L.cellSize;
+    for (const side of ['top', 'bottom'] as const) {
+      const s = state.sides[side];
+      const p = samplePath(map, side, s.adouDist);
+      const sp = cellToScreen(L, p.x, p.y);
+      const runningBob = s.adouArrived ? 0 : Math.abs(Math.sin(state.time * 16)) * 4;
+      drawAdouGoal(
+        ctx,
+        sp.x,
+        sp.y,
+        cs,
+        s.hearts,
+        s.maxHearts,
+        s.goalHitFlash,
+        s.dangerPulse,
+        runningBob,
+      );
+    }
   }
 
   private drawEnemies(ctx: CanvasRenderingContext2D, state: GameState, map: MapDef): void {
@@ -519,22 +572,27 @@ export class GameRenderer {
         ctx.strokeText(e.char, 0, 2);
         ctx.fillText(e.char, 0, 2);
       } else {
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
         ctx.strokeText(e.char, 0, 2);
         ctx.fillStyle =
           e.hitFlash > 0.2 ? '#ffffff' : e.slowTimer > 0 ? '#2b6cb0' : '#181614';
         ctx.fillText(e.char, 0, 2);
       }
 
-      // 血条
-      const bw = cs * (e.isBoss ? 0.96 : 0.68);
-      const bh = e.isBoss ? 5.5 : 3.8;
-      const by = -cs * (e.isBoss ? 0.48 : 0.42);
+      // 细红血条（普通小兵不显示冗余数字，Boss 显示血量）
+      const bw = cs * (e.isBoss ? 0.96 : 0.66);
+      const bh = e.isBoss ? 5.2 : 3.4;
+      const by = -cs * (e.isBoss ? 0.48 : 0.4);
       ctx.fillStyle = 'rgba(20, 16, 14, 0.72)';
       ctx.fillRect(-bw / 2, by, bw, bh);
-      ctx.fillStyle = e.burnTimer > 0 ? '#ff7b00' : '#d93829';
-      ctx.fillRect(-bw / 2 + 0.6, by + 0.6, Math.max(0, (bw - 1.2) * (e.hp / e.maxHp)), bh - 1.2);
+      ctx.fillStyle = e.burnTimer > 0 ? '#ff7b00' : '#e03526';
+      ctx.fillRect(
+        -bw / 2 + 0.5,
+        by + 0.5,
+        Math.max(0, (bw - 1) * (e.hp / e.maxHp)),
+        bh - 1,
+      );
 
       if (e.isBoss) {
         ctx.font = `bold ${Math.max(10, Math.round(cs * 0.24))}px sans-serif`;
@@ -562,13 +620,21 @@ export class GameRenderer {
         ctx.strokeStyle = pr.color;
         ctx.lineWidth = pr.kind === 'fireArrow' ? 3 : 2;
         ctx.beginPath();
-        ctx.moveTo(-cs * 0.22, 0);
-        ctx.lineTo(cs * 0.22, 0);
+        ctx.moveTo(-cs * 0.24, 0);
+        ctx.lineTo(cs * 0.24, 0);
+        ctx.stroke();
+        // 尾羽
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-cs * 0.24, 0);
+        ctx.lineTo(-cs * 0.32, -3);
+        ctx.moveTo(-cs * 0.24, 0);
+        ctx.lineTo(-cs * 0.32, 3);
         ctx.stroke();
         if (pr.kind === 'fireArrow') {
           ctx.fillStyle = '#ff6b00';
           ctx.beginPath();
-          ctx.arc(cs * 0.16, 0, 3.5, 0, Math.PI * 2);
+          ctx.arc(cs * 0.18, 0, 3.5, 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (pr.kind === 'spear') {
@@ -582,19 +648,11 @@ export class GameRenderer {
         ctx.beginPath();
         ctx.arc(cs * 0.18, 0, 2.5, 0, Math.PI * 2);
         ctx.fill();
-      } else if (pr.kind === 'crescent') {
+      } else {
         ctx.strokeStyle = pr.color;
         ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.arc(-4, 0, cs * 0.24, -Math.PI * 0.45, Math.PI * 0.45);
-        ctx.stroke();
-      } else {
-        // 小木棍
-        ctx.strokeStyle = pr.color;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(-cs * 0.14, 0);
-        ctx.lineTo(cs * 0.14, 0);
         ctx.stroke();
       }
       ctx.restore();
@@ -612,14 +670,35 @@ export class GameRenderer {
       ctx.save();
       ctx.globalAlpha = alpha;
 
-      if (fx.kind === 'slashArc') {
+      if (fx.kind === 'cavalrySweep') {
+        // 骑：半透明白色环形横扫 + 多向长枪突刺
+        const r = (fx.radius || 1.85) * cs;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r * (0.72 + t * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 3 * alpha;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, r * (0.78 + t * 0.22), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#1e1c1a';
+        ctx.lineWidth = 2;
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6 + (fx.angle || 0);
+          ctx.beginPath();
+          ctx.moveTo(sp.x + Math.cos(a) * cs * 0.28, sp.y + Math.sin(a) * cs * 0.28);
+          ctx.lineTo(sp.x + Math.cos(a) * r * 0.85, sp.y + Math.sin(a) * r * 0.85);
+          ctx.stroke();
+        }
+      } else if (fx.kind === 'slashArc') {
         ctx.translate(sp.x, sp.y);
         ctx.rotate(fx.angle || 0);
         ctx.strokeStyle = fx.color;
         ctx.lineWidth = Math.max(2, (fx.radius || 1) * 3.5 * alpha);
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(-cs * 0.15, 0, (fx.radius || 0.8) * cs * 0.72, -Math.PI * 0.55, Math.PI * 0.55);
+        ctx.arc(-cs * 0.12, 0, (fx.radius || 0.7) * cs * 0.72, -Math.PI * 0.55, Math.PI * 0.55);
         ctx.stroke();
       } else if (fx.kind === 'ring' || fx.kind === 'aura') {
         ctx.strokeStyle = fx.color;
@@ -640,6 +719,17 @@ export class GameRenderer {
         }
         ctx.lineTo(sp2.x, sp2.y);
         ctx.stroke();
+      } else if (fx.kind === 'inkSplatter') {
+        // 小兵死亡黑色墨点飞溅
+        ctx.fillStyle = fx.color;
+        for (let i = 0; i < 7; i++) {
+          const a = (Math.PI * 2 * i) / 7 + (fx.id % 5) * 0.35;
+          const dist = (fx.radius || 0.5) * cs * (0.2 + t * 0.9);
+          const dotR = Math.max(1.2, (4.2 - (i % 3) * 1.0) * (1 - t * 0.65));
+          ctx.beginPath();
+          ctx.arc(sp.x + Math.cos(a) * dist, sp.y + Math.sin(a) * dist, dotR, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (fx.kind === 'dust' || fx.kind === 'mergeBurst') {
         const count = fx.kind === 'mergeBurst' ? 8 : 5;
         ctx.fillStyle = fx.color;
@@ -647,13 +737,170 @@ export class GameRenderer {
           const a = (Math.PI * 2 * i) / count + fx.id * 0.4;
           const dist = (fx.radius || 0.7) * cs * t;
           ctx.beginPath();
-          ctx.arc(sp.x + Math.cos(a) * dist, sp.y + Math.sin(a) * dist, (4.5 - t * 3), 0, Math.PI * 2);
+          ctx.arc(
+            sp.x + Math.cos(a) * dist,
+            sp.y + Math.sin(a) * dist,
+            4.5 - t * 3,
+            0,
+            Math.PI * 2,
+          );
           ctx.fill();
         }
       }
 
       ctx.restore();
     }
+  }
+
+  /** 原版半透明白色攻击范围圈（选中单位或拖拽悬停棋盘格时显示） */
+  private drawRangeIndicator(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    drag: DragVisualState | null,
+    selected: SelectedBoardUnit | null,
+  ): void {
+    const L = this.layout;
+    const cs = L.cellSize;
+    let cx: number | null = null;
+    let cy: number | null = null;
+    let radiusCells = 0;
+
+    if (drag && drag.hover?.zone === 'board') {
+      const p = previewDrop(state, 'bottom', drag.from, drag.hover);
+      if (p.valid) {
+        if (drag.item.type === 'soldier') {
+          cx = L.board.x + (drag.hover.c + 0.5) * cs;
+          cy = L.board.y + (drag.hover.r + 0.5) * cs;
+          radiusCells = SOLDIER_STATS[drag.item.kind].range;
+        } else if (drag.item.type === 'heroChar' && p.fuseName) {
+          const recipe = getHeroRecipe(p.fuseName);
+          if (recipe) {
+            cx = L.board.x + (drag.hover.c + 0.5) * cs;
+            cy = L.board.y + (drag.hover.r + 0.5) * cs;
+            radiusCells = recipe.range;
+          }
+        }
+      }
+    } else if (!drag && selected) {
+      const cell = getCell(state, selected.c, selected.r);
+      const occ = cell?.occupant;
+      if (occ?.type === 'soldier') {
+        cx = L.board.x + (selected.c + 0.5) * cs;
+        cy = L.board.y + (selected.r + 0.5) * cs;
+        radiusCells = SOLDIER_STATS[occ.kind].range;
+      } else if (occ?.type === 'heroRef') {
+        const h = state.heroes.get(occ.heroId);
+        const recipe = h ? getHeroRecipe(h.name) : undefined;
+        if (h && recipe) {
+          cx = L.board.x + (h.c + 1) * cs;
+          cy = L.board.y + (h.r + 0.5) * cs;
+          radiusCells = recipe.range;
+        }
+      }
+    }
+
+    if (cx === null || cy === null || radiusCells <= 0) return;
+
+    const rPx = radiusCells * cs;
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
+    ctx.strokeStyle = 'rgba(35, 32, 28, 0.62)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rPx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  /** 原版拖拽引导线（白边黑虚线）+ 起点圆环 + 目标四角框 */
+  private drawDragGuides(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    drag: DragVisualState | null,
+  ): void {
+    if (!drag) return;
+    const L = this.layout;
+    const cs = L.cellSize;
+    const origin = locationCenter(L, drag.from);
+
+    ctx.save();
+    // 起点圆环
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(origin.x, origin.y, cs * 0.32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#1e1c1a';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 粗虚线连线（白底黑线）
+    ctx.lineCap = 'round';
+    ctx.setLineDash([7, 6]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 4.4;
+    ctx.beginPath();
+    ctx.moveTo(origin.x, origin.y);
+    ctx.lineTo(drag.x, drag.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#1e1c1a';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 目标格黑色四角括号
+    if (drag.hover) {
+      const p = previewDrop(state, 'bottom', drag.from, drag.hover);
+      if (p.valid) {
+        if (drag.hover.zone === 'board') {
+          this.drawCornerBrackets(
+            ctx,
+            L.board.x + drag.hover.c * cs,
+            L.board.y + drag.hover.r * cs,
+            cs,
+            cs,
+          );
+        } else {
+          const r = L.benchSlots[drag.hover.index];
+          this.drawCornerBrackets(ctx, r.x, r.y, r.w, r.h);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawCornerBrackets(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    const len = Math.max(7, Math.min(w, h) * 0.24);
+    ctx.save();
+    ctx.strokeStyle = '#1e1c1a';
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'square';
+    // 左上
+    ctx.beginPath();
+    ctx.moveTo(x + 1, y + len);
+    ctx.lineTo(x + 1, y + 1);
+    ctx.lineTo(x + len, y + 1);
+    // 右上
+    ctx.moveTo(x + w - len, y + 1);
+    ctx.lineTo(x + w - 1, y + 1);
+    ctx.lineTo(x + w - 1, y + len);
+    // 左下
+    ctx.moveTo(x + 1, y + h - len);
+    ctx.lineTo(x + 1, y + h - 1);
+    ctx.lineTo(x + len, y + h - 1);
+    // 右下
+    ctx.moveTo(x + w - len, y + h - 1);
+    ctx.lineTo(x + w - 1, y + h - 1);
+    ctx.lineTo(x + w - 1, y + h - len);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawFloatingTexts(ctx: CanvasRenderingContext2D, state: GameState): void {
@@ -684,17 +931,24 @@ export class GameRenderer {
     }
   }
 
-  private drawGoalBubbles(ctx: CanvasRenderingContext2D, state: GameState): void {
+  private drawGoalBubbles(ctx: CanvasRenderingContext2D, state: GameState, map: MapDef): void {
     const L = this.layout;
     const cs = L.cellSize;
     for (const side of ['top', 'bottom'] as const) {
-      const bubble = state.sides[side].speechBubble;
+      const s = state.sides[side];
+      const bubble = s.speechBubble;
       if (!bubble) continue;
-      const c = side === 'top' ? 0 : BOARD_COLS - 1;
-      const r = side === 'top' ? 0 : BOARD_ROWS - 1;
-      const ax = L.board.x + c * cs + (side === 'top' ? cs * 0.85 : cs * 0.15);
-      const ay = L.board.y + r * cs + cs * 0.35;
-      drawSpeechBubble(ctx, ax, ay, bubble.text, side === 'bottom', bubble.timer * 2);
+      const p = samplePath(map, side, s.adouDist);
+      const sp = cellToScreen(L, p.x, p.y);
+      const alignRight = p.x > BOARD_COLS / 2;
+      drawSpeechBubble(
+        ctx,
+        sp.x + (alignRight ? -cs * 0.25 : cs * 0.25),
+        sp.y - cs * 0.15,
+        bubble.text,
+        alignRight,
+        bubble.timer * 2,
+      );
     }
   }
 
@@ -710,14 +964,13 @@ export class GameRenderer {
     ctx.save();
     ctx.fillStyle = '#d4c3a3';
     ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = 2.2;
-    ctx.fillRect(hut.x + 4, hut.y + hut.h * 0.34, hut.w - 8, hut.h * 0.64);
-    ctx.strokeRect(hut.x + 4, hut.y + hut.h * 0.34, hut.w - 8, hut.h * 0.64);
-    // 屋顶
+    ctx.lineWidth = 2.1;
+    ctx.fillRect(hut.x + 3, hut.y + hut.h * 0.34, hut.w - 6, hut.h * 0.64);
+    ctx.strokeRect(hut.x + 3, hut.y + hut.h * 0.34, hut.w - 6, hut.h * 0.64);
     ctx.fillStyle = '#7c4d2b';
     ctx.beginPath();
     ctx.moveTo(hut.x - 2, hut.y + hut.h * 0.38);
-    ctx.lineTo(hut.x + hut.w / 2, hut.y - 4);
+    ctx.lineTo(hut.x + hut.w / 2, hut.y - 3);
     ctx.lineTo(hut.x + hut.w + 2, hut.y + hut.h * 0.38);
     ctx.closePath();
     ctx.fill();
@@ -729,24 +982,24 @@ export class GameRenderer {
     ctx.fillText('营', hut.x + hut.w / 2, hut.y + hut.h * 0.68);
     ctx.restore();
 
-    // 5 个备战槽
+    // 6 个征兵格（点征兵会整排刷新覆盖）
     const bench = state.sides.bottom.bench;
     for (let i = 0; i < L.benchSlots.length; i++) {
       const r = L.benchSlots[i];
-      ctx.fillStyle = '#f6f1e6';
+      ctx.fillStyle = '#f8f4ea';
       ctx.fillRect(r.x, r.y, r.w, r.h);
       ctx.strokeStyle = '#3b352e';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.6;
       ctx.strokeRect(r.x, r.y, r.w, r.h);
 
       if (drag) {
         const p = previewDrop(state, 'bottom', drag.from, { zone: 'bench', index: i });
         if (drag.hover?.zone === 'bench' && drag.hover.index === i && p.valid) {
-          ctx.fillStyle = p.action === 'merge' ? 'rgba(72,187,120,0.32)' : 'rgba(30,28,26,0.12)';
+          ctx.fillStyle = p.action === 'merge' ? 'rgba(72,187,120,0.3)' : 'rgba(30,28,26,0.12)';
           ctx.fillRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
         } else if (p.valid && p.action === 'merge') {
           ctx.strokeStyle = 'rgba(56,161,105,0.85)';
-          ctx.lineWidth = 2.4;
+          ctx.lineWidth = 2.2;
           ctx.strokeRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
         }
       }
@@ -756,7 +1009,7 @@ export class GameRenderer {
       const isDragged = drag?.from.zone === 'bench' && drag.from.index === i;
       ctx.save();
       if (isDragged) ctx.globalAlpha = 0.25;
-      this.drawBenchItem(ctx, item, r.x, r.y, r.w);
+      this.drawBenchItem(ctx, item, r.x, r.y, r.w, state.time);
       ctx.restore();
     }
   }
@@ -767,24 +1020,39 @@ export class GameRenderer {
     x: number,
     y: number,
     size: number,
+    time: number,
   ): void {
     if (item.type === 'soldier') {
-      drawSoldierGlyph(ctx, x + size / 2, y + size / 2, size, item.kind, item.level, 0, -Math.PI / 2);
+      drawSoldierGlyph(
+        ctx,
+        x + size / 2,
+        y + size / 2,
+        size,
+        item.kind,
+        item.level,
+        0,
+        -Math.PI / 2,
+      );
       drawLevelBadge(ctx, x, y, size, item.level);
     } else if (item.type === 'heroChar') {
-      drawHeroCharGlyph(ctx, x + size / 2, y + size / 2, size, item.char, 0);
-      drawLevelBadge(ctx, x, y, size, item.level);
+      // 营帐内的金字不戴睡帽，放到棋盘上才睡觉
+      drawHeroCharGlyph(ctx, x + size / 2, y + size / 2, size, item.char, false, time);
+      drawLevelBadge(ctx, x, y, size, item.level, '#8d5d10');
     } else {
       drawShovelIcon(ctx, x + size / 2, y + size / 2, size);
     }
   }
 
-  private drawDraggedItem(ctx: CanvasRenderingContext2D, drag: DragVisualState): void {
-    const size = this.layout.cellSize * 1.18;
+  private drawDraggedItem(
+    ctx: CanvasRenderingContext2D,
+    drag: DragVisualState,
+    time: number,
+  ): void {
+    const size = this.layout.cellSize * 1.15;
     const x = drag.x - size / 2;
     const y = drag.y - size / 2;
     ctx.save();
-    ctx.fillStyle = 'rgba(251, 248, 241, 0.96)';
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.96)';
     ctx.shadowColor = 'rgba(0,0,0,0.32)';
     ctx.shadowBlur = 12;
     ctx.shadowOffsetY = 6;
@@ -796,43 +1064,120 @@ export class GameRenderer {
     ctx.strokeStyle = '#1e1c1a';
     ctx.lineWidth = 2;
     ctx.stroke();
-    this.drawBenchItem(ctx, drag.item, x, y, size);
+    this.drawBenchItem(ctx, drag.item, x, y, size, time);
+    ctx.restore();
+  }
+
+  private drawHeroBanner(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const b = state.banner;
+    if (!b) return;
+    const L = this.layout;
+    const alpha = Math.min(1, b.timer * 3, (b.maxTimer - b.timer + 0.15) * 4);
+    const cy = L.board.y + L.board.h * 0.5;
+    const bw = Math.min(L.width * 0.72, 240);
+    const bh = 46;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.fillStyle = 'rgba(26, 22, 18, 0.88)';
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect((L.width - bw) / 2, cy - bh / 2, bw, bh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = b.color;
+    ctx.font = `bold 16px ${CALLIGRAPHY}`;
+    ctx.fillText(b.title, L.width / 2, cy - 8);
+    ctx.fillStyle = '#fff8eb';
+    ctx.font = `bold 12px ${CALLIGRAPHY}`;
+    ctx.fillText(b.sub, L.width / 2, cy + 10);
     ctx.restore();
   }
 
   private drawToast(ctx: CanvasRenderingContext2D, text: string, alpha: number): void {
     const L = this.layout;
     ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha);
-    ctx.font = `bold 15px ${CALLIGRAPHY}`;
-    const tw = ctx.measureText(text).width + 28;
-    const th = 32;
-    const x = (L.width - tw) / 2;
-    const y = L.benchY - 40;
-    ctx.fillStyle = 'rgba(30, 26, 22, 0.85)';
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    ctx.font = `bold 14px ${CALLIGRAPHY}`;
+    const w = ctx.measureText(text).width + 26;
+    const h = 32;
+    const x = (L.width - w) / 2;
+    const y = L.benchY - 44;
+    ctx.fillStyle = 'rgba(24, 20, 16, 0.88)';
     ctx.beginPath();
-    ctx.roundRect(x, y, tw, th, 16);
+    ctx.roundRect(x, y, w, h, 16);
     ctx.fill();
-    ctx.fillStyle = '#fdf8ee';
+    ctx.fillStyle = '#fff8e7';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, L.width / 2, y + th / 2);
+    ctx.fillText(text, L.width / 2, y + h / 2 + 1);
     ctx.restore();
   }
 }
 
-export function getHeroFuseHint(
-  state: GameState,
-  drag: DragVisualState | null,
-): string | null {
-  if (!drag || !drag.hover || drag.hover.zone !== 'board') return null;
+export function getHeroFuseHint(state: GameState, drag: DragVisualState | null): string | null {
+  if (!drag || drag.hover?.zone !== 'board') return null;
   const p = previewDrop(state, 'bottom', drag.from, drag.hover);
-  if (p.valid && p.fuseName && p.fuseRarity) {
-    if (p.fuseRarity === 'gold') return `金将：${p.fuseName}`;
-    if (p.fuseRarity === 'purple') return `紫将：${p.fuseName}`;
-    return `杂牌：${p.fuseName}`;
+  if (!p.valid || !p.fuseName) return null;
+  const tag = p.fuseRarity === 'gold' ? '金将' : '紫将';
+  return `可合成 ${tag}「${p.fuseName}」`;
+}
+
+export function getUnitInspectInfo(
+  state: GameState,
+  selected: SelectedBoardUnit | null,
+): UnitInspectInfo | null {
+  if (!selected) return null;
+  const cell = getCell(state, selected.c, selected.r);
+  const occ = cell?.occupant;
+  if (!occ) return null;
+
+  if (occ.type === 'soldier') {
+    const stat = SOLDIER_STATS[occ.kind];
+    const atk = soldierDamage(occ.kind, occ.level).toFixed(2);
+    const aspd = soldierAspd(occ.kind, occ.level).toFixed(2);
+    return {
+      title: `${occ.kind} Lv.${occ.level} (${stat.modeLabel})`,
+      badge: `满级${MAX_SOLDIER_LEVEL}级`,
+      lines: [`攻击力: ${atk}　攻速: ${aspd}　射程: ${stat.range.toFixed(1)}格`],
+      accent: '#d8c9b0',
+    };
   }
-  const cell = getCell(state, drag.hover.c, drag.hover.r);
-  if (cell && p.valid && p.action === 'merge') return '合成升级';
+
+  if (occ.type === 'heroChar') {
+    const recipes = getRecipesForChar(occ.char);
+    const names = recipes.map((r) => r.name).join(' / ');
+    return {
+      title: `${occ.char} Lv.${occ.level} (休眠中)`,
+      badge: '无法攻击',
+      lines: [`需横向拼出武将名激活：${names}`],
+      accent: '#f5b82e',
+    };
+  }
+
+  if (occ.type === 'heroRef') {
+    const h = state.heroes.get(occ.heroId);
+    const recipe = h ? getHeroRecipe(h.name) : undefined;
+    if (!h || !recipe) return null;
+    const atk = heroDamage(recipe.baseDamage, h.level).toFixed(2);
+    const aspd = heroAspd(recipe.baseAspd, h.level).toFixed(2);
+    const nextXp = heroNextXp(h.level);
+    const xpStr =
+      nextXp === null ? '已满级' : `经验: ${h.xp.toFixed(1)}/${nextXp}`;
+    return {
+      title: `${h.name} Lv.${h.level} (${recipe.modeLabel})`,
+      badge: `满级${MAX_HERO_LEVEL}级`,
+      lines: [
+        `攻击力: ${atk}　攻速: ${aspd}　${xpStr}`,
+        `武将技「${recipe.skillName}」 · 射程 ${recipe.range.toFixed(1)}格`,
+      ],
+      accent: h.rarity === 'gold' ? '#f5b82e' : '#b77dff',
+    };
+  }
+
   return null;
 }

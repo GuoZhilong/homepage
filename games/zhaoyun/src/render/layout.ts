@@ -22,9 +22,9 @@ export interface BoardLayout {
 }
 
 export function computeLayout(width: number, height: number): BoardLayout {
-  const padX = Math.max(8, width * 0.025);
-  const headerHeight = Math.max(66, height * 0.125);
-  const footerHeight = Math.max(122, height * 0.215);
+  const padX = Math.max(8, width * 0.024);
+  const headerHeight = Math.max(60, height * 0.105);
+  const footerHeight = Math.max(114, height * 0.195);
 
   const availW = width - padX * 2;
   const availH = height - headerHeight - footerHeight;
@@ -33,11 +33,13 @@ export function computeLayout(width: number, height: number): BoardLayout {
   const boardW = cellSize * BOARD_COLS;
   const boardH = cellSize * BOARD_ROWS;
   const boardX = Math.floor((width - boardW) / 2);
-  const boardY = Math.floor(headerHeight + (availH - boardH) * 0.5);
+  const boardY = Math.floor(headerHeight + (availH - boardH) * 0.45);
 
-  const benchGap = Math.max(8, Math.floor(cellSize * 0.24));
-  const benchSlotSize = Math.floor(Math.min(cellSize * 1.12, (boardW - 10) / (BENCH_SIZE + 1.15)));
-  const totalBenchW = benchSlotSize * (BENCH_SIZE + 1.15);
+  const benchGap = Math.max(6, Math.floor(cellSize * 0.22));
+  const benchSlotSize = Math.floor(
+    Math.min(cellSize * 1.1, (width - padX * 2 - 8) / (BENCH_SIZE + 1.12)),
+  );
+  const totalBenchW = benchSlotSize * (BENCH_SIZE + 1.12);
   const benchStartX = Math.floor((width - totalBenchW) / 2);
   const benchY = boardY + boardH + benchGap;
 
@@ -49,7 +51,7 @@ export function computeLayout(width: number, height: number): BoardLayout {
   };
 
   const benchSlots: Rect[] = [];
-  const slotsStartX = benchStartX + Math.floor(benchSlotSize * 1.15);
+  const slotsStartX = benchStartX + Math.floor(benchSlotSize * 1.12);
   for (let i = 0; i < BENCH_SIZE; i++) {
     benchSlots.push({
       x: slotsStartX + i * benchSlotSize,
@@ -59,7 +61,7 @@ export function computeLayout(width: number, height: number): BoardLayout {
     });
   }
 
-  const recruitTopY = benchY + benchSlotSize + Math.max(8, Math.floor(cellSize * 0.2));
+  const recruitTopY = benchY + benchSlotSize + Math.max(7, Math.floor(cellSize * 0.18));
 
   return {
     width,
@@ -91,6 +93,17 @@ export function hitTestLocation(layout: BoardLayout, x: number, y: number): Drag
     }
   }
   return null;
+}
+
+export function locationCenter(layout: BoardLayout, loc: DragLocation): { x: number; y: number } {
+  if (loc.zone === 'bench') {
+    const r = layout.benchSlots[loc.index];
+    return { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  }
+  return {
+    x: layout.board.x + (loc.c + 0.5) * layout.cellSize,
+    y: layout.board.y + (loc.r + 0.5) * layout.cellSize,
+  };
 }
 
 export function cellToScreen(layout: BoardLayout, gx: number, gy: number): { x: number; y: number } {

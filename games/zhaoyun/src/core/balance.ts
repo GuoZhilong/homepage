@@ -1,87 +1,94 @@
 import type { SoldierKind } from './types';
 
 /**
- * 数值平衡表（集中管理，方便 1:1 对照原版微调）
- * - [已核实]：来自 TapTap / GameRes / 3DM 实机截图或官方/社区交叉验证
- * - [近似反推]：原版闭源未公开完整数值表，依据实机截图曲线反推
+ * 数值平衡表（对照原版实机视频 BV1fuTu6kEeB 校准）
+ * - 刀 Lv.1: 攻击 3.00 / 攻速 1.25 / 满级 5 级（5 级 10.50 攻击）
+ * - 弓 Lv.2: 攻击 3.00 / 攻速 1.88 / 满级 5 级
+ * - 枪 Lv.1: 攻击 2.00 / 攻速 1.25 / 贯穿 / 满级 5 级
+ * - 骑: 360° 环绕攻击周围全部敌人 / 满级 5 级
+ * - 关平 Lv.1: 攻击 7.00 / 攻速 1.00 / 经验 8 升 2 级 / 满级 3 级
  */
 
 // ---------- 经济与生命 ----------
-/** [已核实] 阿斗初始红心数（不含大补丸/续命丹） */
-export const INITIAL_HEARTS = 3;
+/** 阿斗基础红心数（不含局外加血道具，2×3 排列） */
+export const INITIAL_HEARTS = 6;
 
-/** [已核实] 阿斗每掉 1 滴血补偿的馒头数（伴随「快拿去招兵买马」气泡） */
+/** 阿斗每掉 1 滴血补偿的包子数（伴随「快拿去招兵买马」气泡） */
 export const HEART_LOSS_BUN_BONUS = 10;
 
-/** [已核实] 击杀普通小怪掉落的馒头数（实机图均为 +1） */
+/** 击杀普通「兵」掉落的包子数 */
 export const MINION_KILL_BUNS = 1;
 
-/** [近似反推] 击杀 Boss 掉落的馒头数 */
+/** 击杀 Boss 掉落的包子数 */
 export const BOSS_KILL_BUNS = 10;
 
-/** [近似反推] 开局初始馒头（够立刻点 1 次整批征兵填满 5 格备战席） */
-export const INITIAL_BUNS = 10;
+/** 开局初始包子（与视频 00:05 实机一致：开局 20 包子，首抽 10 包子） */
+export const INITIAL_BUNS = 20;
 
-/** [近似反推] 系统自然产出 1 个馒头的间隔（秒）；设为 0 可关闭 */
-export const PASSIVE_BUN_INTERVAL_SEC = 1.0;
-
-/** [近似反推] 整批征兵（填满空位）初始花费与每次递增（10, 12, 14, ... 14次到 38、17次到 44、25次到 60） */
+/** 整批征兵（刷新覆盖整排营帐）初始花费与每次递增：10, 12, 14, 16, 18, 20... */
 export const RECRUIT_BASE_COST = 10;
 export const RECRUIT_COST_STEP = 2;
 
-/** [近似反推] 遣散单位返还馒头 */
-export const DISCARD_REFUND_BUNS = 1;
-
-/** [近似反推] 征兵权重（全图暗格挖空后铲子权重自动归 0） */
+/** 征兵权重（全图暗格挖空后铲子权重自动归 0） */
 export const RECRUIT_WEIGHTS = {
-  soldier: 58,
-  heroChar: 24,
-  shovel: 18,
+  soldier: 56,
+  heroChar: 28,
+  shovel: 16,
 } as const;
 
+/** 开局阿斗沿路线奔跑至终点安全位的速度（格/秒） */
+export const ADOU_RUN_SPEED = 5.4;
+
 // ---------- 兵种数值（1–5 级）----------
-/** [已核实] 升级同时提升攻击力与攻速；伤害按实机个位数起步（2–4 → 5级 24–36）校准 */
-export const SOLDIER_DAMAGE_BY_LEVEL: Record<SoldierKind, readonly [number, number, number, number, number]> = {
-  刀: [3, 6, 11, 20, 36],
-  枪: [3, 5, 9, 17, 30],
-  弓: [2, 4, 7, 13, 24],
-  骑: [2, 4, 7, 14, 28],
+export const SOLDIER_DAMAGE_BY_LEVEL: Record<
+  SoldierKind,
+  readonly [number, number, number, number, number]
+> = {
+  刀: [3.0, 4.6, 6.4, 8.4, 10.5],
+  弓: [2.0, 3.0, 4.5, 6.5, 9.0],
+  枪: [2.0, 3.2, 4.8, 6.8, 9.5],
+  骑: [2.2, 3.5, 5.2, 7.2, 10.0],
 };
 
-export const SOLDIER_COOLDOWN_BY_LEVEL: Record<SoldierKind, readonly [number, number, number, number, number]> = {
-  刀: [0.86, 0.76, 0.66, 0.56, 0.46],
-  枪: [0.96, 0.85, 0.74, 0.63, 0.52],
-  弓: [0.88, 0.78, 0.68, 0.58, 0.48],
-  骑: [0.58, 0.51, 0.44, 0.38, 0.32],
+/** 攻速（次/秒），冷却时间 = 1 / aspd */
+export const SOLDIER_ASPD_BY_LEVEL: Record<
+  SoldierKind,
+  readonly [number, number, number, number, number]
+> = {
+  刀: [1.25, 1.45, 1.65, 1.85, 2.1],
+  弓: [1.5, 1.88, 2.2, 2.55, 2.9],
+  枪: [1.25, 1.45, 1.65, 1.85, 2.1],
+  骑: [1.25, 1.45, 1.68, 1.9, 2.15],
 };
 
-/** [近似反推] 未合体单字武将 1–5 级伤害 */
-export const SINGLE_CHAR_DAMAGE = [1, 2, 4, 7, 12] as const;
-
-/** [近似反推] 2×1 武将各等级伤害倍率（1–5 级）与攻速倍率（1–5 级） */
-export const HERO_DMG_MULT = [1.0, 1.85, 3.2, 5.4, 8.8] as const;
-export const HERO_CD_MULT = [1.0, 0.9, 0.81, 0.73, 0.65] as const;
+// ---------- 2×1 武将数值（1–3 级）----------
+export const HERO_DMG_MULT = [1.0, 1.75, 2.8] as const;
+export const HERO_ASPD_MULT = [1.0, 1.18, 1.38] as const;
+/** 武将升级所需经验（Lv.1→Lv.2 需 8 经验，对齐视频关平 tooltip (0.4/8)；Lv.2→Lv.3 需 20 经验） */
+export const HERO_XP_THRESHOLDS = [8, 20] as const;
+export const HERO_ATTACK_XP = 0.2;
+export const HERO_KILL_XP = 0.6;
 
 // ---------- 波次与敌军 ----------
-/** [已核实] 第 1 波小怪数量为 10 只 */
+/** 第 1 波小怪数量为 10 只 */
 export const WAVE_1_ENEMY_COUNT = 10;
 
 export const WAVE_DURATION_SEC = 18;
 export const WAVE_CLEAR_DELAY_SEC = 1.6;
 export const AI_THINK_INTERVAL_SEC = 0.85;
 
-/** [近似反推] 第 w 波普通小怪数量（W1 = 10，随波次温和增加） */
+/** 第 w 波普通「兵」数量（W1 = 10，随波次递增） */
 export function waveEnemyCount(wave: number): number {
-  return WAVE_1_ENEMY_COUNT + Math.min(18, (wave - 1) * 2);
+  return WAVE_1_ENEMY_COUNT + Math.min(20, (wave - 1) * 2);
 }
 
-/** [近似反推] 第 w 波普通小怪血量（W1=12，W5≈41，W10≈191，W13≈480） */
+/** 第 w 波普通「兵」血量（匹配实机个位/十位数攻击力曲线，后期无限膨胀分出胜负） */
 export function waveMinionHp(wave: number): number {
-  return Math.round(12 * Math.pow(1.36, wave - 1));
+  return Math.round(7 * Math.pow(1.27, wave - 1));
 }
 
-/** [近似反推] 第 w 波 Boss 血量（W5 张宝 ≈ 900，W10 张梁 ≈ 4000，对齐实机 3923/4082） */
+/** 第 w 波 Boss 血量（每 5 波出现） */
 export function waveBossHp(wave: number): number {
-  const mult = Math.max(16, 22 - Math.floor(wave / 5) * 0.5);
+  const mult = Math.min(22, 14 + Math.floor(wave / 5) * 1.5);
   return Math.round(waveMinionHp(wave) * mult);
 }

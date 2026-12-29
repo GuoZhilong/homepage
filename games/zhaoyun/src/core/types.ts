@@ -1,8 +1,9 @@
 export type Side = 'top' | 'bottom';
 
 export type SoldierKind = '刀' | '枪' | '弓' | '骑';
-export type HeroRarity = 'gold' | 'purple' | 'blue';
-export type CellKind = 'road' | 'locked' | 'unlocked';
+export type HeroRarity = 'gold' | 'purple';
+export type CellKind = 'void' | 'road' | 'locked' | 'unlocked';
+export type GamePhase = 'opening' | 'battle';
 
 export interface GridPos {
   c: number;
@@ -29,9 +30,6 @@ export interface HeroCharItem {
   type: 'heroChar';
   char: string;
   level: number;
-  atkTimer: number;
-  morph: number;
-  aimAngle: number;
 }
 
 export interface ShovelItem {
@@ -49,9 +47,11 @@ export interface HeroUnit {
   rightChar: string;
   leftLevel: number;
   rightLevel: number;
+  level: number; // 1..MAX_HERO_LEVEL (3)
+  xp: number;
   name: string;
   rarity: HeroRarity;
-  skillId: string | null;
+  skillId: string;
   atkTimer: number;
   skillTimer: number;
   skillCd: number;
@@ -100,7 +100,7 @@ export interface Enemy {
   wobblePhase: number;
 }
 
-export type ProjectileKind = 'arrow' | 'spear' | 'slash' | 'stick' | 'fireArrow' | 'sword' | 'crescent';
+export type ProjectileKind = 'arrow' | 'spear' | 'fireArrow' | 'crescent';
 
 export interface Projectile {
   id: number;
@@ -119,17 +119,18 @@ export interface Projectile {
   hitIds: number[];
   burnDps?: number;
   burnSec?: number;
-  aoeRadius?: number;
+  sourceHeroId?: number;
   color: string;
 }
 
 export type EffectKind =
   | 'slashArc'
+  | 'cavalrySweep'
   | 'ring'
   | 'lightning'
+  | 'inkSplatter'
   | 'dust'
   | 'mergeBurst'
-  | 'phoenixTrail'
   | 'dashLine'
   | 'aura';
 
@@ -177,18 +178,28 @@ export interface SideState {
   buns: number;
   recruitCount: number;
   bench: (BenchItem | null)[];
+  adouDist: number;
+  adouArrived: boolean;
   hasteTimer: number; // Liu Bei buff
   hasteMult: number;
   dangerPulse: number; // 0..1 when enemy near goal
   goalHitFlash: number; // 0..1
   speechBubble: { text: string; timer: number } | null;
-  passiveBunTimer: number;
   aiTimer: number;
+}
+
+export interface GameBanner {
+  title: string;
+  sub: string;
+  color: string;
+  timer: number;
+  maxTimer: number;
 }
 
 export interface GameState {
   mapId: string;
   mapName: string;
+  phase: GamePhase;
   time: number;
   wave: number;
   waveTimer: number;
@@ -205,12 +216,13 @@ export interface GameState {
   texts: FloatingText[];
   sides: Record<Side, SideState>;
   toast: { text: string; timer: number } | null;
+  banner: GameBanner | null;
   screenShake: number;
 }
 
 export interface DragPreview {
   valid: boolean;
-  action: 'move' | 'swap' | 'merge' | 'unlock' | 'discard' | 'invalid';
+  action: 'move' | 'swap' | 'merge' | 'unlock' | 'invalid';
   fuseRarity?: HeroRarity;
   fuseName?: string;
 }

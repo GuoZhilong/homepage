@@ -6,6 +6,8 @@ export interface MapDef {
   name: string;
   topPath: GridPos[];
   bottomPath: GridPos[];
+  bottomBuildable: GridPos[];
+  topBuildable: GridPos[];
   bottomInitialUnlocked: GridPos[];
   topInitialUnlocked: GridPos[];
   palette: {
@@ -24,32 +26,50 @@ export function rotate180(p: GridPos): GridPos {
   return { c: BOARD_COLS - 1 - p.c, r: BOARD_ROWS - 1 - p.r };
 }
 
-// 巨鹿：8×10 严格 180° 中心对称棋盘，对照官方实机截图还原
-const JULU_TOP_PATH: GridPos[] = [
-  { c: 7, r: 0 }, // 出怪口（暗石洞）
-  { c: 7, r: 1 },
-  { c: 7, r: 2 },
-  { c: 7, r: 3 },
-  { c: 6, r: 3 },
-  { c: 5, r: 3 },
-  { c: 4, r: 3 },
-  { c: 3, r: 3 },
-  { c: 3, r: 4 },
-  { c: 3, r: 5 },
-  { c: 2, r: 5 },
-  { c: 1, r: 5 },
-  { c: 0, r: 5 },
-  { c: 0, r: 4 },
-  { c: 0, r: 3 },
-  { c: 0, r: 2 },
-  { c: 0, r: 1 },
-  { c: 0, r: 0 }, // 阿斗「斗」
+/**
+ * 虎牢关：8×12 严格 180° 中心对称棋盘（每半场 6 行 × 8 列），对照原版实机视频还原：
+ * - 外圈 U 形环道 + 底部 1 格凸出暗格 (4, 10)（放置半径 1.5 的「刀」恰好覆盖 5 格路线）
+ * - 每半场 25 块可开发阵地：6×4 主岛 (c=1..6, r=6..9) + 1 块凸出阵地 (4, 10)
+ * - 初始解锁 6 块白色阵地：3×2 (c=2..4, r=7..8)，其余 19 块为黑灰色未开发阵地
+ */
+const HULAO_BOTTOM_PATH: GridPos[] = [
+  { c: 0, r: 6 }, // 左侧木栅出怪口
+  { c: 0, r: 7 },
+  { c: 0, r: 8 },
+  { c: 0, r: 9 },
+  { c: 0, r: 10 },
+  { c: 1, r: 10 },
+  { c: 2, r: 10 },
+  { c: 3, r: 10 },
+  { c: 3, r: 11 }, // 绕过凸出格 (4, 10)
+  { c: 4, r: 11 },
+  { c: 5, r: 11 },
+  { c: 5, r: 10 },
+  { c: 6, r: 10 },
+  { c: 7, r: 10 },
+  { c: 7, r: 9 },
+  { c: 7, r: 8 },
+  { c: 7, r: 7 },
+  { c: 7, r: 6 }, // 阿斗「斗」终点安全位
 ];
 
-const JULU_BOTTOM_PATH: GridPos[] = JULU_TOP_PATH.map(rotate180);
+const HULAO_TOP_PATH: GridPos[] = HULAO_BOTTOM_PATH.map(rotate180);
 
-// 玩家初始解锁 6 格（紧贴中段横路 r=6，便于立即部署兵种与拼出 2×1 武将）
-const JULU_BOTTOM_UNLOCKED: GridPos[] = [
+const HULAO_BOTTOM_BUILDABLE: GridPos[] = (() => {
+  const list: GridPos[] = [];
+  for (let r = 6; r <= 9; r++) {
+    for (let c = 1; c <= 6; c++) {
+      list.push({ c, r });
+    }
+  }
+  list.push({ c: 4, r: 10 }); // 凸出阵地（可覆盖 5 格路线）
+  return list;
+})();
+
+const HULAO_TOP_BUILDABLE: GridPos[] = HULAO_BOTTOM_BUILDABLE.map(rotate180);
+
+// 初始 6 格白色可用阵地（3×2）
+const HULAO_BOTTOM_UNLOCKED: GridPos[] = [
   { c: 2, r: 7 },
   { c: 3, r: 7 },
   { c: 4, r: 7 },
@@ -58,30 +78,37 @@ const JULU_BOTTOM_UNLOCKED: GridPos[] = [
   { c: 4, r: 8 },
 ];
 
-export const MAP_JULU: MapDef = {
-  id: 'julu',
-  name: '巨鹿',
-  topPath: JULU_TOP_PATH,
-  bottomPath: JULU_BOTTOM_PATH,
-  bottomInitialUnlocked: JULU_BOTTOM_UNLOCKED,
-  topInitialUnlocked: JULU_BOTTOM_UNLOCKED.map(rotate180),
+export const MAP_HULAOGUAN: MapDef = {
+  id: 'hulaoguan',
+  name: '虎牢关',
+  topPath: HULAO_TOP_PATH,
+  bottomPath: HULAO_BOTTOM_PATH,
+  bottomBuildable: HULAO_BOTTOM_BUILDABLE,
+  topBuildable: HULAO_TOP_BUILDABLE,
+  bottomInitialUnlocked: HULAO_BOTTOM_UNLOCKED,
+  topInitialUnlocked: HULAO_BOTTOM_UNLOCKED.map(rotate180),
   palette: {
-    bgTop: '#f3ede0',
-    bgBottom: '#e5dcc9',
-    road: '#c9b8a3',
-    roadStroke: '#a9957d',
-    locked: '#8fa495',
-    unlocked: '#fbf8f1',
+    bgTop: '#f4f0e6',
+    bgBottom: '#e7e0d0',
+    road: '#d9d4c9',
+    roadStroke: '#b3aba0',
+    locked: '#5a5e60',
+    unlocked: '#ffffff',
     ink: '#1e1c1a',
-    accent: '#9f3326',
+    accent: '#c83e2b',
   },
 };
+
+/** 兼容旧导出名 */
+export const MAP_JULU = MAP_HULAOGUAN;
 
 const posKey = (c: number, r: number) => `${c},${r}`;
 
 export function buildBoardCells(map: MapDef): BoardCell[][] {
   const topRoad = new Set(map.topPath.map((p) => posKey(p.c, p.r)));
   const botRoad = new Set(map.bottomPath.map((p) => posKey(p.c, p.r)));
+  const topBuild = new Set(map.topBuildable.map((p) => posKey(p.c, p.r)));
+  const botBuild = new Set(map.bottomBuildable.map((p) => posKey(p.c, p.r)));
   const topUnlocked = new Set(map.topInitialUnlocked.map((p) => posKey(p.c, p.r)));
   const botUnlocked = new Set(map.bottomInitialUnlocked.map((p) => posKey(p.c, p.r)));
 
@@ -95,18 +122,20 @@ export function buildBoardCells(map: MapDef): BoardCell[][] {
     const row: BoardCell[] = [];
     for (let c = 0; c < BOARD_COLS; c++) {
       const k = posKey(c, r);
-      let owner: Side;
-      let kind: BoardCell['kind'];
+      const halfOwner: Side = r < BOARD_ROWS / 2 ? 'top' : 'bottom';
+      let owner: Side = halfOwner;
+      let kind: BoardCell['kind'] = 'void';
+
       if (topRoad.has(k)) {
         owner = 'top';
         kind = 'road';
       } else if (botRoad.has(k)) {
         owner = 'bottom';
         kind = 'road';
-      } else if (r < BOARD_ROWS / 2) {
+      } else if (topBuild.has(k)) {
         owner = 'top';
         kind = topUnlocked.has(k) ? 'unlocked' : 'locked';
-      } else {
+      } else if (botBuild.has(k)) {
         owner = 'bottom';
         kind = botUnlocked.has(k) ? 'unlocked' : 'locked';
       }

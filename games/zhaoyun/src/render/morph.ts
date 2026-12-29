@@ -9,21 +9,22 @@ export function drawLevelBadge(
   y: number,
   size: number,
   level: number,
+  color = '#1e1c1a',
 ): void {
   ctx.save();
-  ctx.font = `bold ${Math.max(10, Math.round(size * 0.27))}px ${CALLIGRAPHY}`;
+  ctx.font = `bold ${Math.max(10, Math.round(size * 0.28))}px sans-serif`;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'top';
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
   const label = String(level);
   ctx.strokeText(label, x + size - 3, y + 2);
-  ctx.fillStyle = '#1e1c1a';
+  ctx.fillStyle = color;
   ctx.fillText(label, x + size - 3, y + 2);
   ctx.restore();
 }
 
-/** 绘制带手绘变形动画的基础兵种汉字（刀/枪/弓/骑） */
+/** 绘制带手绘变形动画的基础兵种汉字（刀/弓/枪/骑） */
 export function drawSoldierGlyph(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -43,13 +44,12 @@ export function drawSoldierGlyph(
     const pull = morph * size * 0.22;
     const bowR = size * 0.34;
     ctx.strokeStyle = '#1e1c1a';
-    ctx.lineWidth = Math.max(2.6, size * 0.075);
+    ctx.lineWidth = Math.max(2.4, size * 0.075);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.arc(-size * 0.08, 0, bowR, -Math.PI * 0.44, Math.PI * 0.44);
     ctx.stroke();
 
-    // 弓弦
     const tipX = -size * 0.08 + Math.cos(Math.PI * 0.44) * bowR;
     const tipY = Math.sin(Math.PI * 0.44) * bowR;
     ctx.lineWidth = 1.5;
@@ -59,7 +59,6 @@ export function drawSoldierGlyph(
     ctx.lineTo(tipX, tipY);
     ctx.stroke();
 
-    // 搭弦箭矢
     if (morph > 0.4) {
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -90,18 +89,17 @@ export function drawSoldierGlyph(
     ctx.restore();
   } else if (kind === '刀' && morph > 0.08) {
     // 刀：倾斜挥砍
-    const swing = (morph - 0.5) * 1.1;
+    const swing = (morph - 0.5) * 1.15;
     ctx.rotate(swing);
     const scale = 1 + morph * 0.12;
     ctx.scale(scale, scale);
   } else if (kind === '骑' && morph > 0.08) {
-    // 骑：前倾冲锋
-    const dash = Math.sin(morph * Math.PI) * size * 0.14;
-    ctx.translate(Math.cos(aimAngle) * dash, Math.sin(aimAngle) * dash);
-    ctx.transform(1, 0, -0.22 * morph, 1, 0, 0);
+    // 骑：四向枪尖突刺微震
+    const scale = 1 + Math.sin(morph * Math.PI) * 0.12;
+    ctx.scale(scale, scale);
   }
 
-  const fontSize = Math.round(size * (0.64 + (level - 1) * 0.02));
+  const fontSize = Math.round(size * (0.66 + (level - 1) * 0.015));
   ctx.font = `bold ${fontSize}px ${CALLIGRAPHY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -110,37 +108,76 @@ export function drawSoldierGlyph(
   ctx.restore();
 }
 
+/** 绘制金色/紫色未合体武将单字；在棋盘上时戴蓝灰睡帽并飘起 Zzz */
 export function drawHeroCharGlyph(
   ctx: CanvasRenderingContext2D,
   cx: number,
   cy: number,
   size: number,
   char: string,
-  morph = 0,
+  sleeping: boolean,
+  time = 0,
 ): void {
   const isGold = isGoldHeroChar(char);
   ctx.save();
   ctx.translate(cx, cy);
-  if (morph > 0.05) {
-    const s = 1 + morph * 0.1;
-    ctx.scale(s, s);
-  }
+
   ctx.font = `bold ${Math.round(size * 0.66)}px ${CALLIGRAPHY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = isGold ? 'rgba(130, 78, 12, 0.35)' : 'rgba(92, 42, 148, 0.28)';
-  ctx.strokeText(char, 0, size * 0.04);
-  ctx.fillStyle = isGold ? '#9e6b1b' : '#6c3ba8';
-  ctx.fillText(char, 0, size * 0.04);
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = isGold ? 'rgba(130, 78, 12, 0.3)' : 'rgba(120, 72, 20, 0.25)';
+  ctx.strokeText(char, 0, size * 0.05);
+  // 原版未合体单字统一呈金褐色书法字，合体后才显现紫/金边框与字体
+  ctx.fillStyle = '#b47a18';
+  ctx.fillText(char, 0, size * 0.05);
 
-  // 右下角 tiny 兵器小木棍点缀
-  ctx.strokeStyle = '#7c5329';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(size * 0.16, size * 0.26);
-  ctx.lineTo(size * 0.34, size * 0.08);
-  ctx.stroke();
+  if (sleeping) {
+    // 蓝灰色小睡帽（贴在单字右上肩）
+    ctx.save();
+    ctx.translate(size * 0.18, -size * 0.28);
+    ctx.rotate(0.32);
+    ctx.fillStyle = '#738290';
+    ctx.strokeStyle = '#2b333a';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.14, size * 0.07);
+    ctx.quadraticCurveTo(0, -size * 0.16, size * 0.17, -size * 0.08);
+    ctx.quadraticCurveTo(size * 0.06, size * 0.04, size * 0.1, size * 0.09);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // 睡帽尖小白球
+    ctx.fillStyle = '#eef2f5';
+    ctx.beginPath();
+    ctx.arc(size * 0.17, -size * 0.08, Math.max(1.8, size * 0.05), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // 飘起的黑色 Z / z
+    const phase = (time * 0.85 + (char.charCodeAt(0) % 7) * 0.31) % 1;
+    const z1Alpha = Math.sin(phase * Math.PI);
+    const z2Phase = (phase + 0.5) % 1;
+    const z2Alpha = Math.sin(z2Phase * Math.PI);
+
+    ctx.fillStyle = '#1e1c1a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    ctx.save();
+    ctx.globalAlpha = z1Alpha * 0.9;
+    ctx.font = `bold ${Math.max(8, Math.round(size * 0.22))}px sans-serif`;
+    ctx.fillText('z', size * 0.22 + phase * size * 0.1, -size * 0.34 - phase * size * 0.28);
+    ctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = z2Alpha * 0.85;
+    ctx.font = `bold ${Math.max(9, Math.round(size * 0.26))}px sans-serif`;
+    ctx.fillText('Z', size * 0.12 + z2Phase * size * 0.12, -size * 0.3 - z2Phase * size * 0.32);
+    ctx.restore();
+  }
+
   ctx.restore();
 }
 
@@ -156,7 +193,7 @@ export function drawShovelIcon(
 
   // 木柄
   ctx.strokeStyle = '#7a4b21';
-  ctx.lineWidth = Math.max(3, size * 0.09);
+  ctx.lineWidth = Math.max(2.8, size * 0.09);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(0, size * 0.32);
@@ -169,10 +206,10 @@ export function drawShovelIcon(
   ctx.lineTo(size * 0.12, size * 0.32);
   ctx.stroke();
 
-  // 金色/铁铲头
-  ctx.fillStyle = '#e5b842';
-  ctx.strokeStyle = '#2c2214';
-  ctx.lineWidth = 2;
+  // 灰铁铲头（对照视频原版灰铲头+木柄）
+  ctx.fillStyle = '#aeb4b8';
+  ctx.strokeStyle = '#25282a';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(-size * 0.18, -size * 0.02);
   ctx.lineTo(size * 0.18, -size * 0.02);
@@ -194,13 +231,14 @@ export function drawAdouGoal(
   maxHearts: number,
   hitFlash: number,
   dangerPulse: number,
-  heartsAbove: boolean,
+  runningBob = 0,
 ): void {
   ctx.save();
-  ctx.translate(cx, cy);
+  ctx.translate(cx, cy - runningBob);
   if (hitFlash > 0) {
     ctx.translate(Math.sin(hitFlash * 35) * 3, 0);
   }
+
   // 「斗」字
   ctx.font = `bold ${Math.round(size * 0.72)}px ${CALLIGRAPHY}`;
   ctx.textAlign = 'center';
@@ -214,14 +252,13 @@ export function drawAdouGoal(
   ctx.rotate(0.14);
   ctx.fillStyle = '#e6a82e';
   ctx.strokeStyle = '#3b2407';
-  ctx.lineWidth = 1.6;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(-size * 0.26, -size * 0.09, size * 0.52, size * 0.14, 2);
   ctx.fill();
   ctx.stroke();
-  // 垂珠
   ctx.strokeStyle = '#d48a17';
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.1;
   for (let i = -2; i <= 2; i++) {
     ctx.beginPath();
     ctx.moveTo(i * size * 0.09, size * 0.05);
@@ -230,20 +267,27 @@ export function drawAdouGoal(
   }
   ctx.restore();
 
-  // 红心
-  const heartR = Math.max(4, size * 0.11);
-  const gap = heartR * 2.5;
-  const startX = -((maxHearts - 1) * gap) / 2;
-  const hy = heartsAbove ? -size * 0.58 : -size * 0.58;
+  // 红心阵列（每行最多 3 颗，贴紧头顶避免撞到中线石墙）
+  const cols = Math.min(3, maxHearts);
+  const rows = Math.ceil(maxHearts / 3);
+  const heartR = Math.max(3.1, size * 0.088);
+  const gapX = heartR * 2.3;
+  const gapY = heartR * 1.95;
+  const baseY = -size * 0.44;
   for (let i = 0; i < maxHearts; i++) {
-    drawHeart(ctx, startX + i * gap, hy, heartR, i < hearts);
+    const row = Math.floor(i / 3);
+    const col = i % 3;
+    const rowCount = row === rows - 1 ? maxHearts - row * 3 : cols;
+    const hx = (col - (rowCount - 1) / 2) * gapX;
+    const hy = baseY - (rows - 1 - row) * gapY;
+    drawHeart(ctx, hx, hy, heartR, i < hearts);
   }
 
   // 「危」字警报
   if (dangerPulse > 0) {
     const scale = 1 + Math.sin(dangerPulse * 2) * 0.12;
     ctx.save();
-    ctx.translate(0, -size * 0.92);
+    ctx.translate(0, baseY - rows * gapY - size * 0.18);
     ctx.scale(scale, scale);
     ctx.fillStyle = 'rgba(185, 32, 24, 0.92)';
     ctx.beginPath();
@@ -276,13 +320,12 @@ export function drawSpeechBubble(
 
   ctx.fillStyle = '#fffdf8';
   ctx.strokeStyle = '#1e1c1a';
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.roundRect(bx, by, w, h, 10);
   ctx.fill();
   ctx.stroke();
 
-  // 小尾巴
   ctx.beginPath();
   if (alignRight) {
     ctx.moveTo(bx + w - 1, anchorY - 4);
@@ -321,7 +364,7 @@ export function drawHeart(
   ctx.fillStyle = filled ? '#d93829' : 'rgba(60, 50, 45, 0.28)';
   ctx.fill();
   ctx.strokeStyle = '#3a1714';
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = 1.1;
   ctx.stroke();
   ctx.restore();
 }
@@ -352,23 +395,15 @@ export function heroBorderColors(rarity: HeroRarity): {
   if (rarity === 'gold') {
     return {
       outer: '#e6a117',
-      glow: 'rgba(245, 184, 46, 0.55)',
-      text: '#8b5308',
-      bg: '#fffaf0',
-    };
-  }
-  if (rarity === 'purple') {
-    return {
-      outer: '#8b46e0',
-      glow: 'rgba(156, 91, 232, 0.42)',
-      text: '#58229e',
-      bg: '#fcf8ff',
+      glow: 'rgba(245, 184, 46, 0.65)',
+      text: '#9e6208',
+      bg: '#fffdf4',
     };
   }
   return {
-    outer: '#3a7fd5',
-    glow: 'rgba(74, 143, 231, 0.35)',
-    text: '#224f8c',
-    bg: '#f5f9ff',
+    outer: '#8b46e0',
+    glow: 'rgba(156, 91, 232, 0.55)',
+    text: '#682db3',
+    bg: '#fdfaff',
   };
 }
