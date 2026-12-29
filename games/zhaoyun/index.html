@@ -7,6 +7,34 @@
   <title>赵云与阿斗</title>
 </head>
 <body>
+  <aside id="desktop-left-scroll" class="desktop-scroll" aria-label="阵法捷径">
+    <div class="scroll-head">
+      <div class="scroll-title-row">
+        <span class="scroll-seal" aria-hidden="true">阵</span>
+        <h2 class="scroll-title">阵法捷径</h2>
+      </div>
+      <div class="scroll-sub">赵云与阿斗 · 键位与宝物</div>
+    </div>
+
+    <div class="scroll-section">
+      <div class="scroll-section-label">快捷操控</div>
+      <div class="scroll-hotkey-list">
+        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">空格</kbd><span>征兵刷新营帐</span></div>
+        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">双击</kbd><span>营帐快派 / 自动合并</span></div>
+        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">Q</kbd><span>改字笔（改字 / 改农）</span></div>
+        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">E</kbd><span>神兵符（直升1级）</span></div>
+        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">1-4</kbd><span>练兵 / 金铲 / 陷阱 / 擂台</span></div>
+        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">F</kbd><span>切换 1× / 2× 倍速</span></div>
+        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">P / M</kbd><span>暂停战局 / 音效开关</span></div>
+      </div>
+    </div>
+
+    <div class="scroll-section scroll-relics-section">
+      <div class="scroll-section-label">当前随身宝物</div>
+      <div id="desktop-relics-list" class="scroll-relics-list"></div>
+    </div>
+  </aside>
+
   <div id="app">
     <canvas id="game"></canvas>
 
@@ -30,6 +58,7 @@
       </div>
       <div class="hud-right">
         <div class="hud-util-row">
+          <button id="help-btn" class="icon-btn help-btn" type="button" aria-label="玩法指南" title="玩法指南 (?)">?</button>
           <button id="pause-btn" class="icon-btn" type="button" aria-label="暂停" title="暂停 (P / Esc)">II</button>
           <button
             id="speed-btn"
@@ -68,6 +97,17 @@
     </header>
 
     <div id="opponent-notice" class="opponent-notice hidden" role="status" aria-live="polite"></div>
+
+    <div id="coach-banner" class="coach-banner hidden" role="status" aria-live="polite">
+      <div class="coach-card">
+        <div class="coach-head">
+          <span id="coach-step-badge" class="coach-step-badge">1/4</span>
+          <span id="coach-title" class="coach-title">第一步 · 征兵备战</span>
+          <button id="coach-dismiss-btn" class="coach-dismiss-btn" type="button">跳过</button>
+        </div>
+        <div id="coach-body" class="coach-body"></div>
+      </div>
+    </div>
 
     <div id="unit-panel" class="unit-panel hidden" role="status" aria-live="polite">
       <div class="unit-panel-inner">
@@ -464,7 +504,11 @@
             <p class="guide-card-text">击敌积攒左侧「笔」（改写单字/兵种/改农）与右侧「神兵」（单位直升1级，可点击或拖出）；下方 4 大战术「练兵/金铲/陷阱/擂台」冷却就绪即可发动！</p>
           </div>
         </div>
-        <button id="guide-ok-btn" class="modal-btn primary guide-ok-btn" type="button">知道了</button>
+        <div id="guide-toast" class="merchant-toast hidden" role="status" aria-live="polite"></div>
+        <div class="guide-footer">
+          <button id="guide-replay-coach-btn" class="modal-btn secondary guide-replay-btn" type="button">重开实战指引</button>
+          <button id="guide-ok-btn" class="modal-btn primary guide-ok-btn" type="button">知道了</button>
+        </div>
       </div>
     </div>
 
@@ -553,6 +597,34 @@
       </div>
     </div>
   </div>
+
+  <aside id="desktop-right-scroll" class="desktop-scroll" aria-label="名将合体速查">
+    <div class="scroll-head">
+      <div class="scroll-title-row">
+        <span class="scroll-seal crimson" aria-hidden="true">将</span>
+        <h2 class="scroll-title">名将合体速查</h2>
+        <span id="desktop-hero-progress" class="scroll-progress-pill">0/12</span>
+      </div>
+      <div class="scroll-sub">左右横向相邻立即觉醒 · 满级3级</div>
+    </div>
+
+    <div class="scroll-section">
+      <div class="scroll-group-tag gold">金框名将 (6)</div>
+      <div id="desktop-recipes-gold" class="scroll-recipe-grid"></div>
+    </div>
+
+    <div class="scroll-section">
+      <div class="scroll-group-tag purple">紫框名将 (6)</div>
+      <div id="desktop-recipes-purple" class="scroll-recipe-grid"></div>
+    </div>
+
+    <div class="scroll-footnote">
+      <span class="sr-disc-dot inline"></span><span>已合体收录</span>
+      <span class="scroll-footnote-sep">·</span>
+      <span class="sr-weapon-glyph inline">枪</span><span>已佩背包神兵</span>
+    </div>
+  </aside>
+
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

@@ -225,6 +225,12 @@ body {
   color: #fffaf0;
 }
 
+.help-btn {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 900;
+}
+
 .mute-btn {
   padding: 0;
 }
@@ -3105,9 +3111,456 @@ body {
   color: #463f36;
 }
 
+.guide-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.guide-replay-btn,
 .guide-ok-btn {
   width: 100%;
+  padding: 8px 8px;
+  font-size: 13.5px;
+}
+
+/* ---------- First-Match Non-Blocking Coach Banner (新手指引) ---------- */
+.coach-banner {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  z-index: 7;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.coach-card {
+  width: 100%;
+  max-width: 344px;
+  padding: 7px 10px 8px;
+  border-radius: 8px;
+  border: 2px solid #1e1c1a;
+  border-left: 4.5px solid #c83e2b;
+  background: rgba(248, 244, 232, 0.95);
+  box-shadow: 0 5px 16px rgba(18, 20, 18, 0.28);
+  pointer-events: none;
+}
+
+.coach-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.coach-step-badge {
+  padding: 1px 5.5px;
+  border-radius: 4px;
+  border: 1.2px solid #1e1c1a;
+  background: #c83e2b;
+  color: #fff6e0;
+  font-family: sans-serif;
+  font-size: 10px;
+  font-weight: 900;
   flex-shrink: 0;
+}
+
+.coach-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1.1;
+}
+
+.coach-dismiss-btn {
+  pointer-events: auto;
+  touch-action: manipulation;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1.4px solid #1e1c1a;
+  background: #e5e0d0;
+  color: #362f26;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 900;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.coach-dismiss-btn:active {
+  transform: scale(0.95);
+}
+
+.coach-body {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: #463e34;
+}
+
+@keyframes coachRecruitPulse {
+  0%,
+  100% {
+    box-shadow:
+      0 3.5px 0 #26221e,
+      0 0 0 2px rgba(242, 184, 36, 0.9),
+      0 0 14px rgba(242, 184, 36, 0.62);
+  }
+  50% {
+    box-shadow:
+      0 3.5px 0 #26221e,
+      0 0 0 5px rgba(242, 184, 36, 0.96),
+      0 0 22px rgba(242, 184, 36, 0.88);
+  }
+}
+
+.recruit-btn.coach-pulse {
+  animation: coachRecruitPulse 1.35s ease-in-out infinite;
+}
+
+/* ---------- Desktop Wide-Screen Ink-Wash Side Scrolls (>= 1080px only) ---------- */
+.desktop-scroll {
+  display: none;
+}
+
+@media (min-width: 1080px) {
+  body {
+    gap: 22px;
+    padding: 0 18px;
+  }
+
+  .desktop-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    width: clamp(232px, 22vw, 286px);
+    max-height: min(92vh, 720px);
+    padding: 13px 13px 12px;
+    border-radius: 10px;
+    border: 2px solid rgba(28, 26, 24, 0.82);
+    background:
+      radial-gradient(circle at 86% 12%, rgba(200, 62, 43, 0.05), transparent 46%),
+      linear-gradient(180deg, rgba(245, 241, 230, 0.93) 0%, rgba(232, 228, 215, 0.91) 100%);
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.48),
+      0 14px 36px rgba(0, 0, 0, 0.42);
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+
+  .scroll-head {
+    padding-bottom: 8px;
+    border-bottom: 1.5px solid rgba(30, 28, 26, 0.16);
+  }
+
+  .scroll-title-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .scroll-seal {
+    width: 21px;
+    height: 21px;
+    border-radius: 4px;
+    border: 1.4px solid #1e1c1a;
+    background: #3d4d42;
+    color: #fff8ea;
+    font-size: 12px;
+    font-weight: 900;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .scroll-seal.crimson {
+    background: #c83e2b;
+  }
+
+  .scroll-title {
+    font-size: 18px;
+    font-weight: 900;
+    color: #181614;
+    line-height: 1.1;
+  }
+
+  .scroll-progress-pill {
+    margin-left: auto;
+    padding: 1px 6px;
+    border-radius: 8px;
+    border: 1.2px solid rgba(30, 28, 26, 0.35);
+    background: #e8e2d2;
+    font-family: sans-serif;
+    font-size: 10.5px;
+    font-weight: 900;
+    color: #5c4832;
+  }
+
+  .scroll-sub {
+    margin-top: 3px;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #6b6154;
+  }
+
+  .scroll-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .scroll-section-label {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.5px;
+    color: #544b40;
+  }
+
+  .scroll-hotkey-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .scroll-hotkey-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 7px;
+    border-radius: 5.5px;
+    border: 1.2px solid rgba(30, 28, 26, 0.2);
+    background: rgba(251, 250, 244, 0.78);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    color: #3a3228;
+  }
+
+  .scroll-kbd {
+    min-width: 40px;
+    padding: 1.5px 5px;
+    border-radius: 4px;
+    border: 1.3px solid #1e1c1a;
+    background: #ede8d9;
+    box-shadow: 0 1.5px 0 rgba(30, 28, 26, 0.5);
+    font-family: "PingFang SC", monospace, sans-serif;
+    font-size: 10px;
+    font-weight: 900;
+    text-align: center;
+    color: #1e1c1a;
+    flex-shrink: 0;
+  }
+
+  .scroll-relics-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .scroll-empty-hint {
+    padding: 8px 9px;
+    border-radius: 6px;
+    border: 1.4px dashed rgba(30, 28, 26, 0.3);
+    background: rgba(246, 243, 233, 0.55);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: #6c6255;
+  }
+
+  .scroll-relic-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 7px;
+    border-radius: 6px;
+    border: 1.3px solid rgba(30, 28, 26, 0.32);
+    background: #faf8f0;
+  }
+
+  .scroll-relic-seal {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1.8px solid #1e1c1a;
+    background: #f5f1e4;
+    font-size: 13.5px;
+    font-weight: 900;
+    color: #181614;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .scroll-relic-seal.rarity-rare {
+    background: #ede4fa;
+    color: #5a2ca0;
+  }
+
+  .scroll-relic-seal.rarity-epic {
+    background: #fbe6a2;
+    color: #8f2314;
+  }
+
+  .scroll-relic-text {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .scroll-relic-name {
+    font-size: 13px;
+    font-weight: 900;
+    color: #181614;
+    line-height: 1.1;
+  }
+
+  .scroll-relic-desc {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 10px;
+    font-weight: 600;
+    color: #5c5347;
+    line-height: 1.25;
+  }
+
+  .scroll-group-tag {
+    padding: 2.5px 7px;
+    border-radius: 4px;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 10.5px;
+    font-weight: 900;
+  }
+
+  .scroll-group-tag.gold {
+    background: rgba(242, 184, 36, 0.24);
+    color: #8a5600;
+  }
+
+  .scroll-group-tag.purple {
+    background: rgba(155, 81, 224, 0.18);
+    color: #6b2ca8;
+  }
+
+  .scroll-recipe-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+
+  .scroll-recipe-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 3px;
+    padding: 4.5px 6px;
+    border-radius: 5.5px;
+    border: 1.2px solid rgba(30, 28, 26, 0.28);
+    background: rgba(251, 250, 244, 0.85);
+    white-space: nowrap;
+  }
+
+  .scroll-recipe-item.rarity-gold {
+    border-left: 2.8px solid #e5a418;
+  }
+
+  .scroll-recipe-item.rarity-purple {
+    border-left: 2.8px solid #9b51e0;
+  }
+
+  .scroll-recipe-item.discovered {
+    background: #fffbef;
+    border-color: rgba(30, 28, 26, 0.45);
+  }
+
+  .scroll-recipe-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.5px;
+  }
+
+  .sr-char {
+    font-size: 12.5px;
+    font-weight: 900;
+    color: #8f6820;
+  }
+
+  .sr-op {
+    font-family: sans-serif;
+    font-size: 9px;
+    font-weight: 800;
+    color: #857b6e;
+  }
+
+  .sr-name {
+    font-size: 13px;
+    font-weight: 900;
+    color: #181614;
+  }
+
+  .scroll-recipe-item.rarity-gold .sr-name {
+    color: #9e6508;
+  }
+
+  .scroll-recipe-item.rarity-purple .sr-name {
+    color: #6e30a8;
+  }
+
+  .scroll-recipe-marks {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .sr-disc-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #c83e2b;
+    display: inline-block;
+  }
+
+  .sr-weapon-glyph {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid #9e6508;
+    background: #fff2c6;
+    color: #7c3806;
+    font-size: 9px;
+    font-weight: 900;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .scroll-footnote {
+    margin-top: auto;
+    padding-top: 7px;
+    border-top: 1px solid rgba(30, 28, 26, 0.14);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 10px;
+    font-weight: 700;
+    color: #6b6154;
+  }
+
+  .scroll-footnote-sep {
+    color: #9b9183;
+  }
 }
 
 .modal-btn:active {
@@ -3323,16 +3776,36 @@ body {
     gap: 2px;
   }
 
+  .hud-util-row {
+    gap: 3px;
+  }
+
   .icon-btn {
-    width: 21px;
-    height: 21px;
-    font-size: 9px;
+    width: 20px;
+    height: 20px;
+    font-size: 8.5px;
+  }
+
+  .help-btn {
+    font-size: 11px;
   }
 
   .speed-btn {
-    min-width: 25px;
-    padding: 0 4px;
-    font-size: 9.5px;
+    min-width: 24px;
+    padding: 0 3.5px;
+    font-size: 9px;
+  }
+
+  .coach-card {
+    padding: 6px 8px 6.5px;
+  }
+
+  .coach-title {
+    font-size: 13px;
+  }
+
+  .coach-body {
+    font-size: 10.5px;
   }
 
   .mute-btn .icon-svg {

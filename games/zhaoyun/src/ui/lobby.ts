@@ -25,6 +25,7 @@ export interface LobbyCallbacks {
   onOpenRecipes: () => void;
   onOpenGuide: () => void;
   onCloseGuide: () => void;
+  onReplayCoach: () => void;
 }
 
 export interface LobbyController {
@@ -34,6 +35,7 @@ export interface LobbyController {
   isGuideOpen(): boolean;
   openGuide(): void;
   closeGuide(): void;
+  showGuideNotice(text: string): void;
   sync(profile: PlayerProfile): void;
   renderSettlement(settlement: MatchSettlement | null): void;
 }
@@ -62,6 +64,8 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const guideModalEl = document.getElementById('guide-modal') as HTMLElement;
   const guideCloseBtn = document.getElementById('guide-close-btn') as HTMLButtonElement;
   const guideOkBtn = document.getElementById('guide-ok-btn') as HTMLButtonElement;
+  const guideReplayCoachBtn = document.getElementById('guide-replay-coach-btn') as HTMLButtonElement;
+  const guideToastEl = document.getElementById('guide-toast') as HTMLElement;
 
   const settlementEl = document.getElementById('modal-settlement') as HTMLElement;
   const settlementRankUpEl = document.getElementById('settlement-rankup') as HTMLElement;
@@ -75,15 +79,36 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const settlementRankTextEl = document.getElementById('settlement-rank-text') as HTMLElement;
 
   let guideOpen = false;
+  let guideToastTimer: number | null = null;
+
+  function clearGuideNotice(): void {
+    if (guideToastTimer !== null) {
+      window.clearTimeout(guideToastTimer);
+      guideToastTimer = null;
+    }
+    guideToastEl.classList.add('hidden');
+  }
+
+  function showGuideNotice(text: string): void {
+    guideToastEl.textContent = text;
+    guideToastEl.classList.remove('hidden');
+    if (guideToastTimer !== null) window.clearTimeout(guideToastTimer);
+    guideToastTimer = window.setTimeout(() => {
+      guideToastEl.classList.add('hidden');
+      guideToastTimer = null;
+    }, 2200);
+  }
 
   function openGuide(): void {
     guideOpen = true;
+    clearGuideNotice();
     guideModalEl.classList.remove('hidden');
   }
 
   function closeGuide(): void {
     if (!guideOpen) return;
     guideOpen = false;
+    clearGuideNotice();
     guideModalEl.classList.add('hidden');
     callbacks.onCloseGuide();
   }
@@ -111,6 +136,9 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
 
   guideCloseBtn.addEventListener('click', closeGuide);
   guideOkBtn.addEventListener('click', closeGuide);
+  guideReplayCoachBtn.addEventListener('click', () => {
+    callbacks.onReplayCoach();
+  });
   guideModalEl.addEventListener('click', (e) => {
     if (e.target === guideModalEl) closeGuide();
   });
@@ -284,6 +312,7 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     },
     openGuide,
     closeGuide,
+    showGuideNotice,
     sync,
     renderSettlement,
   };

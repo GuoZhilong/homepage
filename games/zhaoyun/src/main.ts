@@ -26,21 +26,25 @@ import { ALL_MAPS, getMapById, getPath, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import { HERO_RECIPES } from './core/units';
 import {
+  advanceCoachProgress,
   buildMatchHeroWeapons,
   buyRelic,
   canAffordAnyUnownedRelic,
   canForgeOrUpgradeAnyWeapon,
+  createCoachProgress,
   equipWeaponToHero,
+  extractCoachSnapshot,
   forgeWeapon,
   getRelicById,
   getWeaponById,
   loadProfile,
-  markTutorialSeen,
   recordCodexDiscoveries,
   setSelectedMap,
   settleMatch,
+  setTutorialSeen,
   toggleEquipRelic,
   upgradeWeapon,
+  type CoachProgress,
   type MatchSettlement,
   type PlayerProfile,
 } from './meta/index';
@@ -55,7 +59,9 @@ import {
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
 import { createBackpackController } from './ui/backpack';
+import { createCoachController } from './ui/coach';
 import { createCodexController } from './ui/codex';
+import { createDesktopSidebarsController } from './ui/desktop-sidebars';
 import { createLobbyController } from './ui/lobby';
 import { createMerchantController } from './ui/merchant';
 
@@ -119,6 +125,7 @@ const talismanFillEl = document.getElementById('talisman-fill') as HTMLElement;
 const recruitBtn = document.getElementById('recruit-btn') as HTMLButtonElement;
 const recruitFillEl = document.getElementById('recruit-fill') as HTMLElement;
 const recruitCostEl = document.getElementById('recruit-cost')!;
+const helpBtn = document.getElementById('help-btn') as HTMLButtonElement;
 const pauseBtn = document.getElementById('pause-btn') as HTMLButtonElement;
 const speedBtn = document.getElementById('speed-btn') as HTMLButtonElement;
 const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
@@ -154,6 +161,8 @@ let recipesOpenedFromLobby = false;
 let matchSettled = false;
 let lastSettlement: MatchSettlement | null = null;
 let activeMatchRelics: string[] = [...profile.equippedRelics];
+let coachProgress: CoachProgress = createCoachProgress(profile.tutorialSeen);
+let helpPausedMatch = false;
 
 function renderActiveRelicsStrip(relicIds: readonly string[]): void {
   activeRelicsStripEl.innerHTML = '';
@@ -449,6 +458,7 @@ function syncLayoutDom(): void {
   const midlineY = Math.max(L.headerHeight + 4, Math.round(L.board.y + L.board.h * 0.5 - 14));
   fuseHintEl.style.top = `${midlineY}px`;
   opponentNoticeEl.style.top = `${Math.max(L.headerHeight + 4, L.board.y + 8)}px`;
+  coach.setTop(Math.max(L.headerHeight + 6, Math.round(L.board.y + L.cellSize * 0.25)));
   toolModePillEl.style.top = `${Math.max(L.board.y + 12, L.benchY - 34)}px`;
   positionStatusPills(true);
   positionUnitPanel(true);
@@ -1110,6 +1120,26 @@ function updateHud(): void {
     if (!drag && selected) selected = null;
   }
 
+  // First-Match Non-Blocking Coach Banner (only in active battle when !profile.tutorialSeen)
+  if (appMode === 'battle' && !state.winner && !state.paused && !profile.tutorialSeen) {
+    const coachRes = advanceCoachProgress(coachProgress, extractCoachSnapshot(state));
+    coachProgress = coachRes.progress;
+    if (coachRes.justCompletedAll) {
+      profile = setTutorialSeen(profile, true);
+      state.toast = { text: '新手指引完成！祝将军旗开得胜', timer: 2.4 };
+    }
+    const showCoach =
+      coachRes.activeStep !== null &&
+      selected === null &&
+      !lobby.isGuideOpen() &&
+      !codex.isOpen() &&
+      !merchant.isOpen() &&
+      !backpack.isOpen();
+    coach.render(coachRes.activeStep, showCoach);
+  } else {
+    coach.render(null, false);
+  }
+
   const overlayKey =
     appMode === 'lobby'
       ? recipesOpenedFromLobby
@@ -1117,7 +1147,7 @@ function updateHud(): void {
         : 'lobby:hidden'
       : state.winner
         ? `win:${state.winner}:${state.wave}:${state.stats.kills.bottom}:${state.stats.heroesFused.bottom}:${state.stats.bossesSlain.bottom}`
-        : state.paused
+        : state.paused && !lobby.isGuideOpen()
           ? `pause:${state.mapName}:${state.wave}`
           : 'none';
   if (overlayKey !== lastOverlayKey) {
@@ -1152,7 +1182,7 @@ function updateHud(): void {
           encounteredBossNames: state.stats.encounteredBossNames,
         });
         profile = lastSettlement.profile;
-        lobby.sync(profile);
+        syncProfileUi();
       }
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.remove('hidden', 'win', 'lose');
@@ -1428,20 +1458,21 @@ function syncLiveCodexDiscoveries(): void {
   const res = recordCodexDiscoveries(profile, { heroes, bosses });
   if (res.newHeroes.length > 0 || res.newBosses.length > 0) {
     profile = res.profile;
-    lobby.sync(profile);
+    syncProfileUi();
   }
 }
 
 function enterLobby(): void {
   sfx.unlock();
   sfx.playUiClick(false);
+  helpPausedMatch = false;
   syncLiveCodexDiscoveries();
   cancelActiveDrag();
   clearActiveTool();
   recipesOpenedFromLobby = false;
   appMode = 'lobby';
   resetGame(true);
-  lobby.sync(profile);
+  syncProfileUi();
   lobby.show();
   updateHud();
 }
@@ -1449,12 +1480,31 @@ function enterLobby(): void {
 function startBattleFromLobby(): void {
   sfx.unlock();
   sfx.playUiClick(true);
+  helpPausedMatch = false;
   recipesOpenedFromLobby = false;
   lobby.closeGuide();
   lobby.hide();
   appMode = 'battle';
   resetGame(true);
   updateHud();
+}
+
+const desktopSidebars = createDesktopSidebarsController();
+
+const coach = createCoachController({
+  onDismiss() {
+    sfx.unlock();
+    sfx.playUiClick(false);
+    coachProgress = { ...coachProgress, dismissed: true };
+    profile = setTutorialSeen(profile, true);
+    coach.render(null, false);
+  },
+});
+
+function syncProfileUi(): void {
+  lobby.sync(profile);
+  desktopSidebars.sync(profile);
+  syncMetaDots();
 }
 
 function syncMetaDots(): void {
@@ -1480,8 +1530,7 @@ const merchant = createMerchantController({
     const equippedNow = profile.equippedRelics.includes(relicId);
     sfx.playMerge(3);
     merchant.sync(profile);
-    lobby.sync(profile);
-    syncMetaDots();
+    syncProfileUi();
     if (relic) {
       merchant.showNotice(
         equippedNow ? `已购入并装备「${relic.name}」` : `已购入「${relic.name}」（宝物栏已满）`,
@@ -1502,15 +1551,14 @@ const merchant = createMerchantController({
     const relic = getRelicById(relicId);
     sfx.playUiClick(res.equipped);
     merchant.sync(profile);
-    lobby.sync(profile);
+    syncProfileUi();
     if (relic) {
       merchant.showNotice(res.equipped ? `已装备「${relic.name}」` : `已卸下「${relic.name}」`);
     }
   },
   onClose() {
     sfx.playUiClick(false);
-    lobby.sync(profile);
-    syncMetaDots();
+    syncProfileUi();
   },
 });
 
@@ -1531,8 +1579,7 @@ const backpack = createBackpackController({
     const weapon = getWeaponById(weaponId);
     sfx.playMerge(3);
     backpack.sync(profile);
-    lobby.sync(profile);
-    syncMetaDots();
+    syncProfileUi();
     if (weapon) {
       const autoHero = Object.entries(profile.equippedWeapons).find(([, wid]) => wid === weaponId)?.[0];
       backpack.showNotice(
@@ -1558,8 +1605,7 @@ const backpack = createBackpackController({
     const weapon = getWeaponById(weaponId);
     sfx.playMerge(4);
     backpack.sync(profile);
-    lobby.sync(profile);
-    syncMetaDots();
+    syncProfileUi();
     if (weapon) {
       backpack.showNotice(`强化成功！「${weapon.name}」晋升至 Lv.${res.newLevel ?? 1}`);
     }
@@ -1575,7 +1621,7 @@ const backpack = createBackpackController({
     profile = res.profile;
     sfx.playUiClick(weaponId !== null);
     backpack.sync(profile);
-    lobby.sync(profile);
+    syncProfileUi();
     if (weaponId === null) {
       backpack.showNotice(`已卸下【${heroName}】佩戴的武器`);
     } else {
@@ -1587,8 +1633,7 @@ const backpack = createBackpackController({
   },
   onClose() {
     sfx.playUiClick(false);
-    lobby.sync(profile);
-    syncMetaDots();
+    syncProfileUi();
   },
 });
 
@@ -1599,7 +1644,7 @@ const codex = createCodexController({
   },
   onClose() {
     sfx.playUiClick(false);
-    lobby.sync(profile);
+    syncProfileUi();
   },
 });
 
@@ -1614,7 +1659,7 @@ const lobby = createLobbyController({
     currentMap = map;
     profile = setSelectedMap(profile, map.id);
     syncMapSelector();
-    lobby.sync(profile);
+    syncProfileUi();
     resetGame(true);
   },
   onStartBattle() {
@@ -1639,12 +1684,24 @@ const lobby = createLobbyController({
   onOpenGuide() {
     sfx.unlock();
     sfx.playUiClick(true);
-    if (!profile.tutorialSeen) {
-      profile = markTutorialSeen(profile);
-    }
   },
   onCloseGuide() {
     sfx.playUiClick(false);
+    if (appMode === 'battle' && helpPausedMatch) {
+      helpPausedMatch = false;
+      state.paused = false;
+    }
+    lastOverlayKey = '';
+    updateHud();
+  },
+  onReplayCoach() {
+    sfx.unlock();
+    sfx.playUiClick(true);
+    profile = setTutorialSeen(profile, false);
+    coachProgress = createCoachProgress(false);
+    lobby.showGuideNotice(
+      appMode === 'battle' ? '已重开实战指引，关闭指南后立即生效！' : '已重置新手指引，下次出征生效！',
+    );
   },
 });
 
@@ -1658,6 +1715,8 @@ function resetGame(silent = false): void {
   lastBenchTap = null;
   matchSettled = false;
   lastSettlement = null;
+  helpPausedMatch = false;
+  coachProgress = createCoachProgress(profile.tutorialSeen);
   const prevSpeed = state.speedMult;
   activeMatchRelics = [...profile.equippedRelics];
   state = createGameState(currentMap, {
@@ -2088,6 +2147,21 @@ muteBtn.addEventListener('click', () => {
   syncUtilityButtons();
 });
 
+helpBtn.addEventListener('click', () => {
+  sfx.unlock();
+  if (appMode !== 'battle' || state.winner) return;
+  if (lobby.isGuideOpen()) {
+    lobby.closeGuide();
+    return;
+  }
+  helpPausedMatch = !state.paused;
+  state.paused = true;
+  sfx.playUiClick(true);
+  lobby.openGuide();
+  lastOverlayKey = '';
+  updateHud();
+});
+
 pauseBtn.addEventListener('click', () => {
   sfx.unlock();
   if (state.winner) return;
@@ -2173,6 +2247,13 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (lobby.isGuideOpen()) {
+    if (e.code === 'Escape') {
+      lobby.closeGuide();
+    }
+    return;
+  }
+
   if (appMode === 'lobby') {
     if (e.code === 'Escape') {
       if (lobby.isGuideOpen()) {
@@ -2238,7 +2319,7 @@ window.addEventListener('resize', () => {
 initMapSelector();
 initRecipesCompendium();
 renderActiveRelicsStrip(activeMatchRelics);
-lobby.sync(profile);
+syncProfileUi();
 lobby.show();
 syncUtilityButtons();
 syncLayoutDom();
