@@ -271,14 +271,54 @@ function makePeasant(state: GameState, level = 1): PeasantItem {
   };
 }
 
-function pickWeightedHeroChar(rng: RngFn): string {
-  const total = HERO_CHAR_POOL.reduce((s, e) => s + e.weight, 0);
+function collectHeroBoardSets(state: GameState, side: Side, ignorePos?: GridPos) {
+  const fusedNames = new Set<string>();
+  for (const h of state.heroes.values()) {
+    if (h.side === side) fusedNames.add(h.name);
+  }
+  const boardSleepingChars = new Set<string>();
+  for (let r = 0; r < BOARD_ROWS; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      if (ignorePos && ignorePos.c === c && ignorePos.r === r) continue;
+      const cell = state.cells[r][c];
+      if (cell.owner === side && cell.kind === 'unlocked' && cell.occupant?.type === 'heroChar') {
+        boardSleepingChars.add(cell.occupant.char);
+      }
+    }
+  }
+  return { fusedNames, boardSleepingChars };
+}
+
+function hasUnfusedRecipeForChar(char: string, fusedNames: Set<string>): boolean {
+  return HERO_RECIPES.some((r) => (r.left === char || r.right === char) && !fusedNames.has(r.name));
+}
+
+/** 返回该阵营当前允许在征兵中出现的武将单字（批内去重、排除棋盘已有休眠字、排除所有配方已合体的废字） */
+export function getEligibleHeroChars(
+  state: GameState,
+  side: Side,
+  excludeChars?: Set<string>,
+): { char: string; weight: number }[] {
+  const { fusedNames, boardSleepingChars } = collectHeroBoardSets(state, side);
+  return HERO_CHAR_POOL.filter(
+    (entry) =>
+      !excludeChars?.has(entry.char) &&
+      !boardSleepingChars.has(entry.char) &&
+      hasUnfusedRecipeForChar(entry.char, fusedNames),
+  );
+}
+
+function pickWeightedHeroChar(
+  pool: readonly { char: string; weight: number }[],
+  rng: RngFn,
+): string {
+  const total = pool.reduce((s, e) => s + e.weight, 0);
   let roll = rng() * total;
-  for (const e of HERO_CHAR_POOL) {
+  for (const e of pool) {
     roll -= e.weight;
     if (roll <= 0) return e.char;
   }
-  return HERO_CHAR_POOL[HERO_CHAR_POOL.length - 1].char;
+  return pool[pool.length - 1].char;
 }
 
 /**
@@ -286,6 +326,7 @@ function pickWeightedHeroChar(rng: RngFn): string {
  * - 花费当前包子数（10, 12, 14, 16... 每次 +2）
  * - 无论下方「营」是否为空，都会直接清空并刷新整排征兵栏，生成一批新单位（5 个）
  * - 留在「营」里的金字/兵种/铲子会被直接刷掉，想留必须先拖到上方棋盘
+ * - 单次征兵批内不出现重复武将单字，且不刷出棋盘已有休眠单字或所有配方已合体的单字
  */
 export function recruit(state: GameState, side: Side, rng: RngFn = Math.random): BenchItem[] {
   if (state.paused || state.winner) return [];
@@ -304,13 +345,15 @@ export function recruit(state: GameState, side: Side, rng: RngFn = Math.random):
 
   const lockedCount = countLockedCells(state, side);
   let shovelsRolled = 0;
+  const rolledHeroChars = new Set<string>();
   const created: BenchItem[] = [];
   const count = Math.min(RECRUIT_BATCH_SIZE, BENCH_SIZE);
 
   for (let i = 0; i < count; i++) {
     const needShovel = shovelsRolled < lockedCount;
+    const eligibleHeroChars = getEligibleHeroChars(state, side, rolledHeroChars);
     const wSoldier = RECRUIT_WEIGHTS.soldier;
-    const wHero = RECRUIT_WEIGHTS.heroChar;
+    const wHero = eligibleHeroChars.length > 0 ? RECRUIT_WEIGHTS.heroChar : 0;
     const wShovel = needShovel ? RECRUIT_WEIGHTS.shovel : 0;
     const wPeasant = RECRUIT_WEIGHTS.peasant;
     const roll = rng() * (wSoldier + wHero + wShovel + wPeasant);
@@ -320,7 +363,9 @@ export function recruit(state: GameState, side: Side, rng: RngFn = Math.random):
       const kind = SOLDIER_KINDS[Math.floor(rng() * SOLDIER_KINDS.length) % SOLDIER_KINDS.length];
       item = makeSoldier(state, kind, 1);
     } else if (roll < wSoldier + wHero) {
-      item = makeHeroChar(state, pickWeightedHeroChar(rng), 1);
+      const ch = pickWeightedHeroChar(eligibleHeroChars, rng);
+      rolledHeroChars.add(ch);
+      item = makeHeroChar(state, ch, 1);
     } else if (roll < wSoldier + wHero + wShovel) {
       item = makeShovel(state);
       shovelsRolled++;
@@ -853,6 +898,11 @@ export function getBrushOptions(state: GameState, side: Side, loc: DragLocation)
   }
 
   const currentChar = item.char;
+  const { fusedNames, boardSleepingChars } = collectHeroBoardSets(
+    state,
+    side,
+    loc.zone === 'board' ? { c: loc.c, r: loc.r } : undefined,
+  );
   const partnerMap = new Map<
     string,
     { option: BrushOption; rarityScore: number; adjacentScore: number }
@@ -870,6 +920,7 @@ export function getBrushOptions(state: GameState, side: Side, loc: DragLocation)
       const isRightNeighbor = loc.zone === 'board' && loc.r === r && c === loc.c + 1;
 
       for (const recipe of HERO_RECIPES) {
+        if (fusedNames.has(recipe.name)) continue;
         let cand: string | null = null;
         let adjacentExact = false;
         if (recipe.left === otherChar && recipe.right !== currentChar) {
@@ -879,7 +930,9 @@ export function getBrushOptions(state: GameState, side: Side, loc: DragLocation)
           cand = recipe.left;
           adjacentExact = isRightNeighbor;
         }
-        if (!cand) continue;
+        if (!cand || boardSleepingChars.has(cand) || !hasUnfusedRecipeForChar(cand, fusedNames)) {
+          continue;
+        }
 
         const rScore = rarityRank(recipe.rarity);
         const aScore = adjacentExact ? 1 : 0;
@@ -912,11 +965,27 @@ export function getBrushOptions(state: GameState, side: Side, loc: DragLocation)
     result.push(opt);
   }
 
-  for (const ch of GOLD_BRUSH_FALLBACK_CHARS) {
+  const candidatePool = [
+    ...GOLD_BRUSH_FALLBACK_CHARS,
+    ...HERO_CHAR_POOL.map((e) => e.char),
+  ];
+  for (const ch of candidatePool) {
     if (result.length >= 4) break;
-    if (used.has(ch)) continue;
+    if (used.has(ch) || boardSleepingChars.has(ch) || !hasUnfusedRecipeForChar(ch, fusedNames)) {
+      continue;
+    }
     used.add(ch);
     result.push({ value: ch });
+  }
+
+  // 极端兜底（例如 12 名将全已合体时仍至少保留 1 个非自身可选项）
+  if (result.length === 0) {
+    for (const ch of GOLD_BRUSH_FALLBACK_CHARS) {
+      if (used.has(ch)) continue;
+      used.add(ch);
+      result.push({ value: ch });
+      break;
+    }
   }
 
   return result;

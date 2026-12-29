@@ -45,6 +45,7 @@ import {
   drainSfxEvents,
   ENEMY_SPAWN_DIST,
   getBrushOptions,
+  getEligibleHeroChars,
   getRecruitCost,
   getWaveProgress,
   moveItem,
@@ -417,6 +418,107 @@ describe('full-refresh recruit and shovel digging rules', () => {
     // 挖掘动画倒计时随 stepGame 自然归零
     for (let i = 0; i < 12; i++) stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.cells[8][4].digTimer).toBe(0);
+  });
+
+  it('deduplicates hero chars within a recruit batch, excludes sleeping board chars and fully-fused hero chars, and keeps shared surnames eligible while unfused recipes remain', () => {
+    // 1. 连续 150 次征兵：单次 5 槽批次内绝不出现重复武将单字
+    const rng = makeRng(2026);
+    const batchState = createGameState(MAP_HULAOGUAN);
+    for (let i = 0; i < 150; i++) {
+      batchState.sides.bottom.buns = 10000;
+      const batch = recruit(batchState, 'bottom', rng);
+      expect(batch.length).toBe(BENCH_SIZE);
+      const seenChars = new Set<string>();
+      for (const item of batch) {
+        if (item.type === 'heroChar') {
+          expect(seenChars.has(item.char)).toBe(false);
+          seenChars.add(item.char);
+        }
+      }
+    }
+
+    // 2. 棋盘上已有休眠「备」时，征兵绝不再刷出第二个「备」
+    const sleepState = createGameState(MAP_HULAOGUAN);
+    placeHeroChar(sleepState, 2, 6, '备', 1);
+    expect(getEligibleHeroChars(sleepState, 'bottom').some((e) => e.char === '备')).toBe(false);
+    for (let i = 0; i < 120; i++) {
+      sleepState.sides.bottom.buns = 10000;
+      const batch = recruit(sleepState, 'bottom', rng);
+      expect(batch.some((b) => b.type === 'heroChar' && b.char === '备')).toBe(false);
+    }
+
+    // 3. 棋盘已合体「刘备」后，征兵与改字笔均不再给出「刘」或「备」
+    const lbState = createGameState(MAP_HULAOGUAN);
+    spawnFusedHero(lbState, 'bottom', 2, 6, '刘', '备');
+    const lbEligible = getEligibleHeroChars(lbState, 'bottom').map((e) => e.char);
+    expect(lbEligible).not.toContain('刘');
+    expect(lbEligible).not.toContain('备');
+    for (let i = 0; i < 120; i++) {
+      lbState.sides.bottom.buns = 10000;
+      const batch = recruit(lbState, 'bottom', rng);
+      expect(
+        batch.some((b) => b.type === 'heroChar' && (b.char === '刘' || b.char === '备')),
+      ).toBe(false);
+    }
+    placeHeroChar(lbState, 2, 7, '马', 1);
+    placeHeroChar(lbState, 3, 7, '张', 1);
+    const lbBrush = getBrushOptions(lbState, 'bottom', { zone: 'board', c: 2, r: 7 }).map(
+      (o) => o.value,
+    );
+    expect(lbBrush).not.toContain('刘');
+    expect(lbBrush).not.toContain('备');
+    expect(lbBrush).not.toContain('张'); // 不重复建议棋盘已有休眠字「张」
+
+    // 4. 棋盘已合体「关平」且无休眠「关」时，「关」仍可出（用于关羽/关兴），但「平」不再出现
+    const gpState = createGameState(MAP_HULAOGUAN);
+    spawnFusedHero(gpState, 'bottom', 2, 6, '关', '平');
+    const gpEligible = getEligibleHeroChars(gpState, 'bottom').map((e) => e.char);
+    expect(gpEligible).toContain('关');
+    expect(gpEligible).not.toContain('平');
+    for (let i = 0; i < 120; i++) {
+      gpState.sides.bottom.buns = 10000;
+      const batch = recruit(gpState, 'bottom', rng);
+      expect(batch.some((b) => b.type === 'heroChar' && b.char === '平')).toBe(false);
+    }
+
+    // 5. 全部 12 位名将均已合体时，征兵优雅降级为 0 武将单字（仅出兵种/农/铲子）且不崩溃
+    const allFused = createGameState(MAP_HULAOGUAN);
+    for (let i = 0; i < HERO_RECIPES.length; i++) {
+      const r = HERO_RECIPES[i];
+      const row = 5 + Math.floor(i / 4);
+      const col = (i % 4) * 2;
+      allFused.heroes.set(allFused.nextId++, {
+        id: allFused.nextId,
+        type: 'hero',
+        side: 'bottom',
+        c: col,
+        r: row,
+        leftChar: r.left,
+        rightChar: r.right,
+        leftLevel: 1,
+        rightLevel: 1,
+        level: 1,
+        xp: 0,
+        name: r.name,
+        rarity: r.rarity,
+        skillId: r.skillId,
+        atkTimer: 0,
+        skillTimer: r.skillCd,
+        skillCd: r.skillCd,
+        attackCount: 0,
+        skillCharge: 0,
+        morph: 0,
+        aimAngle: -Math.PI / 2,
+        skillFlash: 0,
+      });
+    }
+    expect(getEligibleHeroChars(allFused, 'bottom')).toEqual([]);
+    for (let i = 0; i < 30; i++) {
+      allFused.sides.bottom.buns = 10000;
+      const batch = recruit(allFused, 'bottom', rng);
+      expect(batch.length).toBe(BENCH_SIZE);
+      expect(batch.some((b) => b.type === 'heroChar')).toBe(false);
+    }
   });
 });
 
