@@ -817,7 +817,10 @@ export function getBrushOptions(state: GameState, side: Side, loc: DragLocation)
   }
 
   if (item.type === 'soldier') {
-    return SOLDIER_KINDS.filter((k) => k !== item.kind).map((value) => ({ value }));
+    return [
+      ...SOLDIER_KINDS.filter((k) => k !== item.kind).map((value) => ({ value })),
+      { value: '农' },
+    ];
   }
   if (item.type === 'peasant') {
     return SOLDIER_KINDS.map((value) => ({ value }));
@@ -914,6 +917,8 @@ export function applyBrushRewrite(
       item.char = targetValue;
     } else if (item.type === 'peasant') {
       s.bench[loc.index] = makeSoldier(state, targetValue as SoldierKind, item.level);
+    } else if (targetValue === '农') {
+      s.bench[loc.index] = makePeasant(state, Math.min(MAX_PEASANT_LEVEL, item.level));
     } else {
       item.kind = targetValue as SoldierKind;
     }
@@ -925,6 +930,8 @@ export function applyBrushRewrite(
       cell.occupant.char = targetValue;
     } else if (cell.occupant.type === 'peasant') {
       cell.occupant = makeSoldier(state, targetValue as SoldierKind, cell.occupant.level);
+    } else if (targetValue === '农') {
+      cell.occupant = makePeasant(state, Math.min(MAX_PEASANT_LEVEL, cell.occupant.level));
     } else {
       cell.occupant.kind = targetValue as SoldierKind;
     }

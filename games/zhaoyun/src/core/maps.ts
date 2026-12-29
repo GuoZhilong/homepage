@@ -297,6 +297,24 @@ export function getPathLength(map: MapDef, side: Side): number {
   return getPath(map, side).length - 1;
 }
 
+/** 统计以逻辑坐标 (cx, cy) 为圆心、range 为半径覆盖指定半场路径的格数 */
+export function countRoadCoverage(
+  map: MapDef,
+  side: Side,
+  cx: number,
+  cy: number,
+  range: number,
+): number {
+  const path = getPath(map, side);
+  let count = 0;
+  for (const p of path) {
+    if (Math.hypot(p.c + 0.5 - cx, p.r + 0.5 - cy) <= range + 0.02) {
+      count++;
+    }
+  }
+  return count;
+}
+
 /** 将路径进度（格数）转换为棋盘逻辑坐标（格中心在 c+0.5, r+0.5） */
 export function samplePath(map: MapDef, side: Side, dist: number): Vec2 {
   const path = getPath(map, side);

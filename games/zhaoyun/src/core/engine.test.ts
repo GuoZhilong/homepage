@@ -58,6 +58,7 @@ import {
 } from './engine';
 import {
   ALL_MAPS,
+  countRoadCoverage,
   getMapById,
   getPathLength,
   MAP_CHANGBANPO,
@@ -252,6 +253,8 @@ describe('MAP_HULAOGUAN symmetry and original layout', () => {
       { c: 5, r: 9 },
       { c: 5, r: 8 },
     ]);
+    expect(countRoadCoverage(MAP_HULAOGUAN, 'bottom', 4.5, 8.5, 1.5)).toBe(5);
+    expect(countRoadCoverage(MAP_CHIBI, 'bottom', 1.5, 8.5, 1.5)).toBe(6);
   });
 
   it('validates all Three Kingdoms maps (虎牢关, 长坂坡, 赤壁) for 180-deg symmetry, 0 void, contiguous paths, valid unlocked subsets, and AI shovel playability', () => {
@@ -1110,9 +1113,9 @@ describe('active tools: 改字笔 (brush) & 神兵符 (divine talisman) + oppone
     expect(getBrushOptions(state, 'bottom', { zone: 'bench', index: 0 })).toEqual([]);
     expect(getBrushOptions(state, 'bottom', { zone: 'board', c: 4, r: 6 })).toEqual([]);
 
-    // 兵种返回其余 3 个兵种
+    // 兵种返回其余 3 个兵种 + 「农」（共 4 项，支持毛笔改农）
     const soldierOpts = getBrushOptions(state, 'bottom', { zone: 'board', c: 2, r: 7 });
-    expect(soldierOpts.map((o) => o.value)).toEqual(['刀', '枪', '骑']);
+    expect(soldierOpts.map((o) => o.value)).toEqual(['刀', '枪', '骑', '农']);
 
     // 「马」紧邻右侧「云」，首选「赵」（合体赵云，gold）
     const charOpts = getBrushOptions(state, 'bottom', { zone: 'board', c: 2, r: 6 });
@@ -1660,6 +1663,20 @@ describe('「农」 Peasant economy unit (Lv.1-5), merging, talisman/brush syner
     expect(converted.type).toBe('soldier');
     expect(converted.kind).toBe('骑');
     expect(converted.level).toBe(MAX_PEASANT_LEVEL);
+
+    // 「毛笔改农」：改字笔也可将兵种直接转为同级「农」
+    placeSoldier(state, 4, 6, '刀', 3);
+    const daoOpts = getBrushOptions(state, 'bottom', { zone: 'board', c: 4, r: 6 });
+    expect(daoOpts.map((o) => o.value)).toEqual(['弓', '枪', '骑', '农']);
+    state.sides.bottom.brushCharge = 1;
+    drainSfxEvents(state);
+    expect(applyBrushRewrite(state, 'bottom', { zone: 'board', c: 4, r: 6 }, '农')).toBe(true);
+    const pivoted = state.cells[6][4].occupant as PeasantItem;
+    expect(pivoted.type).toBe('peasant');
+    expect(pivoted.level).toBe(3);
+    expect(pivoted.prodTimer).toBeCloseTo(peasantInterval(3), 5);
+    expect(state.sides.bottom.brushCharge).toBe(0);
+    expect(drainSfxEvents(state).some((ev) => ev.kind === 'brushUse' && ev.side === 'bottom')).toBe(true);
 
     // 顶部 AI 在至少有 2 个战力单位后，将营帐中的「农」部署至安全内排格
     const aiState = createGameState(MAP_HULAOGUAN);
