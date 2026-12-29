@@ -40,6 +40,17 @@ export {
 } from './codex';
 
 export {
+  advanceCoachProgress,
+  COACH_STEPS,
+  createCoachProgress,
+  extractCoachSnapshot,
+  type CoachProgress,
+  type CoachSnapshot,
+  type CoachStepDef,
+  type CoachStepId,
+} from './coach';
+
+export {
   buildMatchHeroWeapons,
   buyRelic,
   calculateRewards,
@@ -59,6 +70,7 @@ export {
   saveProfile,
   setSelectedMap,
   settleMatch,
+  setTutorialSeen,
   toggleEquipRelic,
   upgradeWeapon,
   type MapRecord,

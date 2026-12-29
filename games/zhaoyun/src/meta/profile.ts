@@ -272,14 +272,22 @@ export function setSelectedMap(
   return next;
 }
 
-export function markTutorialSeen(profile: PlayerProfile, storage?: Storage): PlayerProfile {
-  if (profile.tutorialSeen) return profile;
+export function setTutorialSeen(
+  profile: PlayerProfile,
+  seen: boolean,
+  storage?: Storage,
+): PlayerProfile {
+  if (profile.tutorialSeen === seen) return profile;
   const next: PlayerProfile = {
     ...profile,
-    tutorialSeen: true,
+    tutorialSeen: seen,
   };
   saveProfile(next, storage);
   return next;
+}
+
+export function markTutorialSeen(profile: PlayerProfile, storage?: Storage): PlayerProfile {
+  return setTutorialSeen(profile, true, storage);
 }
 
 export function buyRelic(

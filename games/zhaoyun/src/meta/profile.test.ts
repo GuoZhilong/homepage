@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { createGameState, moveItem, reconcileHeroFusions, recruit } from '../core/engine';
+import { MAP_HULAOGUAN } from '../core/maps';
 import {
+  advanceCoachProgress,
   BOSS_CODEX,
   buildMatchHeroWeapons,
   buyRelic,
   calculateRewards,
   canAffordAnyUnownedRelic,
   canForgeOrUpgradeAnyWeapon,
+  COACH_STEPS,
+  createCoachProgress,
   createDefaultProfile,
   equipWeaponToHero,
+  extractCoachSnapshot,
   forgeWeapon,
   getCodexProgress,
   getNextRank,
@@ -33,6 +39,7 @@ import {
   saveProfile,
   setSelectedMap,
   settleMatch,
+  setTutorialSeen,
   SOLDIER_CODEX,
   TACTICAL_CODEX,
   toggleEquipRelic,
@@ -587,5 +594,73 @@ describe('4-Tab Encyclopedia Codex & persistent discovery tracking (src/meta/cod
     const reloaded = loadProfile(store);
     expect(reloaded.discoveredHeroes).toEqual(['赵云', '关羽']);
     expect(reloaded.discoveredBosses).toEqual(['张宝', '董卓']);
+  });
+});
+
+describe('First-Match Hands-On Coach & setTutorialSeen (src/meta/coach.ts & profile.ts)', () => {
+  it('advances progressively through steps 1->2->3->4 from real GameState snapshots and suppresses when tutorialSeen=true', () => {
+    expect(COACH_STEPS.map((s) => s.id)).toEqual([
+      'recruit',
+      'deploy',
+      'upgrade_or_dig',
+      'hero_fuse',
+    ]);
+    expect(COACH_STEPS[0].highlightTarget).toBe('recruit');
+
+    // 已看过引导的老玩家直接抑制
+    const seenProg = createCoachProgress(true);
+    const freshState = createGameState(MAP_HULAOGUAN);
+    expect(advanceCoachProgress(seenProg, extractCoachSnapshot(freshState)).activeStep).toBeNull();
+
+    // 新玩家从 Step 1 开始
+    let prog = createCoachProgress(false);
+    let res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
+    expect(res.activeStep?.id).toBe('recruit');
+    expect(res.justCompletedAll).toBe(false);
+    prog = res.progress;
+
+    // 完成 Step 1：征兵一次 -> 推进至 Step 2 (deploy)
+    recruit(freshState, 'bottom', () => 0.1);
+    res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
+    expect(res.activeStep?.id).toBe('deploy');
+    prog = res.progress;
+
+    // 完成 Step 2：布阵上场 -> 推进至 Step 3 (upgrade_or_dig)
+    moveItem(freshState, 'bottom', { zone: 'bench', index: 0 }, { zone: 'board', c: 2, r: 6 });
+    res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
+    expect(res.activeStep?.id).toBe('upgrade_or_dig');
+    prog = res.progress;
+
+    // 校验带洛阳铲开局不会误判已开垦
+    const luoyangState = createGameState(MAP_HULAOGUAN, { playerRelics: ['luoyang_shovel'] });
+    expect(extractCoachSnapshot(luoyangState).hasUpgradedOrDug).toBe(false);
+
+    // 完成 Step 3：开垦 1 格暗格 -> 推进至 Step 4 (hero_fuse)
+    freshState.cells[8][4].kind = 'unlocked';
+    res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
+    expect(res.activeStep?.id).toBe('hero_fuse');
+    prog = res.progress;
+
+    // 完成 Step 4：合体武将 -> 全部完成 (justCompletedAll=true, activeStep=null)
+    freshState.cells[7][2].occupant = { id: freshState.nextId++, type: 'heroChar', char: '赵', level: 1 };
+    freshState.cells[7][3].occupant = { id: freshState.nextId++, type: 'heroChar', char: '云', level: 1 };
+    reconcileHeroFusions(freshState, 'bottom');
+    res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
+    expect(res.activeStep).toBeNull();
+    expect(res.justCompletedAll).toBe(true);
+    expect(res.progress.dismissed).toBe(true);
+  });
+
+  it('toggles and persists tutorialSeen via setTutorialSeen', () => {
+    const store = createMemoryStorage();
+    let profile = loadProfile(store);
+    expect(profile.tutorialSeen).toBe(false);
+
+    profile = setTutorialSeen(profile, true, store);
+    expect(loadProfile(store).tutorialSeen).toBe(true);
+
+    // 重开实战指引：重新置为 false 并持久化
+    profile = setTutorialSeen(profile, false, store);
+    expect(loadProfile(store).tutorialSeen).toBe(false);
   });
 });
