@@ -277,6 +277,9 @@ export interface SideState {
   goalHitFlash: number; // 0..1
   speechBubble: { text: string; timer: number } | null;
   aiTimer: number;
+  activeRelics: string[];
+  xumingBonusUsed: boolean;
+  meteorWaveFired: number;
 }
 
 export interface GameBanner {

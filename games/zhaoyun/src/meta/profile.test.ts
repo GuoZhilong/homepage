@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buyRelic,
   calculateRewards,
+  canAffordAnyUnownedRelic,
   createDefaultProfile,
   getNextRank,
   getRankForMerit,
   getRankProgress,
+  getRelicById,
+  hasRelic,
+  INITIAL_GOLD,
   LEGACY_RECORDS_STORAGE_KEY,
   loadProfile,
   markTutorialSeen,
+  MAX_EQUIPPED_RELICS,
   META_STORAGE_KEY,
   RANKS,
+  RELIC_CATALOG,
   saveProfile,
   setSelectedMap,
   settleMatch,
+  toggleEquipRelic,
 } from './index';
 
 function createMemoryStorage(initial: Record<string, string> = {}): Storage {
@@ -83,7 +91,7 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
     const def = createDefaultProfile();
     expect(def).toEqual({
       version: 1,
-      gold: 0,
+      gold: INITIAL_GOLD,
       merit: 0,
       totalWins: 0,
       totalMatches: 0,
@@ -94,6 +102,7 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
       equippedRelics: [],
       weaponInventory: {},
     });
+    expect(INITIAL_GOLD).toBe(80);
 
     const corruptStorage = createMemoryStorage({
       [META_STORAGE_KEY]: '{not-valid-json',
@@ -222,7 +231,7 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
     expect(s2.newRank.level).toBeGreaterThan(s2.prevRank.level);
     expect(s2.profile.totalMatches).toBe(2);
     expect(s2.profile.totalWins).toBe(1);
-    expect(s2.profile.gold).toBe(s1.goldEarned + s2.goldEarned);
+    expect(s2.profile.gold).toBe(INITIAL_GOLD + s1.goldEarned + s2.goldEarned);
     expect(s2.profile.merit).toBe(s1.meritEarned + s2.meritEarned);
 
     // 第 3 局：第 4 波获胜（未超过第 6 波最高纪录）
@@ -244,5 +253,90 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
     // 重新读取持久化存档确认完全一致
     const reloaded = loadProfile(store);
     expect(reloaded).toEqual(s3.profile);
+  });
+});
+
+describe('Mysterious Merchant relic catalog, buy/equip loadout & mojin bonus (src/meta/relics.ts)', () => {
+  it('defines 8 classic relics and allows buying, auto-equipping up to 3 slots, toggling, and persisting', () => {
+    expect(RELIC_CATALOG.length).toBe(8);
+    expect(MAX_EQUIPPED_RELICS).toBe(3);
+    expect(getRelicById('luoyang_shovel')?.price).toBe(80);
+    expect(getRelicById('imperial_jade')?.price).toBe(260);
+
+    const store = createMemoryStorage();
+    let profile = loadProfile(store);
+    expect(profile.gold).toBe(80);
+    expect(canAffordAnyUnownedRelic(profile)).toBe(true);
+
+    // 初始 80 金可直接购买并自动装备洛阳铲
+    const r1 = buyRelic(profile, 'luoyang_shovel', store);
+    expect(r1.ok).toBe(true);
+    profile = r1.profile;
+    expect(profile.gold).toBe(0);
+    expect(profile.ownedRelics).toEqual(['luoyang_shovel']);
+    expect(profile.equippedRelics).toEqual(['luoyang_shovel']);
+    expect(hasRelic(profile.equippedRelics, 'luoyang_shovel')).toBe(true);
+    expect(canAffordAnyUnownedRelic(profile)).toBe(false);
+
+    // 重复购买拒绝，金币不足拒绝
+    expect(buyRelic(profile, 'luoyang_shovel', store)).toMatchObject({ ok: false, reason: 'owned' });
+    expect(buyRelic(profile, 'big_bun', store)).toMatchObject({
+      ok: false,
+      reason: 'insufficient_gold',
+    });
+
+    // 充裕金币下再购 3 件：前 2 件自动装备（达 3/3 上限），第 4 件仅入库不自动装备
+    profile = { ...profile, gold: 1000 };
+    profile = buyRelic(profile, 'big_bun', store).profile;
+    profile = buyRelic(profile, 'mojin_captain', store).profile;
+    profile = buyRelic(profile, 'mire_mud', store).profile;
+    expect(profile.ownedRelics.length).toBe(4);
+    expect(profile.equippedRelics).toEqual(['luoyang_shovel', 'big_bun', 'mojin_captain']);
+
+    // 槽位满时尝试装备第 4 件返回 slots_full；卸下 1 件后可顺利装备
+    expect(toggleEquipRelic(profile, 'mire_mud', store)).toMatchObject({
+      ok: false,
+      equipped: false,
+      reason: 'slots_full',
+    });
+    const unequipRes = toggleEquipRelic(profile, 'big_bun', store);
+    expect(unequipRes).toMatchObject({ ok: true, equipped: false });
+    profile = unequipRes.profile;
+    expect(profile.equippedRelics).toEqual(['luoyang_shovel', 'mojin_captain']);
+
+    const equipRes = toggleEquipRelic(profile, 'mire_mud', store);
+    expect(equipRes).toMatchObject({ ok: true, equipped: true });
+    profile = equipRes.profile;
+    expect(profile.equippedRelics).toEqual(['luoyang_shovel', 'mojin_captain', 'mire_mud']);
+
+    // 持久化重新加载校验
+    const reloaded = loadProfile(store);
+    expect(reloaded.ownedRelics).toEqual(profile.ownedRelics);
+    expect(reloaded.equippedRelics).toEqual(profile.equippedRelics);
+
+    // 装备摸金校尉时战后结算金币 +25% 并返回 relicGoldBonus
+    const baseRew = calculateRewards({
+      mapId: 'hulaoguan',
+      won: true,
+      wave: 6,
+      kills: 50,
+      heroesFused: 2,
+      bossesSlain: 1,
+    });
+    const settled = settleMatch(
+      profile,
+      {
+        mapId: 'hulaoguan',
+        won: true,
+        wave: 6,
+        kills: 50,
+        heroesFused: 2,
+        bossesSlain: 1,
+      },
+      store,
+    );
+    expect(settled.goldEarned).toBe(Math.round(baseRew.goldEarned * 1.25));
+    expect(settled.relicGoldBonus).toBe(settled.goldEarned - baseRew.goldEarned);
+    expect(settled.relicGoldBonus).toBeGreaterThan(0);
   });
 });

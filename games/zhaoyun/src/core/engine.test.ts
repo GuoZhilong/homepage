@@ -1844,3 +1844,132 @@ describe('「农」 Peasant economy unit (Lv.1-5), merging, talisman/brush syner
     expect(placedOnBoard).toBe(true);
   });
 });
+
+describe('In-match passive relics (createGameState playerRelics) — all 8 relics', () => {
+  it('applies luoyang_shovel, big_bun, and xuming_dan on match start and first heart loss', () => {
+    // 1. 洛阳铲：开局自动开垦 1 格最优暗格 (4,8) 并赠 1 把铁铲入 bench[0]
+    const s1 = createGameState(MAP_HULAOGUAN, { playerRelics: ['luoyang_shovel'] });
+    expect(s1.cells[8][4].kind).toBe('unlocked');
+    expect(countLockedCells(s1, 'bottom')).toBe(17);
+    expect(s1.sides.bottom.bench[0]?.type).toBe('shovel');
+    // 顶部 AI 不受玩家宝物影响
+    expect(countLockedCells(s1, 'top')).toBe(18);
+    expect(s1.sides.top.bench[0]).toBeNull();
+
+    // 2. 大补丸：开局 +15 包子（20 + 15 = 35）
+    const s2 = createGameState(MAP_HULAOGUAN, { playerRelics: ['big_bun'] });
+    expect(s2.sides.bottom.buns).toBe(INITIAL_BUNS + 15);
+    expect(s2.sides.top.buns).toBe(INITIAL_BUNS);
+
+    // 3. 续命丹：红心上限 +1（6 -> 7），且首次失心额外返还 +6 包子
+    const s3 = createGameState(MAP_HULAOGUAN, { playerRelics: ['xuming_dan'] });
+    expect(s3.sides.bottom.maxHearts).toBe(INITIAL_HEARTS + 1);
+    expect(s3.sides.bottom.hearts).toBe(INITIAL_HEARTS + 1);
+    s3.phase = 'battle';
+    s3.wave = 1;
+    s3.waveTimer = 99;
+    s3.sides.bottom.buns = 5;
+    const maxLen = getPathLength(MAP_HULAOGUAN, 'bottom');
+    s3.enemies.push(makeEnemy(s3, { hp: 10, maxHp: 10, speed: 1, pathDist: maxLen - 0.01 }));
+    stepGame(s3, 0.05, MAP_HULAOGUAN);
+    expect(s3.sides.bottom.buns).toBe(5 + HEART_LOSS_BUN_BONUS + 6);
+    expect(s3.texts.some((t) => t.text === '续命丹 +6')).toBe(true);
+
+    // 第二次失心不再重复触发续命丹 +6
+    s3.sides.bottom.buns = 5;
+    s3.enemies.push(makeEnemy(s3, { hp: 10, maxHp: 10, speed: 1, pathDist: maxLen - 0.01 }));
+    stepGame(s3, 0.05, MAP_HULAOGUAN);
+    expect(s3.sides.bottom.buns).toBe(5 + HEART_LOSS_BUN_BONUS);
+  });
+
+  it('applies mojin_captain, mire_mud, hero_banner, meteor_stone, and imperial_jade cleanly in battle', () => {
+    // 4. 摸金校尉：斩敌 30% 概率额外掉 +1 包子
+    const mojin = createGameState(MAP_HULAOGUAN, { playerRelics: ['mojin_captain'] });
+    mojin.phase = 'battle';
+    mojin.wave = 1;
+    mojin.waveTimer = 99;
+    mojin.sides.bottom.buns = 0;
+    placeSoldier(mojin, 1, 7, '刀', 1);
+    mojin.enemies.push(makeEnemy(mojin, { hp: 1, maxHp: 1, speed: 0, pathDist: 2, reward: 1 }));
+    stepGame(mojin, 0.05, MAP_HULAOGUAN, undefined, () => 0.1); // 0.1 < 0.3 必触发
+    expect(mojin.sides.bottom.buns).toBe(2);
+    expect(mojin.texts.some((t) => t.text === '摸金 +1')).toBe(true);
+
+    // 5. 淤泥：我方战区敌兵移速 ×0.88 且陷阱困敌时长 +0.8s
+    const mud = createGameState(MAP_HULAOGUAN, { playerRelics: ['mire_mud'] });
+    mud.phase = 'battle';
+    mud.wave = 1;
+    mud.waveTimer = 99;
+    const eBot = makeEnemy(mud, { side: 'bottom', hp: 100, maxHp: 100, speed: 1.0, pathDist: 2 });
+    const eTop = makeEnemy(mud, { side: 'top', hp: 100, maxHp: 100, speed: 1.0, pathDist: 2 });
+    mud.enemies.push(eBot, eTop);
+    stepGame(mud, 0.05, MAP_HULAOGUAN);
+    expect(eBot.pathDist).toBeCloseTo(2 + 1.0 * 0.88 * 0.05, 5);
+    expect(eTop.pathDist).toBeCloseTo(2 + 1.0 * 0.05, 5);
+
+    mud.sides.bottom.tacticals.trap = 0;
+    eBot.pathDist = 5.0;
+    eBot.speed = 0;
+    useTactical(mud, 'bottom', 'trap', MAP_HULAOGUAN);
+    const snared = makeEnemy(mud, { side: 'bottom', hp: 100, maxHp: 100, speed: 0, pathDist: 6.1 });
+    mud.enemies.push(snared);
+    stepGame(mud, 0.05, MAP_HULAOGUAN);
+    expect(snared.stunTimer).toBeCloseTo(TRAP_STUN_SEC + 0.8, 5);
+
+    // 6. 聚将旗：显著提高征兵抽中武将单字比例
+    let baseHeroCount = 0;
+    let bannerHeroCount = 0;
+    const rngA = makeRng(303);
+    const rngB = makeRng(303);
+    const baseRecruitState = createGameState(MAP_HULAOGUAN);
+    const bannerRecruitState = createGameState(MAP_HULAOGUAN, { playerRelics: ['hero_banner'] });
+    for (let i = 0; i < 200; i++) {
+      baseRecruitState.sides.bottom.buns = 10000;
+      bannerRecruitState.sides.bottom.buns = 10000;
+      baseHeroCount += recruit(baseRecruitState, 'bottom', rngA).filter((x) => x.type === 'heroChar').length;
+      bannerHeroCount += recruit(bannerRecruitState, 'bottom', rngB).filter((x) => x.type === 'heroChar').length;
+    }
+    expect(bannerHeroCount).toBeGreaterThan(baseHeroCount);
+
+    // 7. 陨石：每波开战 3 秒后天降陨石重创我方前排最多 3 名敌军（22% maxHp + 0.9s 眩晕）
+    const meteor = createGameState(MAP_HULAOGUAN, { playerRelics: ['meteor_stone'] });
+    meteor.phase = 'battle';
+    meteor.wave = 1;
+    meteor.waveTimer = 99;
+    meteor.spawnElapsed = 2.98;
+    meteor.spawnQueue = [
+      { delay: 99, char: '兵', isBoss: false, hp: 10, speed: 0.8, reward: 1, damage: 1 },
+    ];
+    const mEnemies = [1.5, 2.5, 3.5, 4.5].map((d) =>
+      makeEnemy(meteor, { side: 'bottom', hp: 100, maxHp: 100, speed: 0, pathDist: d }),
+    );
+    meteor.enemies.push(...mEnemies);
+    stepGame(meteor, 0.05, MAP_HULAOGUAN);
+    // 后排第 4 名 (pathDist=1.5) 不受陨石波及，前排 3 名各扣 22 血且眩晕 0.9s
+    expect(mEnemies[0].hp).toBe(100);
+    expect(mEnemies[1].hp).toBe(78);
+    expect(mEnemies[2].hp).toBe(78);
+    expect(mEnemies[3].hp).toBe(78);
+    expect(mEnemies[3].stunTimer).toBeCloseTo(0.9, 5);
+    expect(meteor.texts.some((t) => t.text === '陨石天降!')).toBe(true);
+    expect(meteor.sides.bottom.meteorWaveFired).toBe(1);
+
+    // 8. 传国玉玺：全军伤害 +15%，笔/神兵符击杀充能 +25%
+    const jade = createGameState(MAP_HULAOGUAN, { playerRelics: ['imperial_jade'] });
+    jade.phase = 'battle';
+    jade.wave = 1;
+    jade.waveTimer = 99;
+    placeSoldier(jade, 1, 7, '刀', 1); // 基础伤害 3.0 -> 3.0 * 1.15 = 3.45
+    const tankTarget = makeEnemy(jade, { side: 'bottom', hp: 100, maxHp: 100, speed: 0, pathDist: 2 });
+    jade.enemies.push(tankTarget);
+    stepGame(jade, 0.05, MAP_HULAOGUAN);
+    expect(100 - tankTarget.hp).toBeCloseTo(3.0 * 1.15, 5);
+
+    // 击杀充能 ×1.25
+    tankTarget.hp = 1;
+    (jade.cells[7][1].occupant as SoldierItem).atkTimer = 0;
+    stepGame(jade, 0.05, MAP_HULAOGUAN);
+    expect(jade.sides.bottom.talismanCharge).toBeCloseTo((1 / TALISMAN_CHARGE_KILLS) * 1.25, 5);
+    expect(jade.sides.bottom.brushCharge).toBeCloseTo((1 / BRUSH_CHARGE_KILLS) * 1.25, 5);
+  });
+});
