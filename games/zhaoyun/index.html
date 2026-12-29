@@ -58,6 +58,7 @@
           </button>
         </div>
         <div id="opp-tactical-strip" class="opp-tactical-strip" aria-label="敌方战术就绪状态">
+          <span id="opp-tac-shovel" class="opp-tac-chip" title="敌方金铲">铲</span>
           <span id="opp-tac-drill" class="opp-tac-chip" title="敌方练兵符">练</span>
           <span id="opp-tac-trap" class="opp-tac-chip" title="敌方陷阱">陷</span>
           <span id="opp-tac-ink" class="opp-tac-chip" title="敌方擂台">擂</span>
@@ -239,11 +240,30 @@
       </button>
 
       <button
+        id="tac-shovel"
+        class="tac-btn"
+        type="button"
+        aria-label="金铲 (2)"
+        title="金铲：立即开垦一格最优暗格阵地 (2)"
+      >
+        <svg class="tac-svg" viewBox="0 0 40 40" aria-hidden="true">
+          <g transform="translate(20 17) rotate(-42)">
+            <line x1="0" y1="12" x2="0" y2="-2" stroke="#181614" stroke-width="5.2" stroke-linecap="round" />
+            <line x1="0" y1="12" x2="0" y2="-2" stroke="#9e5c2c" stroke-width="2.6" stroke-linecap="round" />
+            <path d="M-7.5 -1 L7.5 -1 Q7 -10 0 -13.5 Q-7 -10 -7.5 -1 Z" fill="#f2b824" stroke="#181614" stroke-width="2" stroke-linejoin="round" />
+            <path d="M-2.2 -3.5 Q-2.2 -7.5 0.6 -9.8" fill="none" stroke="#fff7c2" stroke-width="1.5" stroke-linecap="round" />
+          </g>
+        </svg>
+        <span class="tac-label">金铲</span>
+        <span id="tac-shovel-cd" class="tac-cd-veil hidden"></span>
+      </button>
+
+      <button
         id="tac-trap"
         class="tac-btn"
         type="button"
-        aria-label="陷阱 (2)"
-        title="陷阱：在路上布置墨坑，困住经过敌兵 (2)"
+        aria-label="陷阱 (3)"
+        title="陷阱：在路上布置墨坑，困住经过敌兵 (3)"
       >
         <svg class="tac-svg" viewBox="0 0 40 40" aria-hidden="true">
           <polygon points="7,19 11,13 18,11 26,12 33,17 31,24 23,27 13,26" fill="#3a3835" stroke="#181614" stroke-width="1.8" stroke-linejoin="round" />
@@ -258,8 +278,8 @@
         id="tac-ink"
         class="tac-btn"
         type="button"
-        aria-label="擂台 (3)"
-        title="擂台：泼墨敌方阵地，使敌方部队攻速降低5秒 (3)"
+        aria-label="擂台 (4)"
+        title="擂台：泼墨敌方阵地，使敌方部队攻速降低5秒 (4)"
       >
         <svg class="tac-svg" viewBox="0 0 40 40" aria-hidden="true">
           <g transform="rotate(-18 20 18)">
@@ -306,7 +326,7 @@
           </div>
           <div id="modal-controls-hint" class="modal-controls-hint hidden">
             双击营帐快派/合并 · 空格征兵<br />
-            Q改字 · E神兵 · 1/2/3锦囊
+            Q改字 · E神兵 · 1-4锦囊
           </div>
         </div>
 

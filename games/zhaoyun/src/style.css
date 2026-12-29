@@ -1125,6 +1125,13 @@ body {
   z-index: 3;
 }
 
+.tac-btn.exhausted .tac-cd-veil {
+  background: rgba(34, 38, 36, 0.56);
+  color: #d7ddd4;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+}
+
 /* ---------- Modal Overlay ---------- */
 .overlay {
   position: absolute;

@@ -972,6 +972,7 @@ export function drawShovelDigging(
   cy: number,
   size: number,
   progress: number,
+  golden = false,
 ): void {
   const p = Math.max(0, Math.min(1, progress));
   const fade = p > 0.8 ? (1 - p) / 0.2 : 1;
@@ -980,20 +981,29 @@ export function drawShovelDigging(
   ctx.translate(cx, cy);
   ctx.globalAlpha = Math.max(0, fade);
 
-  // Flying slate dirt clods
-  for (let i = 0; i < 6; i++) {
+  // Flying slate dirt clods (plus gleaming golden dust sparkles for 金铲)
+  const particleCount = golden ? 8 : 6;
+  for (let i = 0; i < particleCount; i++) {
     const side = i % 2 === 0 ? -1 : 1;
     const lp = (p * 1.4 + (i % 3) * 0.12) % 1;
     const px = side * size * (0.16 + ((i * 0.11) % 0.28)) * lp * 1.3;
-    const py = size * 0.2 - Math.sin(lp * Math.PI) * size * 0.3 + lp * lp * size * 0.16;
+    const py = size * 0.2 - Math.sin(lp * Math.PI) * size * 0.32 + lp * lp * size * 0.16;
     const r = Math.max(1.5, size * (0.062 - lp * 0.032));
-    ctx.fillStyle = i % 2 === 0 ? '#5c635f' : '#858d88';
+    ctx.fillStyle = golden
+      ? i % 3 === 0
+        ? '#fff3a8'
+        : i % 2 === 0
+          ? '#f2b824'
+          : '#858d88'
+      : i % 2 === 0
+        ? '#5c635f'
+        : '#858d88';
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Vertical shovel plunging downward (matching frame 400)
+  // Vertical shovel plunging downward (matching frame 400; gleaming gold blade for 金铲)
   const stroke = (p * 2.1) % 1;
   const plunge = Math.sin(stroke * Math.PI);
   const tilt = -0.14 + plunge * 0.22;
@@ -1003,6 +1013,11 @@ export function drawShovelDigging(
   ctx.translate(0, dy);
   ctx.rotate(tilt);
 
+  if (golden) {
+    ctx.shadowColor = 'rgba(242, 184, 36, 0.82)';
+    ctx.shadowBlur = 10;
+  }
+
   ctx.strokeStyle = '#1e1c1a';
   ctx.lineWidth = Math.max(4.4, size * 0.12);
   ctx.lineCap = 'round';
@@ -1011,11 +1026,11 @@ export function drawShovelDigging(
   ctx.lineTo(0, 0);
   ctx.stroke();
 
-  ctx.strokeStyle = '#a46435';
+  ctx.strokeStyle = golden ? '#b86c2c' : '#a46435';
   ctx.lineWidth = Math.max(2.3, size * 0.065);
   ctx.stroke();
 
-  ctx.fillStyle = '#9aa1a6';
+  ctx.fillStyle = golden ? '#f2b824' : '#9aa1a6';
   ctx.strokeStyle = '#1e1c1a';
   ctx.lineWidth = 1.9;
   ctx.beginPath();
@@ -1026,6 +1041,16 @@ export function drawShovelDigging(
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+
+  if (golden) {
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 250, 205, 0.9)';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.06, size * 0.04);
+    ctx.quadraticCurveTo(-size * 0.05, size * 0.16, 0, size * 0.22);
+    ctx.stroke();
+  }
 
   ctx.restore();
   ctx.restore();

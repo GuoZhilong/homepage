@@ -2607,7 +2607,7 @@ export class GameRenderer {
         }
       } else if (fx.kind === 'shovelDig') {
         ctx.globalAlpha = 1;
-        drawShovelDigging(ctx, sp.x, sp.y, cs, t);
+        drawShovelDigging(ctx, sp.x, sp.y, cs, t, fx.color === '#f2b824');
       } else if (fx.kind === 'heartBreak') {
         ctx.globalAlpha = 1;
         drawBrokenHeart(ctx, sp.x, sp.y - cs * 0.18, cs * 0.24, t);

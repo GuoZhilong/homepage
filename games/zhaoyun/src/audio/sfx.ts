@@ -1123,6 +1123,50 @@ export class ProceduralSfx {
         attack: 0.005,
         filterFreq: 4200,
       });
+    } else if (id === 'goldShovel') {
+      // 金铲: crisp metallic-golden spade ring + earthy thud + ascending golden sparkle
+      this.playNoise({
+        duration: 0.095,
+        gain: 0.22,
+        filterType: 'bandpass',
+        freqStart: 1050,
+        freqEnd: 460,
+        q: 1.5,
+      });
+      this.playTone({
+        type: 'sine',
+        freqStart: 145,
+        freqEnd: 58,
+        duration: 0.14,
+        gain: 0.26,
+        attack: 0.003,
+      });
+      this.playTone({
+        type: 'triangle',
+        freqStart: 1680,
+        freqEnd: 1280,
+        duration: 0.11,
+        delay: 0.015,
+        gain: 0.12,
+        attack: 0.002,
+      });
+      this.playTone({
+        type: 'triangle',
+        freqStart: PENTA.A5,
+        duration: 0.22,
+        delay: 0.04,
+        gain: 0.18,
+        attack: 0.004,
+        filterFreq: 4400,
+      });
+      this.playTone({
+        type: 'sine',
+        freqStart: PENTA.D6,
+        duration: 0.28,
+        delay: 0.095,
+        gain: 0.16,
+        attack: 0.004,
+      });
     } else if (id === 'trap') {
       // 陷阱: crisp woody snap + hollow pitfall thud
       this.playNoise({

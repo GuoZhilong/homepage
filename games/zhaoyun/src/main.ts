@@ -46,13 +46,16 @@ const waveBossSealEl = document.getElementById('wave-boss-seal') as HTMLElement;
 const waveProgressBarEl = document.getElementById('wave-progress-bar') as HTMLElement;
 const footerBarEl = document.getElementById('footer-bar') as HTMLElement;
 const tacticalBarEl = document.getElementById('tactical-bar') as HTMLElement;
+const TACTICAL_ORDER: readonly TacticalId[] = ['drill', 'goldShovel', 'trap', 'inkSpill'];
 const tacBtns: Record<TacticalId, HTMLButtonElement> = {
   drill: document.getElementById('tac-drill') as HTMLButtonElement,
+  goldShovel: document.getElementById('tac-shovel') as HTMLButtonElement,
   trap: document.getElementById('tac-trap') as HTMLButtonElement,
   inkSpill: document.getElementById('tac-ink') as HTMLButtonElement,
 };
 const tacCdEls: Record<TacticalId, HTMLElement> = {
   drill: document.getElementById('tac-drill-cd') as HTMLElement,
+  goldShovel: document.getElementById('tac-shovel-cd') as HTMLElement,
   trap: document.getElementById('tac-trap-cd') as HTMLElement,
   inkSpill: document.getElementById('tac-ink-cd') as HTMLElement,
 };
@@ -77,6 +80,7 @@ const toolModePillEl = document.getElementById('tool-mode-pill') as HTMLElement;
 const statusPillsEl = document.getElementById('status-pills') as HTMLElement;
 const oppTacChips: Record<TacticalId, HTMLElement> = {
   drill: document.getElementById('opp-tac-drill') as HTMLElement,
+  goldShovel: document.getElementById('opp-tac-shovel') as HTMLElement,
   trap: document.getElementById('opp-tac-trap') as HTMLElement,
   inkSpill: document.getElementById('opp-tac-ink') as HTMLElement,
 };
@@ -132,11 +136,36 @@ let lastOpponentNoticeKey = '';
 let lastToolPillText = '';
 let lastStatusPillsKey = '';
 let lastStatusShifted = false;
-const lastOppTacReady: Record<TacticalId, boolean> = { drill: false, trap: false, inkSpill: false };
-const lastTacReady: Record<TacticalId, boolean> = { drill: false, trap: false, inkSpill: false };
-const lastTacCdText: Record<TacticalId, string> = { drill: '', trap: '', inkSpill: '' };
-const tacShakeTimers: Record<TacticalId, number | null> = { drill: null, trap: null, inkSpill: null };
-const tacPulseTimers: Record<TacticalId, number | null> = { drill: null, trap: null, inkSpill: null };
+const lastOppTacReady: Record<TacticalId, boolean> = {
+  drill: false,
+  goldShovel: false,
+  trap: false,
+  inkSpill: false,
+};
+const lastTacReady: Record<TacticalId, boolean> = {
+  drill: false,
+  goldShovel: false,
+  trap: false,
+  inkSpill: false,
+};
+const lastTacCdText: Record<TacticalId, string> = {
+  drill: '',
+  goldShovel: '',
+  trap: '',
+  inkSpill: '',
+};
+const tacShakeTimers: Record<TacticalId, number | null> = {
+  drill: null,
+  goldShovel: null,
+  trap: null,
+  inkSpill: null,
+};
+const tacPulseTimers: Record<TacticalId, number | null> = {
+  drill: null,
+  goldShovel: null,
+  trap: null,
+  inkSpill: null,
+};
 let lastBunText = '';
 let lastMapText = '';
 let lastWaveText = '';
@@ -750,10 +779,22 @@ function updateHud(): void {
   talismanBtn.classList.toggle('armed', talismanArmed);
   talismanBtn.setAttribute('aria-pressed', String(talismanArmed));
 
-  // Bottom square PvP tactical tray (练兵符 / 陷阱 / 擂台)
-  for (const id of ['drill', 'trap', 'inkSpill'] as const) {
+  // Bottom 4-slot PvP tactical tray (练兵 / 金铲 / 陷阱 / 擂台)
+  let hasLockedBottom = false;
+  for (let r = 0; r < BOARD_ROWS && !hasLockedBottom; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      const cell = state.cells[r][c];
+      if (cell.owner === 'bottom' && cell.kind === 'locked') {
+        hasLockedBottom = true;
+        break;
+      }
+    }
+  }
+
+  for (const id of TACTICAL_ORDER) {
     const cd = player.tacticals[id];
     const ready = canUseTactical(state, 'bottom', id);
+    const exhausted = id === 'goldShovel' && !hasLockedBottom;
     if (ready && !lastTacReady[id]) {
       triggerTacReadyPulse(id);
     }
@@ -762,7 +803,8 @@ function updateHud(): void {
     const btn = tacBtns[id];
     const cdEl = tacCdEls[id];
     btn.classList.toggle('ready', ready);
-    const cdText = cd > 0.05 ? String(Math.ceil(cd)) : '';
+    btn.classList.toggle('exhausted', exhausted);
+    const cdText = exhausted ? '满' : cd > 0.05 ? String(Math.ceil(cd)) : '';
     if (cdText !== lastTacCdText[id]) {
       lastTacCdText[id] = cdText;
       if (cdText) {
@@ -773,7 +815,7 @@ function updateHud(): void {
       }
     }
 
-    // Opponent top-right mini tactical readiness chips (frames 241 & 319)
+    // Opponent top-right mini tactical readiness chips (铲 / 练 / 陷 / 擂, frames 241 & 319)
     const oppReady = canUseTactical(state, 'top', id);
     if (oppReady !== lastOppTacReady[id]) {
       lastOppTacReady[id] = oppReady;
@@ -1194,10 +1236,11 @@ function resetGame(): void {
   lastStatusPillsKey = '';
   lastStatusShifted = false;
   statusPillsEl.classList.add('hidden');
-  for (const id of ['drill', 'trap', 'inkSpill'] as const) {
+  for (const id of TACTICAL_ORDER) {
     lastTacReady[id] = false;
     lastTacCdText[id] = '';
     lastOppTacReady[id] = false;
+    tacBtns[id].classList.remove('exhausted');
     oppTacChips[id].classList.remove('ready');
   }
   lastBunText = '';
@@ -1587,6 +1630,7 @@ recruitBtn.addEventListener('click', handleRecruit);
 bindToolMedallionDrag(brushBtn, 'brush');
 bindToolMedallionDrag(talismanBtn, 'talisman');
 tacBtns.drill.addEventListener('click', () => handleUseTactical('drill'));
+tacBtns.goldShovel.addEventListener('click', () => handleUseTactical('goldShovel'));
 tacBtns.trap.addEventListener('click', () => handleUseTactical('trap'));
 tacBtns.inkSpill.addEventListener('click', () => handleUseTactical('inkSpill'));
 brushPickerCloseBtn.addEventListener('click', () => {
@@ -1662,8 +1706,10 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'Digit1') {
     handleUseTactical('drill');
   } else if (e.code === 'Digit2') {
-    handleUseTactical('trap');
+    handleUseTactical('goldShovel');
   } else if (e.code === 'Digit3') {
+    handleUseTactical('trap');
+  } else if (e.code === 'Digit4') {
     handleUseTactical('inkSpill');
   } else if (e.code === 'KeyP') {
     if (!state.winner) {
