@@ -69,17 +69,17 @@ export const HERO_RECIPES: HeroRecipe[] = [
   // 6 位金框名将（满级 3 级）
   { left: '赵', right: '云', name: '赵云', rarity: 'gold', modeLabel: '范围', baseDamage: 9.0, baseAspd: 1.45, range: 2.6, skillId: 'zhaoyun', skillName: '七进七出', skillCd: 5.5 },
   { left: '关', right: '羽', name: '关羽', rarity: 'gold', modeLabel: '范围', baseDamage: 11.0, baseAspd: 1.05, range: 2.5, isAoeBasic: true, skillId: 'guanyu', skillName: '青龙斩', skillCd: 6.0 },
-  { left: '张', right: '飞', name: '张飞', rarity: 'gold', modeLabel: '范围', baseDamage: 9.0, baseAspd: 1.15, range: 2.35, isAoeBasic: true, skillId: 'zhangfei', skillName: '当阳爆喝', skillCd: 5.8 },
-  { left: '黄', right: '忠', name: '黄忠', rarity: 'gold', modeLabel: '范围', baseDamage: 8.5, baseAspd: 1.25, range: 4.1, skillId: 'huangzhong', skillName: '烈焰神箭', skillCd: 6.2 },
-  { left: '刘', right: '备', name: '刘备', rarity: 'gold', modeLabel: '辅助', baseDamage: 7.5, baseAspd: 1.15, range: 2.8, skillId: 'liubei', skillName: '仁德号令', skillCd: 6.8 },
+  { left: '张', right: '飞', name: '张飞', rarity: 'gold', modeLabel: '范围', baseDamage: 9.0, baseAspd: 1.15, range: 2.35, isAoeBasic: true, skillId: 'zhangfei', skillName: '当阳大喝', skillCd: 5.8 },
+  { left: '黄', right: '忠', name: '黄忠', rarity: 'gold', modeLabel: '范围', baseDamage: 8.5, baseAspd: 1.25, range: 4.1, skillId: 'huangzhong', skillName: '烈焰箭雨', skillCd: 6.2 },
+  { left: '刘', right: '备', name: '刘备', rarity: 'gold', modeLabel: '辅助', baseDamage: 7.5, baseAspd: 1.15, range: 2.8, skillId: 'liubei', skillName: '仁德圣剑', skillCd: 6.8 },
   { left: '马', right: '超', name: '马超', rarity: 'gold', modeLabel: '单体', baseDamage: 9.5, baseAspd: 1.35, range: 2.55, skillId: 'machao', skillName: '锦骑突袭', skillCd: 5.8 },
 
   // 6 位紫框名将（关平对齐视频 02:30 tooltip：攻击力 7.00、攻速 1.00、范围）
   { left: '关', right: '平', name: '关平', rarity: 'purple', modeLabel: '范围', baseDamage: 7.0, baseAspd: 1.0, range: 2.4, isAoeBasic: true, skillId: 'guanping', skillName: '三尖刀气', skillCd: 6.0 },
-  { left: '关', right: '兴', name: '关兴', rarity: 'purple', modeLabel: '范围', baseDamage: 6.5, baseAspd: 1.25, range: 2.4, skillId: 'guanxing', skillName: '疾风刺', skillCd: 5.8 },
-  { left: '张', right: '苞', name: '张苞', rarity: 'purple', modeLabel: '范围', baseDamage: 7.0, baseAspd: 1.05, range: 2.3, isAoeBasic: true, skillId: 'zhangbao', skillName: '蛇矛震', skillCd: 6.2 },
-  { left: '张', right: '翼', name: '张翼', rarity: 'purple', modeLabel: '单体', baseDamage: 6.8, baseAspd: 1.15, range: 2.55, skillId: 'zhangyi', skillName: '稳阵剑', skillCd: 6.2 },
-  { left: '黄', right: '盖', name: '黄盖', rarity: 'purple', modeLabel: '范围', baseDamage: 6.5, baseAspd: 1.05, range: 2.4, skillId: 'huanggai', skillName: '苦肉火攻', skillCd: 6.4 },
+  { left: '关', right: '兴', name: '关兴', rarity: 'purple', modeLabel: '单体', baseDamage: 6.5, baseAspd: 1.25, range: 2.4, skillId: 'guanxing', skillName: '疾风刺', skillCd: 5.8 },
+  { left: '张', right: '苞', name: '张苞', rarity: 'purple', modeLabel: '范围', baseDamage: 7.0, baseAspd: 1.05, range: 2.4, skillId: 'zhangbao', skillName: '蛇矛贯穿', skillCd: 6.2 },
+  { left: '张', right: '翼', name: '张翼', rarity: 'purple', modeLabel: '单体', baseDamage: 6.8, baseAspd: 1.15, range: 2.55, skillId: 'zhangyi', skillName: '稳阵跳劈', skillCd: 6.2 },
+  { left: '黄', right: '盖', name: '黄盖', rarity: 'purple', modeLabel: '范围', baseDamage: 6.5, baseAspd: 1.05, range: 2.4, isAoeBasic: true, skillId: 'huanggai', skillName: '苦肉火攻', skillCd: 6.4 },
   { left: '黄', right: '祖', name: '黄祖', rarity: 'purple', modeLabel: '范围', baseDamage: 6.0, baseAspd: 1.15, range: 3.4, skillId: 'huangzu', skillName: '江夏乱箭', skillCd: 6.2 },
 ];
 

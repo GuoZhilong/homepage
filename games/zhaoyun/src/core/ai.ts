@@ -8,15 +8,81 @@ import {
   type RngFn,
 } from './engine';
 import { getPath, type MapDef } from './maps';
-import type { DragLocation, GameState, GridPos, Side } from './types';
-import { isGoldHeroChar, resolveHeroPair } from './units';
+import type { DragLocation, GameState, GridPos, Side, SoldierKind } from './types';
+import { isGoldHeroChar, resolveHeroPair, SOLDIER_STATS } from './units';
 
-function scoreCellNearRoad(c: number, r: number, path: GridPos[]): number {
+/** 统计从 (c, r) 出发，在给定半径内覆盖的路格数量（带少量靠近阿斗方向的权重） */
+function roadCoverageScore(c: number, r: number, range: number, path: GridPos[]): number {
   let score = 0;
   for (let i = 0; i < path.length; i++) {
     const d = Math.hypot(path[i].c - c, path[i].r - r);
-    if (d <= 1.55) score += 3.5;
-    else if (d <= 2.6) score += 1.2;
+    if (d <= range + 0.02) {
+      // 稍偏好靠近中后段与转角拦截点
+      score += 1 + (i / path.length) * 0.15;
+    }
+  }
+  return score;
+}
+
+/** 正交紧邻路格数（凸出格被 U 形环道三面包围 = 3，普通拐角 = 2，直边 = 1） */
+function orthogonalRoadNeighbors(c: number, r: number, path: GridPos[]): number {
+  let count = 0;
+  for (let i = 0; i < path.length; i++) {
+    if (Math.abs(path[i].c - c) + Math.abs(path[i].r - r) === 1) count++;
+  }
+  return count;
+}
+
+/** 铲子开垦评分：优先开三面临路的凸出格（如顶部 (3,1) / 底部 (4,10)，刀半径 1.5 覆 5 格）与外围高覆盖角点 */
+function scoreLockedForShovel(c: number, r: number, path: GridPos[]): number {
+  const close5 = roadCoverageScore(c, r, 1.5, path);
+  const aoeCov = roadCoverageScore(c, r, 1.85, path);
+  const ortho = orthogonalRoadNeighbors(c, r, path);
+  return close5 * 5.0 + ortho * 6.0 + aoeCov * 1.4;
+}
+
+/** 按兵种角色给阵地打分：刀/骑抢凸出格与多路转角，枪找直线与高覆路格，弓安心坐中后排 */
+function scoreCellForSoldier(kind: SoldierKind, c: number, r: number, path: GridPos[]): number {
+  const range = SOLDIER_STATS[kind].range;
+  const cov = roadCoverageScore(c, r, range, path);
+  const closeCov = roadCoverageScore(c, r, 1.5, path);
+  const ortho = orthogonalRoadNeighbors(c, r, path);
+
+  if (kind === '刀') {
+    // 刀（半径 1.5）最渴求三面临路的凸出格 (5 格覆盖 + 3 正交邻路) 与转角
+    return closeCov * 10 + ortho * 12 + cov;
+  }
+  if (kind === '骑') {
+    // 骑（360° AoE，半径 1.85）优先最大覆盖路格数的多面受敌位
+    return cov * 6 + closeCov * 2 + ortho * 4;
+  }
+  if (kind === '枪') {
+    // 枪（直线贯穿）偏爱与长直路同行/同列的高覆盖点
+    let aligned = 0;
+    for (const p of path) {
+      if (p.c === c || p.r === r) aligned += 0.18;
+    }
+    return cov * 4 + aligned;
+  }
+  // 弓（大射程 3.5）：避免霸占 刀/骑 的凸出黄金位，优先内圈高覆盖格
+  return cov * 2.4 - closeCov * 2.2 - ortho * 4;
+}
+
+/** 单字睡觉/候补位：尽量靠近其它空格便于合体，同时避开前排凸出位 */
+function scoreCellForSleepingChar(
+  state: GameState,
+  side: Side,
+  c: number,
+  r: number,
+  path: GridPos[],
+): number {
+  let score = -roadCoverageScore(c, r, 1.5, path) * 2.5;
+  for (const dc of [-1, 1]) {
+    const nb = getCell(state, c + dc, r);
+    if (nb && nb.owner === side && nb.kind === 'unlocked') {
+      if (!nb.occupant) score += 2.2;
+      else if (nb.occupant.type === 'heroChar') score += 0.6;
+    }
   }
   return score;
 }
@@ -51,16 +117,17 @@ export function runAiStep(
     }
   }
 
-  // 1. 优先用铲子开离路径最近的暗格（如凸出格）
+  // 1. 优先用铲子开离路径最近、覆盖路格最多的暗格（顶部优先开凸出格 (3,1)）
   for (let i = 0; i < BENCH_SIZE; i++) {
     if (s.bench[i]?.type === 'shovel' && locked.length > 0) {
-      locked.sort((a, b) => scoreCellNearRoad(b.c, b.r, path) - scoreCellNearRoad(a.c, a.r, path));
+      locked.sort((a, b) => scoreLockedForShovel(b.c, b.r, path) - scoreLockedForShovel(a.c, a.r, path));
       moveItem(state, side, { zone: 'bench', index: i }, { zone: 'board', ...locked[0] });
       return;
     }
   }
 
-  // 2. 棋盘上已有的两个睡觉单字若能互换/靠拢直接合成名将，立刻合成
+  // 2. 棋盘上已有的两个睡觉单字若能互换/靠拢直接合成名将，立刻合成（优先金将）
+  let bestBoardFuse: { from: GridPos; to: GridPos; rank: number } | null = null;
   for (let i = 0; i < sleepingChars.length; i++) {
     const aPos = sleepingChars[i];
     const aOcc = getCell(state, aPos.c, aPos.r)?.occupant;
@@ -69,41 +136,70 @@ export function runAiStep(
       const bPos = sleepingChars[j];
       const bOcc = getCell(state, bPos.c, bPos.r)?.occupant;
       if (!bOcc || bOcc.type !== 'heroChar') continue;
-      if (!resolveHeroPair(aOcc.char, bOcc.char) && !resolveHeroPair(bOcc.char, aOcc.char)) continue;
+      const fwd = resolveHeroPair(aOcc.char, bOcc.char);
+      const rev = resolveHeroPair(bOcc.char, aOcc.char);
+      const recipe = fwd ?? rev;
+      if (!recipe) continue;
+      const rank = recipe.rarity === 'gold' ? 2 : 1;
 
-      // 已经相邻但反序 → 直接互换
       if (aPos.r === bPos.r && Math.abs(aPos.c - bPos.c) === 1) {
-        moveItem(state, side, { zone: 'board', ...aPos }, { zone: 'board', ...bPos });
-        return;
+        if (!bestBoardFuse || rank > bestBoardFuse.rank) {
+          bestBoardFuse = { from: aPos, to: bPos, rank };
+        }
+        continue;
       }
-      // 找 b 旁边空格把 a 移过去合体
       for (const dc of [-1, 1]) {
         const target = { c: bPos.c + dc, r: bPos.r };
         const p = previewDrop(state, side, { zone: 'board', ...aPos }, { zone: 'board', ...target });
         if (p.valid && p.fuseName) {
-          moveItem(state, side, { zone: 'board', ...aPos }, { zone: 'board', ...target });
-          return;
+          const rScore = p.fuseRarity === 'gold' ? 2 : 1;
+          if (!bestBoardFuse || rScore > bestBoardFuse.rank) {
+            bestBoardFuse = { from: aPos, to: target, rank: rScore };
+          }
         }
       }
     }
   }
+  if (bestBoardFuse) {
+    moveItem(
+      state,
+      side,
+      { zone: 'board', ...bestBoardFuse.from },
+      { zone: 'board', ...bestBoardFuse.to },
+    );
+    return;
+  }
 
-  // 3. 营帐 -> 棋盘：优先直接拼出名将，其次合并升级
+  // 3. 营帐 -> 棋盘：优先直接拼出名将（金将 > 紫将），其次合并升级
+  let bestBenchFuse: { fromIdx: number; to: GridPos; score: number } | null = null;
+  for (let i = 0; i < BENCH_SIZE; i++) {
+    const item = s.bench[i];
+    if (!item || item.type !== 'heroChar') continue;
+    const from: DragLocation = { zone: 'bench', index: i };
+    for (const pos of unlockedEmpty) {
+      const p = previewDrop(state, side, from, { zone: 'board', ...pos });
+      if (p.valid && p.fuseName) {
+        const score = (p.fuseRarity === 'gold' ? 100 : 50) + roadCoverageScore(pos.c, pos.r, 2.4, path);
+        if (!bestBenchFuse || score > bestBenchFuse.score) {
+          bestBenchFuse = { fromIdx: i, to: pos, score };
+        }
+      }
+    }
+  }
+  if (bestBenchFuse) {
+    moveItem(
+      state,
+      side,
+      { zone: 'bench', index: bestBenchFuse.fromIdx },
+      { zone: 'board', ...bestBenchFuse.to },
+    );
+    return;
+  }
+
   for (let i = 0; i < BENCH_SIZE; i++) {
     const item = s.bench[i];
     if (!item || item.type === 'shovel') continue;
     const from: DragLocation = { zone: 'bench', index: i };
-
-    if (item.type === 'heroChar') {
-      for (const pos of unlockedEmpty) {
-        const p = previewDrop(state, side, from, { zone: 'board', ...pos });
-        if (p.valid && p.fuseName) {
-          moveItem(state, side, from, { zone: 'board', ...pos });
-          return;
-        }
-      }
-    }
-
     for (const pos of boardOccupied) {
       const p = previewDrop(state, side, from, { zone: 'board', ...pos });
       if (p.valid && p.action === 'merge') {
@@ -113,21 +209,33 @@ export function runAiStep(
     }
   }
 
-  // 4. 棋盘内部合并（保留更靠路的格）
-  boardOccupied.sort(
-    (a, b) => scoreCellNearRoad(a.c, a.r, path) - scoreCellNearRoad(b.c, b.r, path),
-  );
+  // 4. 棋盘内部合并（保留更适合该兵种的站位）
   for (let i = 0; i < boardOccupied.length; i++) {
-    const from: DragLocation = { zone: 'board', ...boardOccupied[i] };
-    const fromCell = getCell(state, boardOccupied[i].c, boardOccupied[i].r);
-    if (fromCell?.occupant?.type === 'heroRef') continue;
-    for (let j = boardOccupied.length - 1; j > i; j--) {
-      const to: DragLocation = { zone: 'board', ...boardOccupied[j] };
-      const p = previewDrop(state, side, from, to);
-      if (p.valid && p.action === 'merge') {
-        moveItem(state, side, from, to);
-        return;
+    const aPos = boardOccupied[i];
+    const aOcc = getCell(state, aPos.c, aPos.r)?.occupant;
+    if (!aOcc || aOcc.type === 'heroRef') continue;
+    for (let j = i + 1; j < boardOccupied.length; j++) {
+      const bPos = boardOccupied[j];
+      const bOcc = getCell(state, bPos.c, bPos.r)?.occupant;
+      if (!bOcc || bOcc.type === 'heroRef') continue;
+      const p = previewDrop(state, side, { zone: 'board', ...aPos }, { zone: 'board', ...bPos });
+      if (!p.valid || p.action !== 'merge') continue;
+
+      const scoreA =
+        aOcc.type === 'soldier'
+          ? scoreCellForSoldier(aOcc.kind, aPos.c, aPos.r, path)
+          : scoreCellForSleepingChar(state, side, aPos.c, aPos.r, path);
+      const scoreB =
+        bOcc.type === 'soldier'
+          ? scoreCellForSoldier(bOcc.kind, bPos.c, bPos.r, path)
+          : scoreCellForSleepingChar(state, side, bPos.c, bPos.r, path);
+
+      if (scoreA > scoreB) {
+        moveItem(state, side, { zone: 'board', ...bPos }, { zone: 'board', ...aPos });
+      } else {
+        moveItem(state, side, { zone: 'board', ...aPos }, { zone: 'board', ...bPos });
       }
+      return;
     }
   }
 
@@ -144,20 +252,34 @@ export function runAiStep(
     }
   }
 
-  // 6. 有空位则部署营帐中的单位：优先士兵（战力），其次保留适量的金字（避免满屏睡觉暴毙）
+  // 6. 有空位则按兵种定位部署营帐中的单位：刀/骑放凸出与多路角，弓放安全内格
   if (unlockedEmpty.length > 0) {
-    unlockedEmpty.sort(
-      (a, b) => scoreCellNearRoad(b.c, b.r, path) - scoreCellNearRoad(a.c, a.r, path),
-    );
-    const soldierIdx = s.bench.findIndex((b) => b?.type === 'soldier');
-    if (soldierIdx !== -1) {
-      moveItem(
-        state,
-        side,
-        { zone: 'bench', index: soldierIdx },
-        { zone: 'board', ...unlockedEmpty[0] },
-      );
-      return;
+    // 优先部署近战核心（刀/骑）抢占凸出格与角点，其次枪/弓
+    const soldierIndices: number[] = [];
+    for (let i = 0; i < BENCH_SIZE; i++) {
+      if (s.bench[i]?.type === 'soldier') soldierIndices.push(i);
+    }
+    if (soldierIndices.length > 0) {
+      let bestPick: { idx: number; pos: GridPos; score: number } | null = null;
+      for (const idx of soldierIndices) {
+        const sol = s.bench[idx];
+        if (!sol || sol.type !== 'soldier') continue;
+        for (const pos of unlockedEmpty) {
+          const score = scoreCellForSoldier(sol.kind, pos.c, pos.r, path) + sol.level * 1.5;
+          if (!bestPick || score > bestPick.score) {
+            bestPick = { idx, pos, score };
+          }
+        }
+      }
+      if (bestPick) {
+        moveItem(
+          state,
+          side,
+          { zone: 'bench', index: bestPick.idx },
+          { zone: 'board', ...bestPick.pos },
+        );
+        return;
+      }
     }
 
     // 至少保留 2 个战力单位后再在后排存金字，最多同时睡 3 个单字
@@ -169,20 +291,59 @@ export function runAiStep(
       const charIdx =
         goldIdx !== -1 ? goldIdx : s.bench.findIndex((b) => b?.type === 'heroChar');
       if (charIdx !== -1) {
-        // 单字放离路稍远的位置，把黄金位留给士兵和合体武将
-        const backSlot = unlockedEmpty[unlockedEmpty.length - 1];
+        unlockedEmpty.sort(
+          (a, b) =>
+            scoreCellForSleepingChar(state, side, b.c, b.r, path) -
+            scoreCellForSleepingChar(state, side, a.c, a.r, path),
+        );
         moveItem(
           state,
           side,
           { zone: 'bench', index: charIdx },
-          { zone: 'board', ...backSlot },
+          { zone: 'board', ...unlockedEmpty[0] },
         );
         return;
       }
     }
   }
 
-  // 7. 征兵刷新整排营帐（全刷新机制：即便营帐还有未拿的杂物也可以刷）
+  // 7. 智能换位：若凸出格或高覆盖位被「弓」/睡觉单字占据，而内圈有「刀」/「骑」，则互换优化输出
+  let bestSwap: { from: GridPos; to: GridPos; gain: number } | null = null;
+  for (let i = 0; i < boardOccupied.length; i++) {
+    const aPos = boardOccupied[i];
+    const aOcc = getCell(state, aPos.c, aPos.r)?.occupant;
+    if (!aOcc || aOcc.type !== 'soldier') continue;
+    if (aOcc.kind !== '刀' && aOcc.kind !== '骑') continue;
+    const aCur = scoreCellForSoldier(aOcc.kind, aPos.c, aPos.r, path);
+
+    for (let j = 0; j < boardOccupied.length; j++) {
+      if (i === j) continue;
+      const bPos = boardOccupied[j];
+      const bOcc = getCell(state, bPos.c, bPos.r)?.occupant;
+      if (!bOcc || bOcc.type === 'heroRef') continue;
+      if (bOcc.type === 'soldier' && (bOcc.kind === '刀' || bOcc.kind === '骑')) continue;
+
+      const aNew = scoreCellForSoldier(aOcc.kind, bPos.c, bPos.r, path);
+      const bCur =
+        bOcc.type === 'soldier'
+          ? scoreCellForSoldier(bOcc.kind, bPos.c, bPos.r, path)
+          : scoreCellForSleepingChar(state, side, bPos.c, bPos.r, path);
+      const bNew =
+        bOcc.type === 'soldier'
+          ? scoreCellForSoldier(bOcc.kind, aPos.c, aPos.r, path)
+          : scoreCellForSleepingChar(state, side, aPos.c, aPos.r, path);
+      const gain = aNew + bNew - (aCur + bCur);
+      if (gain > 8 && (!bestSwap || gain > bestSwap.gain)) {
+        bestSwap = { from: aPos, to: bPos, gain };
+      }
+    }
+  }
+  if (bestSwap) {
+    moveItem(state, side, { zone: 'board', ...bestSwap.from }, { zone: 'board', ...bestSwap.to });
+    return;
+  }
+
+  // 8. 征兵刷新整排营帐（全刷新机制：即便营帐还有未拿的杂物也可以刷）
   if (s.buns >= getRecruitCost(s)) {
     recruit(state, side, rng);
   }

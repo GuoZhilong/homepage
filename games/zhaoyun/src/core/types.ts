@@ -4,6 +4,35 @@ export type SoldierKind = '刀' | '枪' | '弓' | '骑';
 export type HeroRarity = 'gold' | 'purple';
 export type CellKind = 'void' | 'road' | 'locked' | 'unlocked';
 export type GamePhase = 'opening' | 'battle';
+export type GameSpeed = 1 | 2;
+export type BossTrait = 'tanky' | 'brisk' | 'warlord' | 'mystic';
+
+export type SfxEventKind =
+  | 'recruit'
+  | 'recruitFail'
+  | 'drop'
+  | 'swap'
+  | 'merge'
+  | 'heroFuse'
+  | 'heroLevelUp'
+  | 'shovelDig'
+  | 'attack'
+  | 'heroSkill'
+  | 'enemyKill'
+  | 'bossSpawn'
+  | 'adouHit'
+  | 'win'
+  | 'lose';
+
+export interface SfxEvent {
+  kind: SfxEventKind;
+  side?: Side;
+  soldierKind?: SoldierKind;
+  level?: number;
+  rarity?: HeroRarity;
+  skillId?: string;
+  isBoss?: boolean;
+}
 
 export interface GridPos {
   c: number;
@@ -55,6 +84,9 @@ export interface HeroUnit {
   atkTimer: number;
   skillTimer: number;
   skillCd: number;
+  attackCount: number;
+  skillCharge: number; // 0..1 readiness (attack-driven + gentle passive trickle)
+  lastSkillId?: string;
   morph: number;
   aimAngle: number;
   skillFlash: number; // 0..1
@@ -79,6 +111,8 @@ export interface BoardCell {
   isGoal: boolean;
   occupant: CellOccupant | null;
   unlockPop: number; // 0..1 animation
+  digTimer: number; // >0 while standing shovel digs into the newly unlocked cell
+  digDuration: number;
 }
 
 export interface Enemy {
@@ -86,6 +120,8 @@ export interface Enemy {
   side: Side;
   char: string;
   isBoss: boolean;
+  isElite: boolean;
+  bossTrait?: BossTrait;
   hp: number;
   maxHp: number;
   speed: number; // cells per second
@@ -93,6 +129,9 @@ export interface Enemy {
   reward: number;
   damage: number;
   hitFlash: number; // 0..1
+  recoil: number; // 0..1 hit knockback visual offset
+  hitAngle: number;
+  stunTimer: number; // >0 freezes movement
   slowTimer: number;
   burnTimer: number;
   burnDps: number;
@@ -119,6 +158,8 @@ export interface Projectile {
   hitIds: number[];
   burnDps?: number;
   burnSec?: number;
+  slowSec?: number;
+  stunSec?: number;
   sourceHeroId?: number;
   color: string;
 }
@@ -132,7 +173,13 @@ export type EffectKind =
   | 'dust'
   | 'mergeBurst'
   | 'dashLine'
-  | 'aura';
+  | 'aura'
+  | 'shovelDig'
+  | 'heartBreak'
+  | 'flameRain'
+  | 'sonicWave'
+  | 'hitSpark'
+  | 'spearLunge';
 
 export interface VisualEffect {
   id: number;
@@ -146,6 +193,7 @@ export interface VisualEffect {
   color: string;
   life: number;
   maxLife: number;
+  skillId?: string;
 }
 
 export interface FloatingText {
@@ -165,6 +213,8 @@ export interface SpawnEntry {
   delay: number;
   char: string;
   isBoss: boolean;
+  isElite?: boolean;
+  bossTrait?: BossTrait;
   hp: number;
   speed: number;
   reward: number;
@@ -180,7 +230,7 @@ export interface SideState {
   bench: (BenchItem | null)[];
   adouDist: number;
   adouArrived: boolean;
-  hasteTimer: number; // Liu Bei buff
+  hasteTimer: number; // Liu Bei / Guan Ping buff
   hasteMult: number;
   dangerPulse: number; // 0..1 when enemy near goal
   goalHitFlash: number; // 0..1
@@ -206,6 +256,7 @@ export interface GameState {
   spawnQueue: SpawnEntry[];
   spawnElapsed: number;
   paused: boolean;
+  speedMult: GameSpeed;
   winner: Side | null;
   nextId: number;
   cells: BoardCell[][]; // [r][c]
@@ -214,6 +265,7 @@ export interface GameState {
   projectiles: Projectile[];
   effects: VisualEffect[];
   texts: FloatingText[];
+  sfxEvents: SfxEvent[];
   sides: Record<Side, SideState>;
   toast: { text: string; timer: number } | null;
   banner: GameBanner | null;

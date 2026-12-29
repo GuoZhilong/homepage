@@ -154,6 +154,8 @@ export function buildBoardCells(map: MapDef): BoardCell[][] {
         isGoal,
         occupant: null,
         unlockPop: 0,
+        digTimer: 0,
+        digDuration: 0,
       });
     }
     cells.push(row);

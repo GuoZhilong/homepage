@@ -69,6 +69,13 @@ export const HERO_XP_THRESHOLDS = [8, 20] as const;
 export const HERO_ATTACK_XP = 0.2;
 export const HERO_KILL_XP = 0.6;
 
+/** 武将大招充能：每次普攻 +0.20，战斗中每秒自然充能 +0.05（攻速越高大招越快） */
+export const HERO_SKILL_ATTACK_CHARGE = 0.2;
+export const HERO_SKILL_PASSIVE_CHARGE_PER_SEC = 0.05;
+
+/** 铲子开垦暗格的视觉挖掘时长（逻辑瞬时解锁，保持快节奏拖放手感） */
+export const SHOVEL_DIG_DURATION_SEC = 0.45;
+
 // ---------- 波次与敌军 ----------
 /** 第 1 波小怪数量为 10 只 */
 export const WAVE_1_ENEMY_COUNT = 10;
