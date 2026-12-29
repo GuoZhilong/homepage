@@ -458,7 +458,7 @@ function syncLayoutDom(): void {
   const midlineY = Math.max(L.headerHeight + 4, Math.round(L.board.y + L.board.h * 0.5 - 14));
   fuseHintEl.style.top = `${midlineY}px`;
   opponentNoticeEl.style.top = `${Math.max(L.headerHeight + 4, L.board.y + 8)}px`;
-  coach.setTop(Math.max(L.headerHeight + 6, Math.round(L.board.y + L.cellSize * 0.25)));
+  coach.setTop(Math.max(L.headerHeight + 6, Math.round(L.board.y + L.cellSize * 1.15)));
   toolModePillEl.style.top = `${Math.max(L.board.y + 12, L.benchY - 34)}px`;
   positionStatusPills(true);
   positionUnitPanel(true);
@@ -1207,7 +1207,7 @@ function updateHud(): void {
       modalActionsEl.classList.add('is-settlement');
       restartBtn.classList.add('primary');
       restartBtn.textContent = '再来一局';
-    } else if (state.paused) {
+    } else if (state.paused && !lobby.isGuideOpen()) {
       cancelActiveDrag();
       clearActiveTool();
       showModalMainView();
