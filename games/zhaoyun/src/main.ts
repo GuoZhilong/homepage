@@ -23,13 +23,14 @@ import {
 } from './core/engine';
 import { ALL_MAPS, MAP_HULAOGUAN, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
+import { HERO_RECIPES } from './core/units';
 import {
   GameRenderer,
   getHeroFuseHint,
   getUnitInspectInfo,
   type ActiveToolMode,
   type DragVisualState,
-  type SelectedBoardUnit,
+  type SelectedUnit,
   type ToolDragVisualState,
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
@@ -93,6 +94,11 @@ const pauseBtn = document.getElementById('pause-btn') as HTMLButtonElement;
 const speedBtn = document.getElementById('speed-btn') as HTMLButtonElement;
 const muteBtn = document.getElementById('mute-btn') as HTMLButtonElement;
 const overlayEl = document.getElementById('overlay')!;
+const modalMainViewEl = document.getElementById('modal-main-view') as HTMLElement;
+const modalRecipesViewEl = document.getElementById('modal-recipes-view') as HTMLElement;
+const recipesListEl = document.getElementById('recipes-list') as HTMLElement;
+const recipesBtn = document.getElementById('recipes-btn') as HTMLButtonElement;
+const recipesBackBtn = document.getElementById('recipes-back-btn') as HTMLButtonElement;
 const modalBadgeEl = document.getElementById('modal-badge')!;
 const modalTitleEl = document.getElementById('modal-title')!;
 const modalSubEl = document.getElementById('modal-sub')!;
@@ -111,7 +117,7 @@ let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
 let toolDrag: ToolDragVisualState | null = null;
 let toolDragTarget: { x: number; y: number } | null = null;
-let selected: SelectedBoardUnit | null = null;
+let selected: SelectedUnit | null = null;
 let activeTool: ActiveToolMode = null;
 let brushTargetLoc: DragLocation | null = null;
 let lastPlayerBuns = state.sides.bottom.buns;
@@ -176,6 +182,15 @@ interface ToolPointerSession {
 
 let toolPointerInfo: ToolPointerSession | null = null;
 let suppressNextToolClick: 'brush' | 'talisman' | null = null;
+
+/** Hand-drawn ink SVG icon for bench shovel inspection */
+const SHOVEL_PORTRAIT_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
+  <g transform="translate(32 32) rotate(-45)">
+    <line x1="0" y1="22" x2="0" y2="-3" stroke="#181614" stroke-width="8" stroke-linecap="round"/>
+    <line x1="0" y1="22" x2="0" y2="-3" stroke="#a46435" stroke-width="4.4" stroke-linecap="round"/>
+    <path d="M-13 -2 L13 -2 Q12 -18 0 -24 Q-12 -18 -13 -2 Z" fill="#9aa1a6" stroke="#181614" stroke-width="2.6" stroke-linejoin="round"/>
+  </g>
+</svg>`;
 
 /** Hand-drawn ink SVG icons for all 12 generals' weapons (matching frame 241's 三尖刀 box) */
 function renderWeaponSvg(skillId: string): string {
@@ -483,7 +498,7 @@ function toggleTool(tool: 'brush' | 'talisman'): void {
 function positionUnitPanel(force = false): void {
   const L = renderer.layout;
   const placement: 'top' | 'bottom' =
-    selected && selected.r < BOARD_ROWS / 2 ? 'bottom' : 'top';
+    selected && selected.zone === 'board' && selected.r < BOARD_ROWS / 2 ? 'bottom' : 'top';
   if (!force && placement === lastPanelPlacement && unitPanelEl.style.top !== '') return;
   lastPanelPlacement = placement;
 
@@ -857,8 +872,13 @@ function updateHud(): void {
     if (key !== lastPanelKey) {
       lastPanelKey = key;
       unitPortraitEl.classList.toggle('is-hero', info.kind === 'hero');
-      unitPortraitGlyphEl.textContent = info.portraitText;
-      unitPortraitGlyphEl.style.color = info.portraitColor;
+      unitPortraitEl.classList.toggle('is-shovel', info.kind === 'shovel');
+      if (info.kind === 'shovel') {
+        unitPortraitGlyphEl.innerHTML = SHOVEL_PORTRAIT_SVG;
+      } else {
+        unitPortraitGlyphEl.textContent = info.portraitText;
+        unitPortraitGlyphEl.style.color = info.portraitColor;
+      }
       unitPanelTitleEl.textContent = info.title;
       unitPanelBadgeEl.textContent = info.maxLabel;
       unitPanelStatEl.textContent = info.statLine;
@@ -910,6 +930,7 @@ function updateHud(): void {
     if (state.winner) {
       cancelActiveDrag();
       clearActiveTool();
+      showModalMainView();
       const win = state.winner === 'bottom';
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.remove('hidden', 'win', 'lose');
@@ -922,16 +943,20 @@ function updateHud(): void {
       statBossesEl.textContent = String(state.stats.bossesSlain.bottom);
       modalStatsEl.classList.remove('hidden');
       resumeBtn.classList.add('hidden');
+      recipesBtn.classList.add('hidden');
     } else if (state.paused) {
       cancelActiveDrag();
       clearActiveTool();
+      showModalMainView();
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
       modalTitleEl.textContent = '已暂停';
       modalSubEl.textContent = `${state.mapName} · 第 ${Math.max(1, state.wave)} 波`;
       resumeBtn.classList.remove('hidden');
+      recipesBtn.classList.remove('hidden');
     } else {
+      showModalMainView();
       overlayEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
     }
@@ -957,6 +982,68 @@ function toggleSpeed(): void {
   const next = toggleSpeedMult(state);
   sfx.playUiClick(next === 2);
   syncUtilityButtons();
+}
+
+function showModalMainView(): void {
+  modalRecipesViewEl.classList.add('hidden');
+  modalMainViewEl.classList.remove('hidden');
+}
+
+function showModalRecipesView(): void {
+  modalMainViewEl.classList.add('hidden');
+  modalRecipesViewEl.classList.remove('hidden');
+}
+
+function initRecipesCompendium(): void {
+  recipesListEl.innerHTML = '';
+  const groups: { rarity: 'gold' | 'purple'; label: string }[] = [
+    { rarity: 'gold', label: '金将 (6位 · 满级3级)' },
+    { rarity: 'purple', label: '紫将 (6位 · 满级3级)' },
+  ];
+
+  for (const g of groups) {
+    const header = document.createElement('div');
+    header.className = `recipes-group-label ${g.rarity}`;
+    header.textContent = g.label;
+    recipesListEl.appendChild(header);
+
+    for (const r of HERO_RECIPES.filter((rec) => rec.rarity === g.rarity)) {
+      const row = document.createElement('div');
+      row.className = `recipe-row ${g.rarity}`;
+
+      const pair = document.createElement('div');
+      pair.className = 'recipe-pair';
+
+      const c1 = document.createElement('span');
+      c1.className = 'recipe-char';
+      c1.textContent = r.left;
+
+      const plus = document.createElement('span');
+      plus.className = 'recipe-op';
+      plus.textContent = '+';
+
+      const c2 = document.createElement('span');
+      c2.className = 'recipe-char';
+      c2.textContent = r.right;
+
+      const eq = document.createElement('span');
+      eq.className = 'recipe-op';
+      eq.textContent = '=';
+
+      const hero = document.createElement('span');
+      hero.className = 'recipe-hero';
+      hero.textContent = r.name;
+
+      pair.append(c1, plus, c2, eq, hero);
+
+      const meta = document.createElement('div');
+      meta.className = 'recipe-meta';
+      meta.textContent = `${r.weaponName} · ${r.skillName}`;
+
+      row.append(pair, meta);
+      recipesListEl.appendChild(row);
+    }
+  }
 }
 
 function syncMapSelector(): void {
@@ -1090,8 +1177,8 @@ canvas.addEventListener('pointerdown', (e) => {
   if (loc.zone === 'board') {
     const cell = getCell(state, loc.c, loc.r);
     if (cell && cell.owner === 'top' && cell.occupant) {
-      const same = selected && selected.c === loc.c && selected.r === loc.r;
-      selected = same ? null : { c: loc.c, r: loc.r };
+      const same = selected?.zone === 'board' && selected.c === loc.c && selected.r === loc.r;
+      selected = same ? null : { zone: 'board', c: loc.c, r: loc.r };
       sfx.playUiClick(!same);
       updateHud();
       return;
@@ -1196,10 +1283,16 @@ function finishPointer(clientX: number, clientY: number, commit: boolean): void 
     return;
   }
 
-  // Tap on bottom-half board unit -> toggle inspect card & range circle
+  // Tap on bottom-half board unit OR bench unit -> toggle inspect card & corner brackets
   if (commit && info.loc.zone === 'board') {
-    const same = selected && selected.c === info.loc.c && selected.r === info.loc.r;
-    selected = same ? null : { c: info.loc.c, r: info.loc.r };
+    const same =
+      selected?.zone === 'board' && selected.c === info.loc.c && selected.r === info.loc.r;
+    selected = same ? null : { zone: 'board', c: info.loc.c, r: info.loc.r };
+    sfx.playUiClick(!same);
+    updateHud();
+  } else if (commit && info.loc.zone === 'bench') {
+    const same = selected?.zone === 'bench' && selected.index === info.loc.index;
+    selected = same ? null : { zone: 'bench', index: info.loc.index };
     sfx.playUiClick(!same);
     updateHud();
   } else {
@@ -1419,6 +1512,18 @@ resumeBtn.addEventListener('click', () => {
   updateHud();
 });
 
+recipesBtn.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playUiClick(true);
+  showModalRecipesView();
+});
+
+recipesBackBtn.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playUiClick(false);
+  showModalMainView();
+});
+
 restartBtn.addEventListener('click', () => {
   resetGame();
 });
@@ -1475,6 +1580,7 @@ window.addEventListener('resize', () => {
 });
 
 initMapSelector();
+initRecipesCompendium();
 syncUtilityButtons();
 syncLayoutDom();
 updateHud();

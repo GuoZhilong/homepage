@@ -389,6 +389,18 @@ body {
   letter-spacing: 2px;
 }
 
+.unit-portrait.is-shovel .unit-portrait-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.unit-portrait.is-shovel .unit-portrait-glyph svg {
+  width: 46px;
+  height: 46px;
+  display: block;
+}
+
 .unit-stats {
   flex: 1;
   min-width: 0;
@@ -1127,14 +1139,18 @@ body {
 }
 
 .modal {
-  width: 76%;
-  max-width: 280px;
-  padding: 24px 20px 20px;
+  width: 82%;
+  max-width: 316px;
+  max-height: 82%;
+  padding: 20px 18px 18px;
   border-radius: 9px;
   border: 3px solid #1e1c1a;
   background: #f6f4eb;
   text-align: center;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .modal-badge {
@@ -1280,8 +1296,149 @@ body {
   color: #fffaf0;
 }
 
+.modal-btn.secondary {
+  background: #e6ddc4;
+  color: #3a2e18;
+}
+
 .modal-btn:active {
   transform: scale(0.96);
+}
+
+/* ---------- 12-General Recipe Compendium inside Pause Modal ---------- */
+.modal-recipes-view {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  min-height: 0;
+}
+
+.recipes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 2px solid rgba(30, 28, 26, 0.2);
+}
+
+.recipes-title {
+  font-size: 18px;
+  font-weight: 900;
+  color: #1e1c1a;
+}
+
+.recipes-back-btn {
+  touch-action: manipulation;
+  padding: 4px 11px;
+  border-radius: 6px;
+  border: 1.8px solid #1e1c1a;
+  background: #d8ddd4;
+  color: #1e1c1a;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.recipes-back-btn:active {
+  transform: scale(0.95);
+}
+
+.recipes-list {
+  overflow-y: auto;
+  max-height: 360px;
+  padding-right: 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.recipes-group-label {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  margin-top: 2px;
+}
+
+.recipes-group-label.gold {
+  background: rgba(242, 184, 36, 0.22);
+  color: #8a5600;
+}
+
+.recipes-group-label.purple {
+  background: rgba(155, 81, 224, 0.18);
+  color: #6b2ca8;
+  margin-top: 6px;
+}
+
+.recipe-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  border: 1.4px solid rgba(30, 28, 26, 0.32);
+  background: #fbfaf4;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.recipe-row.gold {
+  border-left: 3.5px solid #e5a418;
+}
+
+.recipe-row.purple {
+  border-left: 3.5px solid #9b51e0;
+}
+
+.recipe-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.recipe-char {
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif;
+  font-size: 15px;
+  font-weight: 900;
+  color: #9e7b34;
+}
+
+.recipe-op {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7c7468;
+}
+
+.recipe-hero {
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.recipe-row.gold .recipe-hero {
+  color: #a9700e;
+}
+
+.recipe-row.purple .recipe-hero {
+  color: #7c3db8;
+}
+
+.recipe-meta {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #565047;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .hidden {

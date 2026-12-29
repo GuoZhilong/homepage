@@ -18,6 +18,7 @@ import type {
   BossTrait,
   DragLocation,
   GameState,
+  HeroRarity,
   HeroUnit,
   Side,
 } from '../core/types';
@@ -82,10 +83,11 @@ export interface DragVisualState {
   hover: DragLocation | null;
 }
 
-export interface SelectedBoardUnit {
-  c: number;
-  r: number;
-}
+export type SelectedUnit =
+  | { zone: 'board'; c: number; r: number }
+  | { zone: 'bench'; index: number };
+
+export type SelectedBoardUnit = SelectedUnit;
 
 export type ActiveToolMode = 'brush' | 'talisman' | null;
 
@@ -99,7 +101,7 @@ export interface ToolDragVisualState {
 }
 
 export interface UnitInspectInfo {
-  kind: 'soldier' | 'heroChar' | 'hero';
+  kind: 'soldier' | 'heroChar' | 'hero' | 'shovel';
   portraitText: string;
   portraitColor: string;
   title: string;
@@ -565,7 +567,7 @@ export class GameRenderer {
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
     this.drawRangeIndicator(ctx, state, drag, selected, 'outline');
-    this.drawBench(ctx, state, drag, effectiveTool);
+    this.drawBench(ctx, state, drag, effectiveTool, selected);
     this.drawRecruitArcs(ctx, state);
     this.drawDragGuides(ctx, state, drag);
     this.drawToolDragGuides(ctx, state, toolDrag);
@@ -1324,14 +1326,105 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  /** Check best hero-fusion rarity if two characters can fuse in either order */
+  private bestPairRarity(a: string, b: string): HeroRarity | null {
+    const r1 = resolveHeroPair(a, b);
+    const r2 = resolveHeroPair(b, a);
+    if (r1?.rarity === 'gold' || r2?.rarity === 'gold') return 'gold';
+    if (r1 || r2) return 'purple';
+    return null;
+  }
+
+  /** Check if a bench heroChar matches any sleeping heroChar already on the player's board */
+  private findBoardMatchRarityForBenchChar(state: GameState, char: string): HeroRarity | null {
+    let best: HeroRarity | null = null;
+    for (let r = 0; r < BOARD_ROWS; r++) {
+      for (let c = 0; c < BOARD_COLS; c++) {
+        const cell = state.cells[r][c];
+        if (cell.owner !== 'bottom' || cell.kind !== 'unlocked') continue;
+        if (cell.occupant?.type !== 'heroChar') continue;
+        const m = this.bestPairRarity(char, cell.occupant.char);
+        if (m === 'gold') return 'gold';
+        if (m === 'purple') best = 'purple';
+      }
+    }
+    return best;
+  }
+
+  /** Return the heroChar currently being dragged or selected by the player (if any) */
+  private getActiveHeroChar(
+    state: GameState,
+    drag: DragVisualState | null,
+    selected: SelectedUnit | null,
+  ): string | null {
+    if (drag?.item.type === 'heroChar') return drag.item.char;
+    if (!drag && selected) {
+      if (selected.zone === 'board') {
+        const cell = getCell(state, selected.c, selected.r);
+        if (cell?.occupant?.type === 'heroChar') return cell.occupant.char;
+      } else {
+        const item = state.sides.bottom.bench[selected.index];
+        if (item?.type === 'heroChar') return item.char;
+      }
+    }
+    return null;
+  }
+
+  /** Subtle breathing partner-match rim + tiny top-left 合 badge */
+  private drawPartnerMatchCue(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    rarity: HeroRarity,
+    time: number,
+    strongPulse: boolean,
+    showBadge: boolean,
+  ): void {
+    const pulse = 0.5 + 0.5 * Math.sin(time * (strongPulse ? 8.5 : 5.5));
+    const isGold = rarity === 'gold';
+    const stroke = isGold ? '#f2b824' : '#9b51e0';
+    const glow = isGold ? 'rgba(242, 184, 36, 0.78)' : 'rgba(155, 81, 224, 0.72)';
+
+    ctx.save();
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = strongPulse ? 2.4 + pulse * 0.9 : 1.8 + pulse * 0.6;
+    ctx.shadowColor = glow;
+    ctx.shadowBlur = strongPulse ? 9 + pulse * 5 : 5 + pulse * 4;
+    ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.shadowBlur = 0;
+
+    if (showBadge) {
+      const bs = Math.max(12, Math.round(Math.min(w, h) * 0.27));
+      const bx = x + 3;
+      const by = y + 3;
+      ctx.fillStyle = isGold ? '#e5a418' : '#8b46cc';
+      ctx.strokeStyle = '#181614';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bs, bs, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = `900 ${Math.max(8, Math.round(bs * 0.72))}px ${CALLIGRAPHY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff9e6';
+      ctx.fillText('合', bx + bs / 2, by + bs / 2 + 0.5);
+    }
+    ctx.restore();
+  }
+
   private drawUnitsAndHeroes(
     ctx: CanvasRenderingContext2D,
     state: GameState,
     drag: DragVisualState | null,
-    selected: SelectedBoardUnit | null,
+    selected: SelectedUnit | null,
   ): void {
     const L = this.layout;
     const cs = L.cellSize;
+    const activeHeroChar = this.getActiveHeroChar(state, drag, selected);
 
     // Single-tile units (soldiers / sleeping single golden hero chars)
     for (let r = 0; r < BOARD_ROWS; r++) {
@@ -1342,7 +1435,8 @@ export class GameRenderer {
         const x = L.board.x + c * cs;
         const y = L.board.y + r * cs;
 
-        const isSelected = !drag && selected?.c === c && selected?.r === r;
+        const isSelected = !drag && selected?.zone === 'board' && selected.c === c && selected.r === r;
+        const isDragOrigin = drag?.from.zone === 'board' && drag.from.c === c && drag.from.r === r;
 
         ctx.save();
         if (isSelected) {
@@ -1379,6 +1473,13 @@ export class GameRenderer {
         } else if (occ.type === 'heroChar') {
           drawHeroCharGlyph(ctx, x + cs / 2, y + cs / 2, cs, occ.char, true, state.time);
           drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
+          // Active drag/select partner pulse on compatible sleeping board heroChars
+          if (activeHeroChar && cell.owner === 'bottom' && !isSelected && !isDragOrigin) {
+            const matchRarity = this.bestPairRarity(activeHeroChar, occ.char);
+            if (matchRarity) {
+              this.drawPartnerMatchCue(ctx, x, y, cs, cs, matchRarity, state.time, true, true);
+            }
+          }
         }
         ctx.restore();
       }
@@ -1389,6 +1490,7 @@ export class GameRenderer {
       const isSelected =
         !drag &&
         selected !== null &&
+        selected.zone === 'board' &&
         selected.r === h.r &&
         (selected.c === h.c || selected.c === h.c + 1);
       this.drawHeroUnit(ctx, state, h, isSelected);
@@ -2415,7 +2517,7 @@ export class GameRenderer {
           }
         }
       }
-    } else if (!drag && selected) {
+    } else if (!drag && selected && selected.zone === 'board') {
       const cell = getCell(state, selected.c, selected.r);
       const occ = cell?.occupant;
       if (occ?.type === 'soldier') {
@@ -2768,10 +2870,12 @@ export class GameRenderer {
     state: GameState,
     drag: DragVisualState | null,
     activeTool: ActiveToolMode = null,
+    selected: SelectedUnit | null = null,
   ): void {
     const L = this.layout;
     const hut = L.hutRect;
     const pulse = 0.5 + 0.5 * Math.sin(state.time * 9.0);
+    const activeHeroChar = this.getActiveHeroChar(state, drag, selected);
     const recruitAnim = state.sides.bottom.recruitAnimTimer;
     const recruitProgress =
       recruitAnim > 0
@@ -2893,6 +2997,41 @@ export class GameRenderer {
       }
       this.drawBenchItem(ctx, item, r.x, r.y, r.w, state.time);
       ctx.restore();
+
+      const isBenchSelected = !drag && selected?.zone === 'bench' && selected.index === i;
+      const isBenchDragOrigin = drag?.from.zone === 'bench' && drag.from.index === i;
+
+      // Smart hero-partner cues on bench heroChars:
+      // 1) Board partner-ready shimmer + top-left 合 badge (never refresh away a ready hero pair!)
+      // 2) Active drag/select partner pulse when matching a selected/dragged heroChar
+      if (item.type === 'heroChar') {
+        const boardMatch = this.findBoardMatchRarityForBenchChar(state, item.char);
+        const activeMatch =
+          activeHeroChar && !isBenchSelected && !isBenchDragOrigin
+            ? this.bestPairRarity(activeHeroChar, item.char)
+            : null;
+        const bestRarity: HeroRarity | null =
+          boardMatch === 'gold' || activeMatch === 'gold'
+            ? 'gold'
+            : activeMatch ?? boardMatch;
+        if (bestRarity) {
+          this.drawPartnerMatchCue(
+            ctx,
+            r.x,
+            r.y,
+            r.w,
+            r.h,
+            bestRarity,
+            state.time,
+            Boolean(activeMatch),
+            Boolean(boardMatch || activeMatch),
+          );
+        }
+      }
+
+      if (isBenchSelected) {
+        this.drawCornerBrackets(ctx, r.x, r.y, r.w, r.h, state.time);
+      }
     }
   }
 
@@ -3074,9 +3213,56 @@ export function getHeroFuseHint(state: GameState, drag: DragVisualState | null):
 
 export function getUnitInspectInfo(
   state: GameState,
-  selected: SelectedBoardUnit | null,
+  selected: SelectedUnit | null,
 ): UnitInspectInfo | null {
   if (!selected) return null;
+
+  if (selected.zone === 'bench') {
+    const item = state.sides.bottom.bench[selected.index];
+    if (!item) return null;
+
+    if (item.type === 'soldier') {
+      const stat = SOLDIER_STATS[item.kind];
+      const atk = soldierDamage(item.kind, item.level).toFixed(2);
+      const aspd = soldierAspd(item.kind, item.level).toFixed(2);
+      return {
+        kind: 'soldier',
+        portraitText: item.kind,
+        portraitColor: '#181614',
+        title: `${item.kind}Lv.${item.level}(${stat.modeLabel})`,
+        maxLabel: `满级${MAX_SOLDIER_LEVEL}级`,
+        statLine: `攻击力: ${atk}　攻速: ${aspd}`,
+        accent: '#c2b396',
+      };
+    }
+
+    if (item.type === 'heroChar') {
+      const recipes = getRecipesForChar(item.char);
+      const names = recipes.map((r) => r.name).join(' / ');
+      return {
+        kind: 'heroChar',
+        portraitText: item.char,
+        portraitColor: '#9e7b34',
+        title: `${item.char}Lv.${item.level}(休眠)`,
+        maxLabel: '无法攻击',
+        statLine: '需横向拼出武将名激活',
+        subNote: `可合成：${names}`,
+        accent: '#f2b824',
+      };
+    }
+
+    return {
+      kind: 'shovel',
+      portraitText: '',
+      portraitColor: '#181614',
+      title: '铁铲(工具)',
+      maxLabel: '开垦暗格',
+      statLine: '拖至深灰未开发阵地开启新格位',
+      subNote: '开垦后可部署更多兵种与武将',
+      accent: '#9aa1a6',
+    };
+  }
+
   const cell = getCell(state, selected.c, selected.r);
   const occ = cell?.occupant;
   if (!occ) return null;

@@ -277,30 +277,41 @@
 
     <div id="overlay" class="overlay hidden" role="dialog" aria-modal="true">
       <div class="modal">
-        <div id="modal-badge" class="modal-badge hidden"></div>
-        <h2 id="modal-title" class="modal-title">已暂停</h2>
-        <p id="modal-sub" class="modal-sub"></p>
-        <div id="modal-stats" class="modal-stats hidden">
-          <div class="modal-stat-tile">
-            <span class="modal-stat-label">斩敌</span>
-            <span id="stat-kills" class="modal-stat-val">0</span>
+        <div id="modal-main-view">
+          <div id="modal-badge" class="modal-badge hidden"></div>
+          <h2 id="modal-title" class="modal-title">已暂停</h2>
+          <p id="modal-sub" class="modal-sub"></p>
+          <div id="modal-stats" class="modal-stats hidden">
+            <div class="modal-stat-tile">
+              <span class="modal-stat-label">斩敌</span>
+              <span id="stat-kills" class="modal-stat-val">0</span>
+            </div>
+            <div class="modal-stat-tile">
+              <span class="modal-stat-label">合将</span>
+              <span id="stat-heroes" class="modal-stat-val">0</span>
+            </div>
+            <div class="modal-stat-tile">
+              <span class="modal-stat-label">斩将</span>
+              <span id="stat-bosses" class="modal-stat-val">0</span>
+            </div>
           </div>
-          <div class="modal-stat-tile">
-            <span class="modal-stat-label">合将</span>
-            <span id="stat-heroes" class="modal-stat-val">0</span>
+          <div id="map-selector" class="map-selector" role="radiogroup" aria-label="选择战场">
+            <div class="map-selector-label">切换战场</div>
+            <div id="map-selector-pills" class="map-selector-pills"></div>
           </div>
-          <div class="modal-stat-tile">
-            <span class="modal-stat-label">斩将</span>
-            <span id="stat-bosses" class="modal-stat-val">0</span>
+          <div class="modal-actions">
+            <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
+            <button id="recipes-btn" class="modal-btn secondary" type="button">武将配方 (12将)</button>
+            <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
           </div>
         </div>
-        <div id="map-selector" class="map-selector" role="radiogroup" aria-label="选择战场">
-          <div class="map-selector-label">切换战场</div>
-          <div id="map-selector-pills" class="map-selector-pills"></div>
-        </div>
-        <div class="modal-actions">
-          <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
-          <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
+
+        <div id="modal-recipes-view" class="modal-recipes-view hidden">
+          <div class="recipes-head">
+            <h3 class="recipes-title">武将合成配方</h3>
+            <button id="recipes-back-btn" class="recipes-back-btn" type="button">返回</button>
+          </div>
+          <div id="recipes-list" class="recipes-list"></div>
         </div>
       </div>
     </div>
