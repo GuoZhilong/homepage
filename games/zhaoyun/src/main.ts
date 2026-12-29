@@ -1,7 +1,7 @@
 import './style.css';
 import { sfx } from './audio/sfx';
 import { runAiStep } from './core/ai';
-import { BOARD_ROWS } from './core/constants';
+import { BOARD_COLS, BOARD_ROWS } from './core/constants';
 import {
   applyBrushRewrite,
   applyDivineTalisman,
@@ -15,13 +15,14 @@ import {
   getWaveProgress,
   moveItem,
   peekDraggedItem,
+  previewDrop,
   recruit,
   setSpeedMult,
   stepGame,
   toggleSpeedMult,
   useTactical,
 } from './core/engine';
-import { ALL_MAPS, MAP_HULAOGUAN, type MapDef } from './core/maps';
+import { ALL_MAPS, getPath, MAP_HULAOGUAN, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import { HERO_RECIPES } from './core/units';
 import {
@@ -107,6 +108,7 @@ const statKillsEl = document.getElementById('stat-kills')!;
 const statHeroesEl = document.getElementById('stat-heroes')!;
 const statBossesEl = document.getElementById('stat-bosses')!;
 const mapSelectorPillsEl = document.getElementById('map-selector-pills') as HTMLElement;
+const modalControlsHintEl = document.getElementById('modal-controls-hint') as HTMLElement;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
 
@@ -166,6 +168,7 @@ interface PointerSession {
 }
 
 let pointerDownInfo: PointerSession | null = null;
+let lastBenchTap: { index: number; time: number } | null = null;
 
 interface ToolPointerSession {
   tool: 'brush' | 'talisman';
@@ -942,6 +945,7 @@ function updateHud(): void {
       statHeroesEl.textContent = String(state.stats.heroesFused.bottom);
       statBossesEl.textContent = String(state.stats.bossesSlain.bottom);
       modalStatsEl.classList.remove('hidden');
+      modalControlsHintEl.classList.add('hidden');
       resumeBtn.classList.add('hidden');
       recipesBtn.classList.add('hidden');
     } else if (state.paused) {
@@ -951,6 +955,7 @@ function updateHud(): void {
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
+      modalControlsHintEl.classList.remove('hidden');
       modalTitleEl.textContent = '已暂停';
       modalSubEl.textContent = `${state.mapName} · 第 ${Math.max(1, state.wave)} 波`;
       resumeBtn.classList.remove('hidden');
@@ -959,14 +964,103 @@ function updateHud(): void {
       showModalMainView();
       overlayEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
+      modalControlsHintEl.classList.add('hidden');
     }
   }
+}
+
+function countRoadNeighbors(c: number, r: number, radius: number): number {
+  const path = getPath(currentMap, 'bottom');
+  let count = 0;
+  for (const pt of path) {
+    if (Math.hypot(pt.c - c, pt.r - r) <= radius) {
+      count++;
+    }
+  }
+  return count;
+}
+
+/**
+ * Smart double-tap bench quick-action (fuse -> merge -> shovel unlock -> deploy to best unlocked cell).
+ */
+function tryQuickBenchAction(index: number): boolean {
+  if (state.paused || state.winner) return false;
+  const from: DragLocation = { zone: 'bench', index };
+  const item = peekDraggedItem(state, 'bottom', from);
+  if (!item) return false;
+
+  let bestFuse: { loc: DragLocation; score: number } | null = null;
+  let bestMerge: { loc: DragLocation; score: number } | null = null;
+  let bestUnlock: { loc: DragLocation; score: number } | null = null;
+  let bestDeploy: { loc: DragLocation; score: number } | null = null;
+
+  for (let r = 0; r < BOARD_ROWS; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      const cell = state.cells[r][c];
+      if (cell.owner !== 'bottom') continue;
+      const loc: DragLocation = { zone: 'board', c, r };
+      const p = previewDrop(state, 'bottom', from, loc);
+      if (!p.valid) continue;
+
+      if (p.fuseRarity) {
+        const score = (p.fuseRarity === 'gold' ? 2000 : 1000) + countRoadNeighbors(c, r, 2.5) * 10;
+        if (!bestFuse || score > bestFuse.score) {
+          bestFuse = { loc, score };
+        }
+      } else if (p.action === 'merge') {
+        const isHeroUpgrade = cell.occupant?.type === 'heroRef' ? 500 : 0;
+        const score = isHeroUpgrade + countRoadNeighbors(c, r, 1.85) * 10;
+        if (!bestMerge || score > bestMerge.score) {
+          bestMerge = { loc, score };
+        }
+      } else if (item.type === 'shovel' && p.action === 'unlock') {
+        const score = countRoadNeighbors(c, r, 1.55) * 20 + countRoadNeighbors(c, r, 2.4);
+        if (!bestUnlock || score > bestUnlock.score) {
+          bestUnlock = { loc, score };
+        }
+      } else if (p.action === 'move' && !cell.occupant) {
+        let score = 0;
+        if (item.type === 'soldier') {
+          if (item.kind === '刀') score = countRoadNeighbors(c, r, 1.55) * 20;
+          else if (item.kind === '骑') score = countRoadNeighbors(c, r, 1.85) * 20;
+          else if (item.kind === '枪') score = countRoadNeighbors(c, r, 2.35) * 15;
+          else score = 100 - countRoadNeighbors(c, r, 1.55) * 12 + countRoadNeighbors(c, r, 3.5);
+        } else {
+          // heroChar: prefer safe inner tile with an empty unlocked horizontal neighbor ready for fusion
+          const hasEmptyHoriz =
+            (c > 0 && state.cells[r][c - 1].owner === 'bottom' && state.cells[r][c - 1].kind === 'unlocked' && !state.cells[r][c - 1].occupant) ||
+            (c + 1 < BOARD_COLS && state.cells[r][c + 1].owner === 'bottom' && state.cells[r][c + 1].kind === 'unlocked' && !state.cells[r][c + 1].occupant);
+          score = 100 - countRoadNeighbors(c, r, 1.55) * 10 + (hasEmptyHoriz ? 25 : 0);
+        }
+        if (!bestDeploy || score > bestDeploy.score) {
+          bestDeploy = { loc, score };
+        }
+      }
+    }
+  }
+
+  const chosen = bestFuse ?? bestMerge ?? bestUnlock ?? bestDeploy;
+  if (!chosen) {
+    sfx.playInvalid();
+    return false;
+  }
+
+  const ok = moveItem(state, 'bottom', from, chosen.loc);
+  flushSfx();
+  if (ok) {
+    selected = null;
+    updateHud();
+    return true;
+  }
+  sfx.playInvalid();
+  return false;
 }
 
 function handleRecruit(): void {
   sfx.unlock();
   if (state.paused || state.winner) return;
   selected = null;
+  lastBenchTap = null;
   clearActiveTool();
   triggerRecruitPress();
   const created = recruit(state, 'bottom');
@@ -1084,6 +1178,7 @@ function resetGame(): void {
   sfx.playUiClick(true);
   cancelActiveDrag();
   clearActiveTool();
+  lastBenchTap = null;
   const prevSpeed = state.speedMult;
   state = createGameState(currentMap);
   setSpeedMult(state, prevSpeed);
@@ -1230,6 +1325,7 @@ canvas.addEventListener('pointermove', (e) => {
     }
     pointerDownInfo.moved = true;
     selected = null;
+    lastBenchTap = null;
     const eff = getEffectiveDragPoint(pt.x, pt.y, pointerDownInfo.pointerType);
     dragTarget = { x: eff.x, y: eff.y };
     drag = {
@@ -1283,19 +1379,28 @@ function finishPointer(clientX: number, clientY: number, commit: boolean): void 
     return;
   }
 
-  // Tap on bottom-half board unit OR bench unit -> toggle inspect card & corner brackets
+  // Tap on bottom-half board unit OR bench unit (double-tap bench executes smart quick-action!)
   if (commit && info.loc.zone === 'board') {
+    lastBenchTap = null;
     const same =
       selected?.zone === 'board' && selected.c === info.loc.c && selected.r === info.loc.r;
     selected = same ? null : { zone: 'board', c: info.loc.c, r: info.loc.r };
     sfx.playUiClick(!same);
     updateHud();
   } else if (commit && info.loc.zone === 'bench') {
+    const now = performance.now();
+    if (lastBenchTap && lastBenchTap.index === info.loc.index && now - lastBenchTap.time <= 320) {
+      lastBenchTap = null;
+      tryQuickBenchAction(info.loc.index);
+      return;
+    }
+    lastBenchTap = { index: info.loc.index, time: now };
     const same = selected?.zone === 'bench' && selected.index === info.loc.index;
     selected = same ? null : { zone: 'bench', index: info.loc.index };
     sfx.playUiClick(!same);
     updateHud();
   } else {
+    lastBenchTap = null;
     selected = null;
   }
 }

@@ -1305,6 +1305,17 @@ body {
   transform: scale(0.96);
 }
 
+.modal-controls-hint {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(30, 28, 26, 0.14);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.48;
+  color: #6c6254;
+}
+
 /* ---------- 12-General Recipe Compendium inside Pause Modal ---------- */
 .modal-recipes-view {
   display: flex;

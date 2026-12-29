@@ -550,6 +550,9 @@ export class GameRenderer {
       ctx.fillRect(0, 0, L.width, L.height);
     }
 
+    const mergeSource =
+      !drag && !effectiveTool ? this.getSelectedMergeSource(state, selected) : null;
+
     this.drawBoardCells(ctx, state, map, drag);
     this.drawRoadTraps(ctx, state, map);
     this.drawStuckArrows(ctx, state);
@@ -557,7 +560,7 @@ export class GameRenderer {
     this.drawCornerDangerGlyphs(ctx, state, map);
     this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
-    this.drawUnitsAndHeroes(ctx, state, drag, selected);
+    this.drawUnitsAndHeroes(ctx, state, drag, selected, mergeSource);
     this.drawInkSpillOverlay(ctx, state);
     if (effectiveTool && !drag) {
       this.drawToolTargetHighlights(ctx, state, effectiveTool);
@@ -568,7 +571,7 @@ export class GameRenderer {
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
     this.drawRangeIndicator(ctx, state, drag, selected, 'outline');
-    this.drawBench(ctx, state, drag, effectiveTool, selected);
+    this.drawBench(ctx, state, drag, effectiveTool, selected, mergeSource);
     this.drawRecruitArcs(ctx, state);
     this.drawDragGuides(ctx, state, drag);
     this.drawToolDragGuides(ctx, state, toolDrag);
@@ -1471,11 +1474,75 @@ export class GameRenderer {
     ctx.restore();
   }
 
+  /** Return selected bottom-side soldier/heroChar location for merge-twin 升 highlights */
+  private getSelectedMergeSource(
+    state: GameState,
+    selected: SelectedUnit | null,
+  ): DragLocation | null {
+    if (!selected) return null;
+    if (selected.zone === 'bench') {
+      const item = state.sides.bottom.bench[selected.index];
+      if (item && (item.type === 'soldier' || item.type === 'heroChar')) {
+        return { zone: 'bench', index: selected.index };
+      }
+      return null;
+    }
+    const cell = getCell(state, selected.c, selected.r);
+    const occ = cell?.occupant;
+    if (
+      cell &&
+      cell.owner === 'bottom' &&
+      occ &&
+      (occ.type === 'soldier' || occ.type === 'heroChar')
+    ) {
+      return { zone: 'board', c: selected.c, r: selected.r };
+    }
+    return null;
+  }
+
+  /** Crisp pulsing emerald-ink border + tiny top-left 升 badge on mergeable twin units */
+  private drawMergeTwinCue(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    time: number,
+  ): void {
+    const pulse = 0.5 + 0.5 * Math.sin(time * 8.0);
+    ctx.save();
+    ctx.strokeStyle = '#2f9e5b';
+    ctx.lineWidth = 2.2 + pulse * 0.75;
+    ctx.shadowColor = 'rgba(47, 158, 91, 0.72)';
+    ctx.shadowBlur = 7 + pulse * 4;
+    ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+    ctx.shadowBlur = 0;
+
+    const bs = Math.max(12, Math.round(Math.min(w, h) * 0.27));
+    const bx = x + 3;
+    const by = y + 3;
+    ctx.fillStyle = '#25854b';
+    ctx.strokeStyle = '#181614';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bs, bs, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = `900 ${Math.max(8, Math.round(bs * 0.72))}px ${CALLIGRAPHY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f0fff4';
+    ctx.fillText('升', bx + bs / 2, by + bs / 2 + 0.5);
+    ctx.restore();
+  }
+
   private drawUnitsAndHeroes(
     ctx: CanvasRenderingContext2D,
     state: GameState,
     drag: DragVisualState | null,
     selected: SelectedUnit | null,
+    mergeSource: DragLocation | null = null,
   ): void {
     const L = this.layout;
     const cs = L.cellSize;
@@ -1525,6 +1592,12 @@ export class GameRenderer {
             );
           }
           drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
+          if (mergeSource && cell.owner === 'bottom' && !isSelected) {
+            const p = previewDrop(state, 'bottom', mergeSource, { zone: 'board', c, r });
+            if (p.valid && p.action === 'merge') {
+              this.drawMergeTwinCue(ctx, x, y, cs, cs, state.time);
+            }
+          }
         } else if (occ.type === 'heroChar') {
           drawHeroCharGlyph(ctx, x + cs / 2, y + cs / 2, cs, occ.char, true, state.time);
           drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
@@ -1533,6 +1606,11 @@ export class GameRenderer {
             const matchRarity = this.bestPairRarity(activeHeroChar, occ.char);
             if (matchRarity) {
               this.drawPartnerMatchCue(ctx, x, y, cs, cs, matchRarity, state.time, true, true);
+            } else if (mergeSource) {
+              const p = previewDrop(state, 'bottom', mergeSource, { zone: 'board', c, r });
+              if (p.valid && p.action === 'merge') {
+                this.drawMergeTwinCue(ctx, x, y, cs, cs, state.time);
+              }
             }
           }
         }
@@ -1549,6 +1627,29 @@ export class GameRenderer {
         selected.r === h.r &&
         (selected.c === h.c || selected.c === h.c + 1);
       this.drawHeroUnit(ctx, state, h, isSelected);
+
+      // Highlight matching half of an upgradable 2×1 fused hero when a matching heroChar is selected
+      if (mergeSource && h.side === 'bottom') {
+        const pLeft = previewDrop(state, 'bottom', mergeSource, { zone: 'board', c: h.c, r: h.r });
+        if (pLeft.valid && pLeft.action === 'merge') {
+          this.drawMergeTwinCue(ctx, L.board.x + h.c * cs, L.board.y + h.r * cs, cs, cs, state.time);
+        }
+        const pRight = previewDrop(state, 'bottom', mergeSource, {
+          zone: 'board',
+          c: h.c + 1,
+          r: h.r,
+        });
+        if (pRight.valid && pRight.action === 'merge') {
+          this.drawMergeTwinCue(
+            ctx,
+            L.board.x + (h.c + 1) * cs,
+            L.board.y + h.r * cs,
+            cs,
+            cs,
+            state.time,
+          );
+        }
+      }
     }
   }
 
@@ -2973,6 +3074,7 @@ export class GameRenderer {
     drag: DragVisualState | null,
     activeTool: ActiveToolMode = null,
     selected: SelectedUnit | null = null,
+    mergeSource: DragLocation | null = null,
   ): void {
     const L = this.layout;
     const hut = L.hutRect;
@@ -3106,6 +3208,7 @@ export class GameRenderer {
       // Smart hero-partner cues on bench heroChars:
       // 1) Board partner-ready shimmer + top-left 合 badge (never refresh away a ready hero pair!)
       // 2) Active drag/select partner pulse when matching a selected/dragged heroChar
+      let drewPartnerCue = false;
       if (item.type === 'heroChar') {
         const boardMatch = this.findBoardMatchRarityForBenchChar(state, item.char);
         const activeMatch =
@@ -3117,6 +3220,7 @@ export class GameRenderer {
             ? 'gold'
             : activeMatch ?? boardMatch;
         if (bestRarity) {
+          drewPartnerCue = true;
           this.drawPartnerMatchCue(
             ctx,
             r.x,
@@ -3128,6 +3232,14 @@ export class GameRenderer {
             Boolean(activeMatch),
             Boolean(boardMatch || activeMatch),
           );
+        }
+      }
+
+      // Selected merge-twin emerald 升 pulse on compatible bench twins
+      if (mergeSource && !isBenchSelected && !drewPartnerCue) {
+        const p = previewDrop(state, 'bottom', mergeSource, { zone: 'bench', index: i });
+        if (p.valid && p.action === 'merge') {
+          this.drawMergeTwinCue(ctx, r.x, r.y, r.w, r.h, state.time);
         }
       }
 
