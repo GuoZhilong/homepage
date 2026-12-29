@@ -107,6 +107,7 @@ const recipesBackBtn = document.getElementById('recipes-back-btn') as HTMLButton
 const modalBadgeEl = document.getElementById('modal-badge')!;
 const modalTitleEl = document.getElementById('modal-title')!;
 const modalSubEl = document.getElementById('modal-sub')!;
+const modalRecordEl = document.getElementById('modal-record') as HTMLElement;
 const modalStatsEl = document.getElementById('modal-stats') as HTMLElement;
 const statKillsEl = document.getElementById('stat-kills')!;
 const statHeroesEl = document.getElementById('stat-heroes')!;
@@ -115,6 +116,67 @@ const mapSelectorPillsEl = document.getElementById('map-selector-pills') as HTML
 const modalControlsHintEl = document.getElementById('modal-controls-hint') as HTMLElement;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
+
+const RECORDS_STORAGE_KEY = 'zhaoyun_records_v1';
+
+interface MapRecord {
+  bestWave: number;
+  wins: number;
+}
+
+type MapRecords = Record<string, MapRecord>;
+
+function loadMapRecords(): MapRecords {
+  try {
+    const raw = window.localStorage.getItem(RECORDS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: MapRecords = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (v && typeof v === 'object') {
+        const rec = v as { bestWave?: unknown; wins?: unknown };
+        const bestWave = typeof rec.bestWave === 'number' && Number.isFinite(rec.bestWave) ? Math.max(0, Math.floor(rec.bestWave)) : 0;
+        const wins = typeof rec.wins === 'number' && Number.isFinite(rec.wins) ? Math.max(0, Math.floor(rec.wins)) : 0;
+        out[k] = { bestWave, wins };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveMapRecords(records: MapRecords): void {
+  try {
+    window.localStorage.setItem(RECORDS_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // Ignore storage errors in private/sandboxed environments
+  }
+}
+
+const mapRecords: MapRecords = loadMapRecords();
+let matchRecordSaved = false;
+let isNewRecordThisMatch = false;
+
+function renderModalRecord(showNewBadge: boolean): void {
+  const rec = mapRecords[currentMap.id];
+  if (!rec || rec.bestWave <= 0) {
+    modalRecordEl.classList.add('hidden');
+    return;
+  }
+  modalRecordEl.innerHTML = '';
+  const text = document.createElement('span');
+  text.textContent = `最佳 第${rec.bestWave}波 · ${rec.wins}胜`;
+  modalRecordEl.appendChild(text);
+  if (showNewBadge && isNewRecordThisMatch) {
+    const badge = document.createElement('span');
+    badge.className = 'record-new-tag';
+    badge.textContent = '新纪录!';
+    modalRecordEl.appendChild(badge);
+  }
+  modalRecordEl.classList.remove('hidden');
+}
 
 const renderer = new GameRenderer(canvas);
 let currentMap: MapDef = MAP_HULAOGUAN;
@@ -420,7 +482,9 @@ function openBrushPicker(loc: DragLocation, options: BrushOption[]): void {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'brush-opt';
+    const isPeasantOpt = opt.value === '农';
     if (isHeroChar) btn.classList.add('is-hero-char');
+    if (isPeasantOpt) btn.classList.add('is-peasant');
     if (opt.fuseRarity === 'gold') btn.classList.add('fuse-gold');
     else if (opt.fuseRarity === 'purple') btn.classList.add('fuse-purple');
 
@@ -433,6 +497,11 @@ function openBrushPicker(loc: DragLocation, options: BrushOption[]): void {
       const tag = document.createElement('span');
       tag.className = 'brush-opt-tag';
       tag.textContent = `合·${opt.fuseName}`;
+      btn.appendChild(tag);
+    } else if (isPeasantOpt) {
+      const tag = document.createElement('span');
+      tag.className = 'brush-opt-tag';
+      tag.textContent = '产粮';
       btn.appendChild(tag);
     }
 
@@ -979,12 +1048,24 @@ function updateHud(): void {
       clearActiveTool();
       showModalMainView();
       const win = state.winner === 'bottom';
+      const reachedWave = Math.max(1, state.wave);
+      if (!matchRecordSaved) {
+        matchRecordSaved = true;
+        const prev = mapRecords[currentMap.id] ?? { bestWave: 0, wins: 0 };
+        isNewRecordThisMatch = reachedWave > prev.bestWave;
+        mapRecords[currentMap.id] = {
+          bestWave: Math.max(prev.bestWave, reachedWave),
+          wins: prev.wins + (win ? 1 : 0),
+        };
+        saveMapRecords(mapRecords);
+      }
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.remove('hidden', 'win', 'lose');
       modalBadgeEl.classList.add(win ? 'win' : 'lose');
       modalBadgeEl.textContent = win ? '胜' : '败';
       modalTitleEl.textContent = win ? '大捷！护住阿斗' : '阿斗失守';
-      modalSubEl.textContent = `战至第 ${Math.max(1, state.wave)} 波`;
+      modalSubEl.textContent = `战至第 ${reachedWave} 波`;
+      renderModalRecord(true);
       statKillsEl.textContent = String(state.stats.kills.bottom);
       statHeroesEl.textContent = String(state.stats.heroesFused.bottom);
       statBossesEl.textContent = String(state.stats.bossesSlain.bottom);
@@ -1002,11 +1083,13 @@ function updateHud(): void {
       modalControlsHintEl.classList.remove('hidden');
       modalTitleEl.textContent = '已暂停';
       modalSubEl.textContent = `${state.mapName} · 第 ${Math.max(1, state.wave)} 波`;
+      renderModalRecord(false);
       resumeBtn.classList.remove('hidden');
       recipesBtn.classList.remove('hidden');
     } else {
       showModalMainView();
       overlayEl.classList.add('hidden');
+      modalRecordEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
       modalControlsHintEl.classList.add('hidden');
     }
@@ -1226,6 +1309,8 @@ function resetGame(): void {
   cancelActiveDrag();
   clearActiveTool();
   lastBenchTap = null;
+  matchRecordSaved = false;
+  isNewRecordThisMatch = false;
   const prevSpeed = state.speedMult;
   state = createGameState(currentMap);
   setSpeedMult(state, prevSpeed);

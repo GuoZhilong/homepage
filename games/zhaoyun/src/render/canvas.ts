@@ -13,7 +13,7 @@ import {
   getCell,
   previewDrop,
 } from '../core/engine';
-import { getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
+import { countRoadCoverage, getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
 import type {
   BenchItem,
   BossTrait,
@@ -562,7 +562,7 @@ export class GameRenderer {
     this.drawIntimidateEdgeCue(ctx, state);
     this.drawCornerDangerGlyphs(ctx, state, map);
     this.drawCenterDivider(ctx, L);
-    this.drawRangeIndicator(ctx, state, drag, selected, 'under');
+    this.drawRangeIndicator(ctx, state, drag, selected, 'under', map);
     this.drawUnitsAndHeroes(ctx, state, drag, selected, mergeSource);
     this.drawInkSpillOverlay(ctx, state);
     if (effectiveTool && !drag) {
@@ -573,7 +573,7 @@ export class GameRenderer {
     this.drawAdouUnits(ctx, state, map);
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
-    this.drawRangeIndicator(ctx, state, drag, selected, 'outline');
+    this.drawRangeIndicator(ctx, state, drag, selected, 'outline', map);
     this.drawBench(ctx, state, drag, effectiveTool, selected, mergeSource);
     this.drawRecruitArcs(ctx, state);
     this.drawDragGuides(ctx, state, drag);
@@ -2727,14 +2727,16 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     state: GameState,
     drag: DragVisualState | null,
-    selected: SelectedBoardUnit | null,
+    selected: SelectedUnit | null,
     layer: 'under' | 'outline',
+    map: MapDef = MAP_HULAOGUAN,
   ): void {
     const L = this.layout;
     const cs = L.cellSize;
     let centerCellX: number | null = null;
     let centerCellY: number | null = null;
     let radiusCells = 0;
+    let dragHoverRow: number | null = null;
 
     if (drag && drag.hover?.zone === 'board') {
       const p = previewDrop(state, 'bottom', drag.from, drag.hover);
@@ -2743,6 +2745,7 @@ export class GameRenderer {
           centerCellX = drag.hover.c + 0.5;
           centerCellY = drag.hover.r + 0.5;
           radiusCells = SOLDIER_STATS[drag.item.kind].range;
+          dragHoverRow = drag.hover.r;
         } else if (drag.item.type === 'heroChar' && p.fuseName) {
           const recipe = getHeroRecipe(p.fuseName);
           if (recipe) {
@@ -2757,6 +2760,7 @@ export class GameRenderer {
             centerCellX = partner ? partner.minC + 1 : drag.hover.c + 0.5;
             centerCellY = drag.hover.r + 0.5;
             radiusCells = recipe.range;
+            dragHoverRow = drag.hover.r;
           }
         }
       }
@@ -2796,6 +2800,31 @@ export class GameRenderer {
       ctx.beginPath();
       ctx.arc(cx, cy, rPx, 0, Math.PI * 2);
       ctx.stroke();
+
+      // Sleek compact road-coverage pill (覆N格, frame 451) above hovered cell while dragging a combat unit
+      if (drag && dragHoverRow !== null) {
+        const cov = countRoadCoverage(map, 'bottom', centerCellX, centerCellY, radiusCells);
+        const label = `覆${cov}格`;
+        const isHigh = cov >= 5;
+        ctx.font = '800 11.5px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+        const w = Math.max(46, ctx.measureText(label).width + 14);
+        const h = 20;
+        const px = Math.max(8, Math.min(L.width - w - 8, cx - w / 2));
+        const py = Math.max(L.board.y + 4, L.board.y + dragHoverRow * cs - h - 5);
+
+        ctx.fillStyle = 'rgba(26, 24, 22, 0.9)';
+        ctx.strokeStyle = isHigh ? '#f2b824' : 'rgba(232, 224, 198, 0.55)';
+        ctx.lineWidth = isHigh ? 1.5 : 1.1;
+        ctx.beginPath();
+        ctx.roundRect(px, py, w, h, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isHigh ? '#ffe27a' : '#f7f3e4';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, px + w / 2, py + h / 2 + 0.5);
+      }
     }
     ctx.restore();
   }
