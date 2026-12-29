@@ -1077,6 +1077,12 @@ export function drawAdouGoal(
   ctx.ellipse(0, size * 0.36 + runningBob * 0.45, size * 0.24, size * 0.075, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Snappy comic white-with-ink-outline impact starburst behind 斗 on enemy collision (frames 326 & 348)
+  if (hitFlash > 0.25) {
+    const burstProgress = 1 - Math.min(1, (hitFlash - 0.25) / 0.75);
+    drawHitStarburst(ctx, 0, size * 0.08, size * 0.46, burstProgress, 3);
+  }
+
   // Bold 斗 calligraphy (seated at +size*0.12 for snug crown & hearts headroom)
   ctx.save();
   if (isRunning) {

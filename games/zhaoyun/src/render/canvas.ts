@@ -552,6 +552,7 @@ export class GameRenderer {
 
     this.drawBoardCells(ctx, state, map, drag);
     this.drawRoadTraps(ctx, state, map);
+    this.drawStuckArrows(ctx, state);
     this.drawIntimidateEdgeCue(ctx, state);
     this.drawCornerDangerGlyphs(ctx, state, map);
     this.drawCenterDivider(ctx, L);
@@ -933,6 +934,60 @@ export class GameRenderer {
         ctx.fill();
         ctx.stroke();
       }
+
+      ctx.restore();
+    }
+  }
+
+  /** Feathered ink arrows briefly embedded in the road after bow shots (frames 451 & 326) */
+  private drawStuckArrows(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const L = this.layout;
+    const cs = L.cellSize;
+
+    for (const fx of state.effects) {
+      if (fx.kind !== 'stuckArrow') continue;
+      const t = 1 - fx.life / Math.max(0.001, fx.maxLife);
+      const alpha = t <= 0.7 ? 0.9 : 0.9 * Math.max(0, 1 - (t - 0.7) / 0.3);
+      if (alpha <= 0.02) continue;
+
+      const sp = cellToScreen(L, fx.x, fx.y);
+      const isFire = fx.color === '#ea580c';
+      const quiver = t < 0.12 ? Math.sin(t * 95) * (1 - t / 0.12) * 0.16 : 0;
+      const shaftLen = cs * 0.27;
+
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.globalAlpha = alpha;
+
+      // Subtle elliptical puncture / ground shadow dot at embedded tip
+      ctx.fillStyle = 'rgba(24, 22, 20, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(0, 1.2, 2.8, 1.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Angled embedded shaft + crisp V fletching (tip anchored at 0,0)
+      ctx.rotate((fx.angle || 0) + quiver);
+      ctx.strokeStyle = isFire ? '#c2410c' : '#181614';
+      ctx.lineWidth = 1.7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-shaftLen, 0);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+
+      // Crisp feathered V-fletching at tail
+      ctx.strokeStyle = isFire ? '#f59e0b' : '#262422';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(-shaftLen + 3.2, 0);
+      ctx.lineTo(-shaftLen - 2.6, -3.4);
+      ctx.moveTo(-shaftLen + 3.2, 0);
+      ctx.lineTo(-shaftLen - 2.6, 3.4);
+      ctx.moveTo(-shaftLen + 6.2, 0);
+      ctx.lineTo(-shaftLen + 1.0, -2.8);
+      ctx.moveTo(-shaftLen + 6.2, 0);
+      ctx.lineTo(-shaftLen + 1.0, 2.8);
+      ctx.stroke();
 
       ctx.restore();
     }
@@ -1774,7 +1829,15 @@ export class GameRenderer {
 
     for (const e of state.enemies) {
       const p = samplePath(map, e.side, e.pathDist);
+      const pNext = samplePath(map, e.side, e.pathDist + 0.15);
       const sp = cellToScreen(L, p.x, p.y);
+      const tdx = pNext.x - p.x;
+      const tdy = pNext.y - p.y;
+      const tlen = Math.hypot(tdx, tdy);
+      const lanePx = e.isBoss ? 0 : Math.max(-0.11, Math.min(0.11, e.laneOffset || 0)) * cs;
+      const laneOffX = tlen > 1e-4 ? (-tdy / tlen) * lanePx : 0;
+      const laneOffY = tlen > 1e-4 ? (tdx / tlen) * lanePx : 0;
+
       const stunned = e.stunTimer > 0;
       const trappedInPit =
         stunned &&
@@ -1806,13 +1869,17 @@ export class GameRenderer {
       const emergeScale = 0.72 + 0.28 * emergeT;
       const emergeAlpha = 0.25 + 0.75 * emergeT;
 
-      // Clamp wide Bosses comfortably inside board horizontal edges so 2-char names never clip on c=0 / c=7
+      // Clamp wide Bosses comfortably inside board horizontal edges; keep staggered 兵 safely inside road tile
       const drawX = e.isBoss
         ? Math.max(L.board.x + cs * 0.68, Math.min(L.board.x + L.board.w - cs * 0.68, sp.x))
-        : sp.x;
+        : Math.max(
+            L.board.x + cs * 0.34,
+            Math.min(L.board.x + L.board.w - cs * 0.34, sp.x + laneOffX),
+          );
+      const drawY = e.isBoss ? sp.y : sp.y + laneOffY;
 
       ctx.save();
-      ctx.translate(drawX + rx + stunJitter, sp.y + ry + pitSinkY);
+      ctx.translate(drawX + rx + stunJitter, drawY + ry + pitSinkY);
       ctx.globalAlpha = emergeAlpha;
       if (emergeScale < 0.999) {
         ctx.scale(emergeScale, emergeScale);
@@ -1921,6 +1988,40 @@ export class GameRenderer {
         ctx.fillText(e.char, 0, 2);
       }
       ctx.restore();
+
+      // Wave 4+ Elite 兵 comic jagged ink zig-zag battle crackles (^^^, matching frame 319)
+      if (e.isElite && !e.isBoss) {
+        const twitch = Math.sin(state.time * 18 + e.id * 1.7) * 1.1;
+        ctx.save();
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = 1.35;
+        ctx.lineJoin = 'miter';
+        ctx.lineCap = 'round';
+        // Upper-left jagged comic zig-zag (^^^)
+        ctx.save();
+        ctx.translate(-cs * 0.29, -bob - cs * 0.17 + twitch * 0.5);
+        ctx.rotate(-0.42 + twitch * 0.04);
+        ctx.beginPath();
+        ctx.moveTo(-5.5, 2.2);
+        ctx.lineTo(-2.6, -2.5);
+        ctx.lineTo(0, 1.8);
+        ctx.lineTo(2.8, -2.4);
+        ctx.lineTo(5.5, 2.0);
+        ctx.stroke();
+        ctx.restore();
+        // Subtle right-shoulder accent tick
+        ctx.save();
+        ctx.translate(cs * 0.27, -bob - cs * 0.12 - twitch * 0.4);
+        ctx.rotate(0.45 - twitch * 0.04);
+        ctx.strokeStyle = 'rgba(180, 48, 32, 0.85)';
+        ctx.beginPath();
+        ctx.moveTo(-3.2, 1.5);
+        ctx.lineTo(0, -2.2);
+        ctx.lineTo(3.2, 1.5);
+        ctx.stroke();
+        ctx.restore();
+        ctx.restore();
+      }
 
       // Status cues (frost / burn / stun)
       if (e.slowTimer > 0) {
@@ -2162,6 +2263,7 @@ export class GameRenderer {
     const cs = L.cellSize;
 
     for (const fx of state.effects) {
+      if (fx.kind === 'stuckArrow') continue;
       const t = 1 - fx.life / Math.max(0.001, fx.maxLife);
       const alpha = Math.max(0, fx.life / Math.max(0.001, fx.maxLife));
       const sp = cellToScreen(L, fx.x, fx.y);
