@@ -16,6 +16,7 @@
           <span class="bun-dot"></span>
           <span id="bun-count">20</span>
         </div>
+        <div id="active-relics-strip" class="active-relics-strip hidden" aria-label="已生效随身宝物"></div>
       </div>
       <div class="hud-center">
         <div id="map-name" class="map-name">虎牢关</div>
@@ -335,17 +336,50 @@
           <div id="lobby-map-cards" class="lobby-map-cards" role="radiogroup" aria-label="选择出征战场"></div>
         </div>
 
+        <div class="lobby-relic-section" aria-label="随身宝物栏">
+          <div class="lobby-section-head">
+            <span class="lobby-section-title">随身宝物 <span id="lobby-relic-count" class="lobby-relic-count">0/3</span></span>
+            <span class="lobby-section-tip">点击进店选购或换装</span>
+          </div>
+          <div id="lobby-relic-slots" class="lobby-relic-slots"></div>
+        </div>
+
         <div class="lobby-actions">
           <button id="lobby-play-btn" class="lobby-play-btn" type="button">
             <span class="lobby-play-title">出征作战</span>
           </button>
           <div class="lobby-util-row">
+            <button id="lobby-merchant-btn" class="lobby-util-btn merchant-entry" type="button">
+              <span>神秘商人</span>
+              <span id="lobby-merchant-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
+            </button>
             <button id="lobby-guide-btn" class="lobby-util-btn" type="button">玩法指南</button>
-            <button id="lobby-recipes-btn" class="lobby-util-btn" type="button">武将配方 (12将)</button>
+            <button id="lobby-recipes-btn" class="lobby-util-btn" type="button">武将配方</button>
           </div>
         </div>
       </div>
     </section>
+
+    <div id="merchant-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="神秘商人宝物铺">
+      <div class="modal merchant-modal-box">
+        <div class="recipes-head merchant-head">
+          <div>
+            <h3 class="recipes-title">神秘商人 · 行脚货郎</h3>
+            <div class="merchant-quote">「游历九州奇珍，助将军护主破敌」</div>
+          </div>
+          <button id="merchant-close-btn" class="recipes-back-btn" type="button">关闭</button>
+        </div>
+        <div class="merchant-status-row">
+          <div class="lobby-stat-chip gold">
+            <span class="coin-dot" aria-hidden="true">金</span>
+            <span id="merchant-gold">80</span>
+          </div>
+          <span id="merchant-slots-count" class="merchant-slots-count">已装备 0/3</span>
+        </div>
+        <div id="merchant-toast" class="merchant-toast hidden" role="status" aria-live="polite"></div>
+        <div id="merchant-list" class="merchant-list"></div>
+      </div>
+    </div>
 
     <div id="guide-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="玩法指南">
       <div class="modal guide-modal-box">
@@ -418,6 +452,7 @@
                 <span class="coin-dot sm" aria-hidden="true">金</span>
                 <span id="settlement-gold">+0</span>
                 <span class="settlement-unit">金币</span>
+                <span id="settlement-gold-bonus" class="settlement-gold-bonus hidden"></span>
               </div>
               <div class="settlement-reward-chip merit">
                 <span class="merit-dot sm" aria-hidden="true">勋</span>
@@ -440,6 +475,10 @@
           <div class="modal-actions">
             <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
             <button id="recipes-btn" class="modal-btn secondary" type="button">武将配方 (12将)</button>
+            <button id="settlement-merchant-btn" class="modal-btn secondary merchant-entry hidden" type="button">
+              <span>神秘商人</span>
+              <span id="settlement-merchant-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
+            </button>
             <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
             <button id="lobby-return-btn" class="modal-btn lobby-return-btn" type="button">返回大厅</button>
           </div>

@@ -1,6 +1,9 @@
 import { ALL_MAPS, type MapDef } from '../core/maps';
 import {
+  canAffordAnyUnownedRelic,
   getRankProgress,
+  getRelicById,
+  MAX_EQUIPPED_RELICS,
   type MatchSettlement,
   type PlayerProfile,
 } from '../meta/index';
@@ -14,6 +17,7 @@ const MAP_TERRAIN_HINTS: Record<string, string> = {
 export interface LobbyCallbacks {
   onSelectMap: (map: MapDef) => void;
   onStartBattle: () => void;
+  onOpenMerchant: () => void;
   onOpenRecipes: () => void;
   onOpenGuide: () => void;
   onCloseGuide: () => void;
@@ -39,7 +43,11 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const goldEl = document.getElementById('lobby-gold') as HTMLElement;
   const winsEl = document.getElementById('lobby-wins') as HTMLElement;
   const mapCardsEl = document.getElementById('lobby-map-cards') as HTMLElement;
+  const relicCountEl = document.getElementById('lobby-relic-count') as HTMLElement;
+  const relicSlotsEl = document.getElementById('lobby-relic-slots') as HTMLElement;
   const playBtn = document.getElementById('lobby-play-btn') as HTMLButtonElement;
+  const merchantBtn = document.getElementById('lobby-merchant-btn') as HTMLButtonElement;
+  const merchantDotEl = document.getElementById('lobby-merchant-dot') as HTMLElement;
   const guideBtn = document.getElementById('lobby-guide-btn') as HTMLButtonElement;
   const recipesBtn = document.getElementById('lobby-recipes-btn') as HTMLButtonElement;
 
@@ -50,6 +58,7 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const settlementEl = document.getElementById('modal-settlement') as HTMLElement;
   const settlementRankUpEl = document.getElementById('settlement-rankup') as HTMLElement;
   const settlementGoldEl = document.getElementById('settlement-gold') as HTMLElement;
+  const settlementGoldBonusEl = document.getElementById('settlement-gold-bonus') as HTMLElement;
   const settlementMeritEl = document.getElementById('settlement-merit') as HTMLElement;
   const settlementRankBadgeEl = document.getElementById('settlement-rank-badge') as HTMLElement;
   const settlementRankFillEl = document.getElementById('settlement-rank-fill') as HTMLElement;
@@ -71,6 +80,10 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
 
   playBtn.addEventListener('click', () => {
     callbacks.onStartBattle();
+  });
+
+  merchantBtn.addEventListener('click', () => {
+    callbacks.onOpenMerchant();
   });
 
   guideBtn.addEventListener('click', () => {
@@ -158,6 +171,43 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
       });
       mapCardsEl.appendChild(card);
     }
+
+    // Active Relics 3-slot loadout bar (随身宝物 X/3)
+    relicCountEl.textContent = `${profile.equippedRelics.length}/${MAX_EQUIPPED_RELICS}`;
+    relicSlotsEl.innerHTML = '';
+    for (let i = 0; i < MAX_EQUIPPED_RELICS; i++) {
+      const relicId = profile.equippedRelics[i];
+      const relic = relicId ? getRelicById(relicId) : undefined;
+      const slot = document.createElement('button');
+      slot.type = 'button';
+      slot.className = relic ? `lobby-relic-slot filled rarity-${relic.rarity}` : 'lobby-relic-slot empty';
+      slot.setAttribute('aria-label', relic ? `已装备 ${relic.name}，点击前往神秘商人` : '空宝物槽，点击前往神秘商人');
+
+      if (relic) {
+        const seal = document.createElement('span');
+        seal.className = `lobby-relic-glyph rarity-${relic.rarity}`;
+        seal.style.borderColor = relic.accent;
+        seal.textContent = relic.glyph;
+
+        const name = document.createElement('span');
+        name.className = 'lobby-relic-name';
+        name.textContent = relic.name;
+
+        slot.append(seal, name);
+      } else {
+        const emptyLabel = document.createElement('span');
+        emptyLabel.className = 'lobby-relic-empty-text';
+        emptyLabel.textContent = '+ 宝物';
+        slot.appendChild(emptyLabel);
+      }
+
+      slot.addEventListener('click', () => {
+        callbacks.onOpenMerchant();
+      });
+      relicSlotsEl.appendChild(slot);
+    }
+
+    merchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
   }
 
   function renderSettlement(settlement: MatchSettlement | null): void {
@@ -167,6 +217,12 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     }
 
     settlementGoldEl.textContent = `+${settlement.goldEarned}`;
+    if (settlement.relicGoldBonus && settlement.relicGoldBonus > 0) {
+      settlementGoldBonusEl.textContent = `(含摸金+${settlement.relicGoldBonus})`;
+      settlementGoldBonusEl.classList.remove('hidden');
+    } else {
+      settlementGoldBonusEl.classList.add('hidden');
+    }
     settlementMeritEl.textContent = `+${settlement.meritEarned}`;
     settlementRankUpEl.classList.toggle('hidden', !settlement.rankUp);
 

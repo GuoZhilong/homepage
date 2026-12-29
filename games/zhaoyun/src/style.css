@@ -66,8 +66,54 @@ body {
 
 .hud-left {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: flex-start;
+  gap: 3px;
+  pointer-events: none;
+}
+
+/* Compact in-match active relic ink-seal strip tucked cleanly beneath top-left bun pill */
+.active-relics-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 2px;
+  pointer-events: auto;
+}
+
+.active-relic-chip {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1.5px solid #181614;
+  background: linear-gradient(180deg, #faf6ea 0%, #e5dec9 100%);
+  color: #181614;
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.08s ease;
+}
+
+.active-relic-chip:active {
+  transform: scale(0.9);
+}
+
+.active-relic-chip.rarity-rare {
+  background: linear-gradient(180deg, #f1eaff 0%, #dacbfa 100%);
+  color: #4f258a;
+}
+
+.active-relic-chip.rarity-epic {
+  background: linear-gradient(180deg, #fff2c6 0%, #f5cb62 100%);
+  color: #7c2410;
 }
 
 .hud-right {
@@ -1465,6 +1511,13 @@ body {
   color: #6b6154;
 }
 
+.settlement-gold-bonus {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #9e5608;
+  white-space: nowrap;
+}
+
 .coin-dot,
 .merit-dot {
   width: 17px;
@@ -1892,27 +1945,349 @@ body {
 
 .lobby-util-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 9px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
 }
 
 .lobby-util-btn {
+  position: relative;
   touch-action: manipulation;
-  padding: 9px 10px;
+  padding: 8px 6px;
   border-radius: 7px;
   border: 2px solid #1e1c1a;
   background: linear-gradient(180deg, #e7e2d3 0%, #d5d9cf 100%);
   box-shadow: 0 2.5px 0 #1e1c1a;
   color: #1e1c1a;
   font-family: inherit;
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 900;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
   transition: transform 0.08s ease, filter 0.12s ease;
 }
 
 .lobby-util-btn:active {
   transform: translateY(1.5px) scale(0.97);
+}
+
+.merchant-entry {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.merchant-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d93829;
+  border: 1px solid #fff8ea;
+  box-shadow: 0 0 5px rgba(217, 56, 41, 0.72);
+  flex-shrink: 0;
+}
+
+/* ---------- Lobby Active Relics 3-Slot Bar (随身宝物 0/3) ---------- */
+.lobby-relic-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lobby-relic-count {
+  font-family: sans-serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #7c5634;
+}
+
+.lobby-relic-slots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.lobby-relic-slot {
+  touch-action: manipulation;
+  height: 36px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-family: inherit;
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.lobby-relic-slot:active {
+  transform: scale(0.96);
+}
+
+.lobby-relic-slot.empty {
+  border: 1.8px dashed rgba(30, 28, 26, 0.42);
+  background: rgba(236, 232, 220, 0.65);
+}
+
+.lobby-relic-empty-text {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #7b7264;
+}
+
+.lobby-relic-slot.filled {
+  border: 1.8px solid #1e1c1a;
+  background: linear-gradient(180deg, #faf8f1 0%, #ebe5d3 100%);
+  box-shadow: 0 2px 0 #1e1c1a;
+}
+
+.lobby-relic-slot.filled.rarity-rare {
+  background: linear-gradient(180deg, #f6f0ff 0%, #e5daf9 100%);
+}
+
+.lobby-relic-slot.filled.rarity-epic {
+  background: linear-gradient(180deg, #fff8e2 0%, #f5dfa8 100%);
+}
+
+.lobby-relic-glyph {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  border: 1.5px solid #1e1c1a;
+  background: #f6f4eb;
+  color: #181614;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lobby-relic-name {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  color: #1e1c1a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Mysterious Merchant Modal (神秘商人 · 行脚货郎) ---------- */
+#merchant-modal {
+  z-index: 22;
+}
+
+.merchant-modal-box {
+  width: 90%;
+  max-width: 368px;
+  max-height: 88%;
+  padding: 15px 14px 14px;
+  text-align: left;
+  overflow: hidden;
+}
+
+.merchant-head {
+  align-items: flex-start;
+  margin-bottom: 6px;
+}
+
+.merchant-quote {
+  margin-top: 2px;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #706658;
+}
+
+.merchant-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.merchant-slots-count {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #4f463c;
+  padding: 2px 9px;
+  border-radius: 10px;
+  border: 1.4px solid rgba(30, 28, 26, 0.35);
+  background: #e8e3d5;
+}
+
+.merchant-toast {
+  margin-bottom: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1.4px solid #35663e;
+  background: rgba(53, 102, 62, 0.14);
+  color: #214a28;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.merchant-toast.is-error {
+  border-color: #b91c1c;
+  background: rgba(185, 28, 28, 0.12);
+  color: #8f1d1d;
+}
+
+.merchant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  padding-right: 2px;
+  min-height: 0;
+  flex: 1;
+}
+
+.merchant-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 9px;
+  border-radius: 7px;
+  border: 1.6px solid rgba(30, 28, 26, 0.38);
+  background: #fbfaf4;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.merchant-card.equipped {
+  border-color: #1e1c1a;
+  background: linear-gradient(180deg, #fff9e8 0%, #f5e6be 100%);
+  box-shadow: inset 0 0 0 1.4px #d99026;
+}
+
+.merchant-seal {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2.2px solid #525954;
+  background: linear-gradient(180deg, #f7f4ea 0%, #e4dfd0 100%);
+  color: #181614;
+  font-size: 19px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+}
+
+.merchant-seal.rarity-rare {
+  background: linear-gradient(180deg, #f4edff 0%, #ddd0f7 100%);
+  color: #5a2ca0;
+}
+
+.merchant-seal.rarity-epic {
+  background: linear-gradient(180deg, #fff4cc 0%, #f6cc68 100%);
+  color: #8f2314;
+}
+
+.merchant-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+}
+
+.merchant-info-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.merchant-name {
+  font-size: 15px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1.1;
+}
+
+.merchant-rarity {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 9.5px;
+  font-weight: 900;
+  padding: 1px 4.5px;
+  border-radius: 3px;
+}
+
+.merchant-rarity.rarity-common {
+  background: rgba(82, 89, 84, 0.16);
+  color: #424a44;
+}
+
+.merchant-rarity.rarity-rare {
+  background: rgba(124, 58, 237, 0.16);
+  color: #5b21b6;
+}
+
+.merchant-rarity.rarity-epic {
+  background: rgba(200, 62, 43, 0.16);
+  color: #9e2214;
+}
+
+.merchant-desc {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #4d453b;
+}
+
+.merchant-action-btn {
+  touch-action: manipulation;
+  flex-shrink: 0;
+  min-width: 68px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1.8px solid #1e1c1a;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 2px 0 #1e1c1a;
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.merchant-action-btn:active {
+  transform: translateY(1.5px) scale(0.96);
+}
+
+.merchant-action-btn.buy {
+  background: linear-gradient(180deg, #ffe078 0%, #e09c20 100%);
+  color: #2b1a02;
+}
+
+.merchant-action-btn.buy.insufficient {
+  background: #d8dcd5;
+  color: #6f7570;
+  box-shadow: none;
+}
+
+.merchant-action-btn.equip {
+  background: linear-gradient(180deg, #e5e8df 0%, #cbd3c6 100%);
+  color: #1e1c1a;
+}
+
+.merchant-action-btn.equipped {
+  background: linear-gradient(180deg, #cf834d 0%, #a85c30 100%);
+  color: #fffaf0;
 }
 
 /* ---------- Scrollable Ink-Paper How-To-Play Guide Modal ---------- */
@@ -2143,6 +2518,16 @@ body {
     padding: 2px 6px 0;
   }
 
+  .hud-left {
+    gap: 2px;
+  }
+
+  .active-relic-chip {
+    width: 15px;
+    height: 15px;
+    font-size: 9px;
+  }
+
   .bun-pill {
     font-size: 13.5px;
     padding: 1.5px 10px 1.5px 3.5px;
@@ -2304,7 +2689,22 @@ body {
   }
 
   .lobby-util-btn {
-    padding: 7px 8px;
-    font-size: 13.5px;
+    padding: 7px 4px;
+    font-size: 12.5px;
+  }
+
+  .lobby-relic-slot {
+    height: 31px;
+    padding: 3px 4px;
+  }
+
+  .lobby-relic-glyph {
+    width: 18px;
+    height: 18px;
+    font-size: 10.5px;
+  }
+
+  .lobby-relic-name {
+    font-size: 10px;
   }
 }

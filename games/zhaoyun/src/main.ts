@@ -26,10 +26,14 @@ import { ALL_MAPS, getMapById, getPath, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import { HERO_RECIPES } from './core/units';
 import {
+  buyRelic,
+  canAffordAnyUnownedRelic,
+  getRelicById,
   loadProfile,
   markTutorialSeen,
   setSelectedMap,
   settleMatch,
+  toggleEquipRelic,
   type MatchSettlement,
   type PlayerProfile,
 } from './meta/index';
@@ -44,10 +48,12 @@ import {
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
 import { createLobbyController } from './ui/lobby';
+import { createMerchantController } from './ui/merchant';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const bunPillEl = document.getElementById('bun-pill') as HTMLElement;
 const bunCountEl = document.getElementById('bun-count')!;
+const activeRelicsStripEl = document.getElementById('active-relics-strip') as HTMLElement;
 const mapNameEl = document.getElementById('map-name')!;
 const waveLabelEl = document.getElementById('wave-label')!;
 const waveProgressWrapEl = document.getElementById('wave-progress-wrap') as HTMLElement;
@@ -125,6 +131,8 @@ const mapSelectorEl = document.getElementById('map-selector') as HTMLElement;
 const mapSelectorPillsEl = document.getElementById('map-selector-pills') as HTMLElement;
 const modalControlsHintEl = document.getElementById('modal-controls-hint') as HTMLElement;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
+const settlementMerchantBtn = document.getElementById('settlement-merchant-btn') as HTMLButtonElement;
+const settlementMerchantDotEl = document.getElementById('settlement-merchant-dot') as HTMLElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
 const lobbyReturnBtn = document.getElementById('lobby-return-btn') as HTMLButtonElement;
 
@@ -133,6 +141,34 @@ let appMode: 'lobby' | 'battle' = 'lobby';
 let recipesOpenedFromLobby = false;
 let matchSettled = false;
 let lastSettlement: MatchSettlement | null = null;
+let activeMatchRelics: string[] = [...profile.equippedRelics];
+
+function renderActiveRelicsStrip(relicIds: readonly string[]): void {
+  activeRelicsStripEl.innerHTML = '';
+  if (relicIds.length === 0) {
+    activeRelicsStripEl.classList.add('hidden');
+    return;
+  }
+  for (const id of relicIds) {
+    const relic = getRelicById(id);
+    if (!relic) continue;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `active-relic-chip rarity-${relic.rarity}`;
+    btn.style.borderColor = relic.accent;
+    btn.textContent = relic.glyph;
+    btn.title = `${relic.name}：${relic.shortEffect}`;
+    btn.setAttribute('aria-label', `${relic.name}：${relic.shortEffect}`);
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      sfx.unlock();
+      sfx.playUiClick(true);
+      state.toast = { text: `${relic.name}：${relic.shortEffect}`, timer: 2.2 };
+    });
+    activeRelicsStripEl.appendChild(btn);
+  }
+  activeRelicsStripEl.classList.remove('hidden');
+}
 
 function renderModalRecord(showNewBadge: boolean): void {
   const rec = profile.mapRecords[currentMap.id];
@@ -155,7 +191,7 @@ function renderModalRecord(showNewBadge: boolean): void {
 
 const renderer = new GameRenderer(canvas);
 let currentMap: MapDef = getMapById(profile.selectedMapId);
-let state: GameState = createGameState(currentMap);
+let state: GameState = createGameState(currentMap, { playerRelics: profile.equippedRelics });
 let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
 let toolDrag: ToolDragVisualState | null = null;
@@ -1085,6 +1121,8 @@ function updateHud(): void {
       modalControlsHintEl.classList.add('hidden');
       resumeBtn.classList.add('hidden');
       recipesBtn.classList.add('hidden');
+      settlementMerchantBtn.classList.remove('hidden');
+      settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
       restartBtn.textContent = '再来一局';
     } else if (state.paused) {
       cancelActiveDrag();
@@ -1101,6 +1139,7 @@ function updateHud(): void {
       renderModalRecord(false);
       resumeBtn.classList.remove('hidden');
       recipesBtn.classList.remove('hidden');
+      settlementMerchantBtn.classList.add('hidden');
       restartBtn.textContent = '重新开始';
     } else {
       showModalMainView();
@@ -1108,6 +1147,7 @@ function updateHud(): void {
       overlayEl.classList.add('hidden');
       modalRecordEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
+      settlementMerchantBtn.classList.add('hidden');
       modalControlsHintEl.classList.add('hidden');
     }
   }
@@ -1346,6 +1386,58 @@ function startBattleFromLobby(): void {
   updateHud();
 }
 
+const merchant = createMerchantController({
+  onBuy(relicId) {
+    sfx.unlock();
+    const res = buyRelic(profile, relicId);
+    if (!res.ok) {
+      sfx.playInvalid();
+      if (res.reason === 'insufficient_gold') {
+        merchant.showNotice('金币不足，再战一局积攒军饷！', true);
+      } else {
+        merchant.showNotice('无法购入该宝物', true);
+      }
+      return;
+    }
+    profile = res.profile;
+    const relic = getRelicById(relicId);
+    const equippedNow = profile.equippedRelics.includes(relicId);
+    sfx.playMerge(3);
+    merchant.sync(profile);
+    lobby.sync(profile);
+    settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+    if (relic) {
+      merchant.showNotice(
+        equippedNow ? `已购入并装备「${relic.name}」` : `已购入「${relic.name}」（宝物栏已满）`,
+      );
+    }
+  },
+  onToggleEquip(relicId) {
+    sfx.unlock();
+    const res = toggleEquipRelic(profile, relicId);
+    if (!res.ok) {
+      sfx.playInvalid();
+      if (res.reason === 'slots_full') {
+        merchant.showNotice('宝物栏已满(3/3)，请先卸下1件', true);
+      }
+      return;
+    }
+    profile = res.profile;
+    const relic = getRelicById(relicId);
+    sfx.playUiClick(res.equipped);
+    merchant.sync(profile);
+    lobby.sync(profile);
+    if (relic) {
+      merchant.showNotice(res.equipped ? `已装备「${relic.name}」` : `已卸下「${relic.name}」`);
+    }
+  },
+  onClose() {
+    sfx.playUiClick(false);
+    lobby.sync(profile);
+    settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+  },
+});
+
 const lobby = createLobbyController({
   onSelectMap(map) {
     sfx.unlock();
@@ -1362,6 +1454,11 @@ const lobby = createLobbyController({
   },
   onStartBattle() {
     startBattleFromLobby();
+  },
+  onOpenMerchant() {
+    sfx.unlock();
+    sfx.playUiClick(true);
+    merchant.open(profile);
   },
   onOpenRecipes() {
     sfx.unlock();
@@ -1393,8 +1490,10 @@ function resetGame(silent = false): void {
   matchSettled = false;
   lastSettlement = null;
   const prevSpeed = state.speedMult;
-  state = createGameState(currentMap);
+  activeMatchRelics = [...profile.equippedRelics];
+  state = createGameState(currentMap, { playerRelics: activeMatchRelics });
   setSpeedMult(state, prevSpeed);
+  renderActiveRelicsStrip(activeMatchRelics);
   selected = null;
   lastPlayerBuns = state.sides.bottom.buns;
   lastCouldAffordRecruit = state.sides.bottom.buns >= getRecruitCost(state.sides.bottom);
@@ -1850,6 +1949,12 @@ recipesBackBtn.addEventListener('click', () => {
   showModalMainView();
 });
 
+settlementMerchantBtn.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playUiClick(true);
+  merchant.open(profile);
+});
+
 restartBtn.addEventListener('click', () => {
   appMode = 'battle';
   lobby.hide();
@@ -1865,6 +1970,13 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     sfx.toggleMute();
     syncUtilityButtons();
+    return;
+  }
+
+  if (merchant.isOpen()) {
+    if (e.code === 'Escape') {
+      merchant.close();
+    }
     return;
   }
 
@@ -1932,6 +2044,7 @@ window.addEventListener('resize', () => {
 
 initMapSelector();
 initRecipesCompendium();
+renderActiveRelicsStrip(activeMatchRelics);
 lobby.sync(profile);
 lobby.show();
 syncUtilityButtons();
