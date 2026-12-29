@@ -947,9 +947,9 @@ function damageEnemy(
       y: p.y,
       angle: e.hitAngle,
       radius: e.isBoss ? 1.15 : 0.55,
-      color: e.isBoss ? '#991b1b' : '#181614',
-      life: 0.36,
-      maxLife: 0.36,
+      color: e.isBoss ? '#7f1d1d' : '#2c2f2d',
+      life: 0.55,
+      maxLife: 0.55,
     });
     emitSfx(state, { kind: 'enemyKill', side: e.side, isBoss: e.isBoss });
     if (e.isBoss) state.screenShake = Math.max(state.screenShake, 0.35);
@@ -1686,6 +1686,28 @@ function stepGameOnce(
           life: 0.24,
           maxLife: 0.24,
         });
+        const lanceTargets =
+          targets.length <= 6
+            ? targets
+            : [...targets].sort((a, b) => b.pathDist - a.pathDist).slice(0, 6);
+        for (const e of lanceTargets) {
+          const ep = enemyPos(map, e);
+          const dx = ep.x - ux;
+          const dy = ep.y - uy;
+          state.effects.push({
+            id: allocId(state),
+            kind: 'spearLunge',
+            x: ux,
+            y: uy,
+            x2: ep.x,
+            y2: ep.y,
+            angle: Math.atan2(dy, dx),
+            radius: Math.hypot(dx, dy),
+            color: '#181614',
+            life: 0.22,
+            maxLife: 0.22,
+          });
+        }
         emitSfx(state, { kind: 'attack', side: cell.owner, soldierKind: occ.kind, level: occ.level });
         for (const e of targets) {
           const ep = enemyPos(map, e);

@@ -35,7 +35,7 @@ import {
   stepGame,
   toggleSpeedMult,
 } from './engine';
-import { getPathLength, MAP_HULAOGUAN, rotate180 } from './maps';
+import { getPathLength, MAP_HULAOGUAN, rotate180, samplePath } from './maps';
 import type { Enemy, Side, SoldierItem } from './types';
 import {
   HERO_RECIPES,
@@ -440,7 +440,7 @@ describe('sleeping golden chars, valid hero fusion, hero weapons, and soldier at
       drainSfxEvents(state).some((e) => e.kind === 'attack' && e.side === 'bottom' && e.soldierKind === '骑'),
     ).toBe(true);
 
-    // 击杀小兵时仍保留 +1 包子飘字
+    // 击杀小兵时仍保留 +1 包子飘字，并生成 0.55s 深灰墨迹 inkSplatter
     const killState = createGameState(MAP_HULAOGUAN);
     killState.phase = 'battle';
     killState.wave = 1;
@@ -449,6 +449,53 @@ describe('sleeping golden chars, valid hero fusion, hero weapons, and soldier at
     killState.enemies.push(makeEnemy(killState, { hp: 2, maxHp: 2, pathDist: 2, reward: 1 }));
     stepGame(killState, 0.05, MAP_HULAOGUAN);
     expect(killState.texts.some((t) => t.isBun && t.text === '+1')).toBe(true);
+    const minionSplatter = killState.effects.find((fx) => fx.kind === 'inkSplatter');
+    expect(minionSplatter).toBeDefined();
+    expect(minionSplatter!.maxLife).toBeCloseTo(0.55, 5);
+    expect(minionSplatter!.color).toBe('#2c2f2d');
+
+    // 击杀 Boss 时生成 0.55s 深红墨迹 inkSplatter
+    const bossKillState = createGameState(MAP_HULAOGUAN);
+    bossKillState.phase = 'battle';
+    bossKillState.wave = 5;
+    bossKillState.waveTimer = 99;
+    placeSoldier(bossKillState, 1, 7, '刀', 1);
+    bossKillState.enemies.push(
+      makeEnemy(bossKillState, { hp: 2, maxHp: 2, pathDist: 2, isBoss: true, char: '张宝', reward: 10 }),
+    );
+    stepGame(bossKillState, 0.05, MAP_HULAOGUAN);
+    const bossSplatter = bossKillState.effects.find((fx) => fx.kind === 'inkSplatter');
+    expect(bossSplatter).toBeDefined();
+    expect(bossSplatter!.maxLife).toBeCloseTo(0.55, 5);
+    expect(bossSplatter!.color).toBe('#7f1d1d');
+
+    // 校验「骑」发射指向真实受击目标的 spearLunge（含 x2/y2），人群超过 6 只时仅对最前排 6 只发射枪影但仍伤害全部目标
+    const cavState = createGameState(MAP_HULAOGUAN);
+    cavState.phase = 'battle';
+    cavState.wave = 1;
+    cavState.waveTimer = 99;
+    placeSoldier(cavState, 1, 7, '骑', 1);
+    const dists = [2.0, 2.3, 2.6, 2.9, 3.2, 3.5, 3.8, 4.1]; // 均在 (1.5, 7.5) 半径 1.85 内
+    for (const d of dists) {
+      cavState.enemies.push(makeEnemy(cavState, { hp: 50, maxHp: 50, speed: 0, pathDist: d }));
+    }
+    stepGame(cavState, 0.05, MAP_HULAOGUAN);
+    expect(cavState.enemies.every((e) => e.hp < 50)).toBe(true);
+    expect(cavState.effects.some((fx) => fx.kind === 'cavalrySweep')).toBe(true);
+    const lances = cavState.effects.filter((fx) => fx.kind === 'spearLunge');
+    expect(lances.length).toBe(6);
+    const top6Positions = dists
+      .slice(-6)
+      .reverse()
+      .map((d) => samplePath(MAP_HULAOGUAN, 'bottom', d));
+    for (let i = 0; i < 6; i++) {
+      expect(lances[i].x).toBeCloseTo(1.5, 5);
+      expect(lances[i].y).toBeCloseTo(7.5, 5);
+      expect(lances[i].x2).toBeCloseTo(top6Positions[i].x, 5);
+      expect(lances[i].y2).toBeCloseTo(top6Positions[i].y, 5);
+      expect(lances[i].color).toBe('#181614');
+      expect(lances[i].maxLife).toBeCloseTo(0.22, 5);
+    }
 
     // 冷却期间依然保持 hasTarget=true 并平滑追踪目标角度
     const aimState = createGameState(MAP_HULAOGUAN);
