@@ -20,6 +20,7 @@ export type SfxEventKind =
   | 'heroSkill'
   | 'enemyKill'
   | 'bossSpawn'
+  | 'bossSkill'
   | 'adouHit'
   | 'brushUse'
   | 'talismanUse'
@@ -141,6 +142,8 @@ export interface Enemy {
   burnDps: number;
   burnTick: number;
   wobblePhase: number;
+  traitTimer?: number;
+  surgeTimer?: number;
 }
 
 export type ProjectileKind = 'arrow' | 'spear' | 'fireArrow' | 'crescent';
@@ -240,6 +243,7 @@ export interface SideState {
   talismanCharge: number; // 0..1 神兵符充能进度
   hasteTimer: number; // Liu Bei / Guan Ping buff
   hasteMult: number;
+  intimidateTimer: number; // Lv Bu warlord debuff (>0 reduces attack speed to 0.78x unless hasteTimer > 0)
   dangerPulse: number; // 0..1 when enemy near goal
   goalHitFlash: number; // 0..1
   speechBubble: { text: string; timer: number } | null;
@@ -263,6 +267,7 @@ export interface GameState {
   time: number;
   wave: number;
   waveTimer: number;
+  waveTotalCount: number;
   spawnQueue: SpawnEntry[];
   spawnElapsed: number;
   paused: boolean;
@@ -280,6 +285,11 @@ export interface GameState {
   toast: { text: string; timer: number } | null;
   banner: GameBanner | null;
   opponentNotice: { text: string; timer: number; maxTimer: number } | null;
+  stats: {
+    kills: Record<Side, number>;
+    heroesFused: Record<Side, number>;
+    bossesSlain: Record<Side, number>;
+  };
   screenShake: number;
 }
 

@@ -83,6 +83,13 @@ const BOSS_DEFS: readonly BossDef[] = [
   { name: '吕布', hpMult: 1.32, speedMult: 1.15, damage: 3, trait: 'warlord' },
 ];
 
+const BOSS_TRAIT_CD: Record<BossTrait, number> = {
+  mystic: 4.5,
+  tanky: 0,
+  brisk: 3.8,
+  warlord: 4.2,
+};
+
 const MAX_SFX_QUEUE = 96;
 
 /** 敌军刷出时的初始路径距离（避免重叠在木栅门格 (0,5)/(7,4) 之上） */
@@ -104,6 +111,7 @@ function createSideState(side: Side): SideState {
     talismanCharge: 0,
     hasteTimer: 0,
     hasteMult: 1,
+    intimidateTimer: 0,
     dangerPulse: 0,
     goalHitFlash: 0,
     speechBubble: { text: '护驾！护驾！', timer: 3.2 },
@@ -119,6 +127,7 @@ export function createGameState(map: MapDef = MAP_HULAOGUAN): GameState {
     time: 0,
     wave: 0,
     waveTimer: 0.7,
+    waveTotalCount: 0,
     spawnQueue: [],
     spawnElapsed: 0,
     paused: false,
@@ -139,6 +148,11 @@ export function createGameState(map: MapDef = MAP_HULAOGUAN): GameState {
     toast: null,
     banner: null,
     opponentNotice: null,
+    stats: {
+      kills: { top: 0, bottom: 0 },
+      heroesFused: { top: 0, bottom: 0 },
+      bossesSlain: { top: 0, bottom: 0 },
+    },
     screenShake: 0,
   };
 }
@@ -548,6 +562,7 @@ export function reconcileHeroFusions(state: GameState, side: Side, priority?: Gr
       skillFlash: res.rarity === 'gold' ? 1 : 0.7,
     };
     state.heroes.set(id, hero);
+    state.stats.heroesFused[side] += 1;
     a.occupant = { type: 'heroRef', heroId: id, half: 'left' };
     b.occupant = { type: 'heroRef', heroId: id, half: 'right' };
 
@@ -1035,8 +1050,34 @@ function startNextWave(state: GameState): void {
     }
   }
   state.spawnQueue = buildWaveEntries(state.wave);
+  state.waveTotalCount = state.spawnQueue.length;
   state.spawnElapsed = 0;
   state.waveTimer = WAVE_DURATION_SEC + (state.wave % 5 === 0 ? 5 : 0);
+}
+
+/** 计算当前波次平滑进度（0..1，开局阶段返回 0，战斗中融合出怪/清怪与波次倒计时） */
+export function getWaveProgress(state: GameState): number {
+  if (state.phase === 'opening' || state.wave <= 0) return 0;
+  const total = Math.max(1, state.waveTotalCount || waveEnemyCount(state.wave));
+  const remaining = state.spawnQueue.length;
+  const spawned = Math.max(0, total - remaining);
+  const bottomAlive = state.enemies.filter((e) => e.side === 'bottom' && e.hp > 0).length;
+  const cleared = Math.max(0, spawned - bottomAlive);
+
+  if (remaining > 0) {
+    const lastDelay = Math.max(0.01, state.spawnQueue[remaining - 1].delay);
+    const spawnFrac = Math.min(1, state.spawnElapsed / lastDelay);
+    return Math.max(0, Math.min(0.85, spawnFrac * 0.45 + (cleared / total) * 0.4));
+  }
+
+  if (state.enemies.length === 0) {
+    const clearFrac = 1 - Math.max(0, Math.min(WAVE_CLEAR_DELAY_SEC, state.waveTimer)) / WAVE_CLEAR_DELAY_SEC;
+    return Math.max(0.85, Math.min(1, 0.85 + clearFrac * 0.15));
+  }
+
+  const waveMax = WAVE_DURATION_SEC + (state.wave % 5 === 0 ? 5 : 0);
+  const timerFrac = 1 - Math.max(0, state.waveTimer) / waveMax;
+  return Math.max(0, Math.min(0.95, Math.max(0.45 + (cleared / total) * 0.4, timerFrac * 0.95)));
 }
 
 function spawnEnemyForSide(state: GameState, side: Side, entry: SpawnEntry): void {
@@ -1063,6 +1104,8 @@ function spawnEnemyForSide(state: GameState, side: Side, entry: SpawnEntry): voi
     burnDps: 0,
     burnTick: 0,
     wobblePhase: (state.nextId * 1.7) % (Math.PI * 2),
+    traitTimer: entry.isBoss && entry.bossTrait ? BOSS_TRAIT_CD[entry.bossTrait] : 0,
+    surgeTimer: 0,
   });
 }
 
@@ -1100,6 +1143,13 @@ function findFurthestEnemyInRange(
     }
   }
   return best;
+}
+
+function effectiveSideAspdMult(s: SideState): number {
+  if (s.intimidateTimer > 0 && s.hasteTimer <= 0) {
+    return s.hasteMult * 0.78;
+  }
+  return s.hasteMult;
 }
 
 function applyTeamHaste(s: SideState, mult: number, duration: number): void {
@@ -1178,7 +1228,11 @@ function damageEnemy(
   hitAngle?: number,
 ): boolean {
   if (e.hp <= 0) return false;
-  const dealt = Math.max(0.5, dmg);
+  let rawDmg = dmg;
+  if (!isBurn && e.isBoss && e.bossTrait === 'tanky') {
+    rawDmg *= 0.82;
+  }
+  const dealt = Math.max(0.5, rawDmg);
   e.hp -= dealt;
   e.hitFlash = isBurn ? Math.max(e.hitFlash, 0.35) : 1;
   e.recoil = isBurn ? Math.max(e.recoil, 0.25) : 1;
@@ -1203,6 +1257,8 @@ function damageEnemy(
     sideState.buns += e.reward;
     sideState.talismanCharge = Math.min(1, sideState.talismanCharge + 1 / TALISMAN_CHARGE_KILLS);
     sideState.brushCharge = Math.min(1, sideState.brushCharge + 1 / BRUSH_CHARGE_KILLS);
+    state.stats.kills[e.side] += 1;
+    if (e.isBoss) state.stats.bossesSlain[e.side] += 1;
     if (sourceHeroId !== undefined) {
       const h = state.heroes.get(sourceHeroId);
       if (h) grantHeroXp(state, h, HERO_KILL_XP);
@@ -1746,6 +1802,9 @@ function stepGameOnce(
       s.hasteTimer = Math.max(0, s.hasteTimer - dt);
       if (s.hasteTimer === 0) s.hasteMult = 1;
     }
+    if (s.intimidateTimer > 0) {
+      s.intimidateTimer = Math.max(0, s.intimidateTimer - dt);
+    }
     s.goalHitFlash = Math.max(0, s.goalHitFlash - dt * 2.5);
     if (s.speechBubble) {
       s.speechBubble.timer -= dt;
@@ -1832,6 +1891,7 @@ function stepGameOnce(
     e.recoil = Math.max(0, e.recoil - dt * 6);
     if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
     if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
+    if (e.surgeTimer && e.surgeTimer > 0) e.surgeTimer = Math.max(0, e.surgeTimer - dt);
     if (e.burnTimer > 0) {
       e.burnTimer = Math.max(0, e.burnTimer - dt);
       e.burnTick += dt;
@@ -1841,11 +1901,106 @@ function stepGameOnce(
         if (e.hp <= 0) continue;
       }
     }
+
+    // Boss 专属特质周期触发（妖术 / 疾驰 / 无双）
+    if (e.isBoss && e.bossTrait && e.bossTrait !== 'tanky') {
+      if (e.traitTimer === undefined) e.traitTimer = BOSS_TRAIT_CD[e.bossTrait];
+      e.traitTimer -= dt;
+      if (e.traitTimer <= 0) {
+        const bp = enemyPos(map, e);
+        if (e.bossTrait === 'mystic') {
+          e.traitTimer = BOSS_TRAIT_CD.mystic;
+          e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.06);
+          e.surgeTimer = Math.max(e.surgeTimer ?? 0, 1.4);
+          state.effects.push({
+            id: allocId(state),
+            kind: 'ring',
+            x: bp.x,
+            y: bp.y,
+            radius: 1.35,
+            color: '#c084fc',
+            life: 0.45,
+            maxLife: 0.45,
+          });
+          state.texts.push({
+            id: allocId(state),
+            x: bp.x,
+            y: bp.y - 0.35,
+            vy: -0.75,
+            text: '妖术!',
+            color: '#e9d5ff',
+            scale: 1.1,
+            life: 0.85,
+            maxLife: 0.85,
+          });
+          emitSfx(state, { kind: 'bossSkill', side: e.side, isBoss: true });
+        } else if (e.bossTrait === 'brisk') {
+          e.traitTimer = BOSS_TRAIT_CD.brisk;
+          e.surgeTimer = Math.max(e.surgeTimer ?? 0, 1.25);
+          state.effects.push({
+            id: allocId(state),
+            kind: 'dust',
+            x: bp.x,
+            y: bp.y,
+            radius: 1.0,
+            color: '#d8c9b0',
+            life: 0.42,
+            maxLife: 0.42,
+          });
+          state.texts.push({
+            id: allocId(state),
+            x: bp.x,
+            y: bp.y - 0.35,
+            vy: -0.75,
+            text: '疾驰!',
+            color: '#fde68a',
+            scale: 1.1,
+            life: 0.85,
+            maxLife: 0.85,
+          });
+          emitSfx(state, { kind: 'bossSkill', side: e.side, isBoss: true });
+        } else if (e.bossTrait === 'warlord') {
+          e.traitTimer = BOSS_TRAIT_CD.warlord;
+          state.sides[e.side].intimidateTimer = Math.max(state.sides[e.side].intimidateTimer, 1.8);
+          state.effects.push({
+            id: allocId(state),
+            kind: 'sonicWave',
+            x: bp.x,
+            y: bp.y,
+            radius: 2.3,
+            color: '#dc2626',
+            life: 0.5,
+            maxLife: 0.5,
+          });
+          state.texts.push({
+            id: allocId(state),
+            x: bp.x,
+            y: bp.y - 0.35,
+            vy: -0.75,
+            text: '无双!',
+            color: '#f87171',
+            scale: 1.2,
+            life: 0.9,
+            maxLife: 0.9,
+          });
+          emitSfx(state, { kind: 'bossSkill', side: e.side, isBoss: true });
+        }
+      }
+    }
+
     const stunned = e.stunTimer > 0;
     if (!stunned) {
       e.wobblePhase += dt * (e.isBoss ? 5 : 9);
     }
-    const spd = stunned ? 0 : e.speed * (e.slowTimer > 0 ? 0.55 : 1);
+    const surgeMult =
+      (e.surgeTimer ?? 0) > 0
+        ? e.bossTrait === 'brisk'
+          ? 1.45
+          : e.bossTrait === 'mystic'
+            ? 1.22
+            : 1
+        : 1;
+    const spd = stunned ? 0 : e.speed * (e.slowTimer > 0 ? 0.55 : 1) * surgeMult;
     e.pathDist += spd * dt;
     const maxLen = e.side === 'top' ? topLen : botLen;
     if (maxLen - e.pathDist <= 3.0) {
@@ -1921,7 +2076,7 @@ function stepGameOnce(
       const occ = cell.occupant;
       if (!occ || occ.type !== 'soldier') continue;
       occ.morph = Math.max(0, occ.morph - dt * 4.5);
-      const haste = state.sides[cell.owner].hasteMult;
+      const haste = effectiveSideAspdMult(state.sides[cell.owner]);
       occ.atkTimer -= dt * haste;
 
       const ux = c + 0.5;
@@ -2075,7 +2230,7 @@ function stepGameOnce(
   for (const h of state.heroes.values()) {
     h.morph = Math.max(0, h.morph - dt * 4);
     h.skillFlash = Math.max(0, h.skillFlash - dt * 1.8);
-    const haste = state.sides[h.side].hasteMult;
+    const haste = effectiveSideAspdMult(state.sides[h.side]);
     h.atkTimer -= dt * haste;
 
     const sideHasEnemy = h.side === 'top' ? hasTopEnemies : hasBotEnemies;

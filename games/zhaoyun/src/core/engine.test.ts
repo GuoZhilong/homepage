@@ -34,6 +34,7 @@ import {
   ENEMY_SPAWN_DIST,
   getBrushOptions,
   getRecruitCost,
+  getWaveProgress,
   moveItem,
   previewDrop,
   reconcileHeroFusions,
@@ -1046,5 +1047,175 @@ describe('active tools: 改字笔 (brush) & 神兵符 (divine talisman) + oppone
     expect(s2.heroes.size).toBe(1);
     expect(Array.from(s2.heroes.values())[0].name).toBe('赵云');
     expect(s2.opponentNotice?.text).toBe('敌方使用了改字笔');
+  });
+});
+
+describe('BossTrait mechanics, match stats, and getWaveProgress', () => {
+  it('applies tanky 18% reduction, mystic heal+surge, brisk sprint, and warlord intimidate (blocked by haste)', () => {
+    // 1. tanky（董卓/张梁）：非灼烧伤害减免 18%（×0.82）
+    const tankState = createGameState(MAP_HULAOGUAN);
+    tankState.phase = 'battle';
+    tankState.wave = 5;
+    tankState.waveTimer = 99;
+    placeSoldier(tankState, 1, 7, '刀', 1); // 攻击力 3.0
+    const tankBoss = makeEnemy(tankState, {
+      hp: 500,
+      maxHp: 500,
+      speed: 0,
+      pathDist: 2,
+      isBoss: true,
+      char: '董卓',
+      bossTrait: 'tanky',
+    });
+    tankState.enemies.push(tankBoss);
+    stepGame(tankState, 0.05, MAP_HULAOGUAN);
+    expect(500 - tankBoss.hp).toBeCloseTo(3.0 * 0.82, 5);
+
+    // 2. mystic（张宝/张角）：每 4.5s 回复 6% maxHp + surgeTimer=1.4 (1.22× 移速) + ring + bossSkill + 妖术!
+    const mysticState = createGameState(MAP_HULAOGUAN);
+    mysticState.phase = 'battle';
+    mysticState.wave = 5;
+    mysticState.waveTimer = 99;
+    const mysticBoss = makeEnemy(mysticState, {
+      hp: 400,
+      maxHp: 500,
+      speed: 1.0,
+      pathDist: 2,
+      isBoss: true,
+      char: '张宝',
+      bossTrait: 'mystic',
+      traitTimer: 0.01,
+    });
+    mysticState.enemies.push(mysticBoss);
+    drainSfxEvents(mysticState);
+    stepGame(mysticState, 0.05, MAP_HULAOGUAN);
+    expect(mysticBoss.hp).toBeCloseTo(430, 5);
+    expect(mysticBoss.surgeTimer).toBeCloseTo(1.4, 5);
+    expect(mysticBoss.pathDist).toBeCloseTo(2 + 1.0 * 1.22 * 0.05, 5);
+    expect(mysticState.effects.some((fx) => fx.kind === 'ring')).toBe(true);
+    expect(mysticState.texts.some((t) => t.text === '妖术!')).toBe(true);
+    expect(drainSfxEvents(mysticState).some((ev) => ev.kind === 'bossSkill' && ev.isBoss)).toBe(true);
+
+    // 3. brisk（华雄）：每 3.8s 激活 surgeTimer=1.25 (1.45× 移速) + dust + bossSkill + 疾驰!
+    const briskState = createGameState(MAP_HULAOGUAN);
+    briskState.phase = 'battle';
+    briskState.wave = 5;
+    briskState.waveTimer = 99;
+    const briskBoss = makeEnemy(briskState, {
+      hp: 500,
+      maxHp: 500,
+      speed: 1.0,
+      pathDist: 2,
+      isBoss: true,
+      char: '华雄',
+      bossTrait: 'brisk',
+      traitTimer: 0.01,
+    });
+    briskState.enemies.push(briskBoss);
+    drainSfxEvents(briskState);
+    stepGame(briskState, 0.05, MAP_HULAOGUAN);
+    expect(briskBoss.surgeTimer).toBeCloseTo(1.25, 5);
+    expect(briskBoss.pathDist).toBeCloseTo(2 + 1.0 * 1.45 * 0.05, 5);
+    expect(briskState.effects.some((fx) => fx.kind === 'dust')).toBe(true);
+    expect(briskState.texts.some((t) => t.text === '疾驰!')).toBe(true);
+    expect(drainSfxEvents(briskState).some((ev) => ev.kind === 'bossSkill' && ev.isBoss)).toBe(true);
+
+    // 4. warlord（吕布）：每 4.2s 释放 sonicWave + 无双! + 威慑 1.8s (攻速 ×0.78，受刘备加速保护)
+    const warlordState = createGameState(MAP_HULAOGUAN);
+    warlordState.phase = 'battle';
+    warlordState.wave = 5;
+    warlordState.waveTimer = 99;
+    placeSoldier(warlordState, 2, 6, '弓', 1);
+    const bow = warlordState.cells[6][2].occupant as SoldierItem;
+    bow.atkTimer = 2.0;
+    const lubu = makeEnemy(warlordState, {
+      hp: 800,
+      maxHp: 800,
+      speed: 0.5,
+      pathDist: 2,
+      isBoss: true,
+      char: '吕布',
+      bossTrait: 'warlord',
+      traitTimer: 0.01,
+    });
+    warlordState.enemies.push(lubu);
+    drainSfxEvents(warlordState);
+    stepGame(warlordState, 0.05, MAP_HULAOGUAN);
+    expect(warlordState.sides.bottom.intimidateTimer).toBeCloseTo(1.8, 5);
+    expect(warlordState.effects.some((fx) => fx.kind === 'sonicWave')).toBe(true);
+    expect(warlordState.texts.some((t) => t.text === '无双!')).toBe(true);
+    expect(drainSfxEvents(warlordState).some((ev) => ev.kind === 'bossSkill' && ev.isBoss)).toBe(true);
+    // 威慑期间塔攻速衰减为 0.78×
+    expect(bow.atkTimer).toBeCloseTo(2.0 - 0.05 * 0.78, 5);
+
+    // 刘备加速 (hasteTimer > 0) 抵御吕布威慑
+    warlordState.sides.bottom.hasteTimer = 2.0;
+    warlordState.sides.bottom.hasteMult = 1.3;
+    const prevTimer = bow.atkTimer;
+    stepGame(warlordState, 0.05, MAP_HULAOGUAN);
+    expect(bow.atkTimer).toBeCloseTo(prevTimer - 0.05 * 1.3, 5);
+  });
+
+  it('tracks kills, heroesFused, bossesSlain stats and computes smooth getWaveProgress', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    expect(getWaveProgress(state)).toBe(0);
+    expect(state.stats).toEqual({
+      kills: { top: 0, bottom: 0 },
+      heroesFused: { top: 0, bottom: 0 },
+      bossesSlain: { top: 0, bottom: 0 },
+    });
+
+    // 合将计数
+    spawnFusedHero(state, 'bottom', 2, 6, '赵', '云');
+    expect(state.stats.heroesFused.bottom).toBe(1);
+    expect(state.stats.heroesFused.top).toBe(0);
+
+    // 击杀普通兵与 Boss 计数
+    state.phase = 'battle';
+    state.sides.top.adouArrived = true;
+    state.sides.bottom.adouArrived = true;
+    state.waveTimer = 0.01;
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.wave).toBe(1);
+    expect(state.waveTotalCount).toBe(WAVE_1_ENEMY_COUNT);
+    const pStart = getWaveProgress(state);
+    expect(pStart).toBeGreaterThanOrEqual(0);
+    expect(pStart).toBeLessThan(0.5);
+
+    // 推进半波出怪，进度平滑上升
+    for (let i = 0; i < 100; i++) stepGame(state, 0.05, MAP_HULAOGUAN);
+    const pMid = getWaveProgress(state);
+    expect(pMid).toBeGreaterThan(pStart);
+    expect(pMid).toBeLessThanOrEqual(1);
+
+    // 击杀 1 只普通兵与 1 只 Boss，校验统计
+    const statState = createGameState(MAP_HULAOGUAN);
+    statState.phase = 'battle';
+    statState.wave = 5;
+    statState.waveTimer = 99;
+    placeSoldier(statState, 1, 7, '骑', 5);
+    statState.enemies.push(
+      makeEnemy(statState, { hp: 1, maxHp: 1, speed: 0, pathDist: 2, isBoss: false }),
+      makeEnemy(statState, {
+        hp: 1,
+        maxHp: 1,
+        speed: 0,
+        pathDist: 2.2,
+        isBoss: true,
+        char: '张宝',
+        bossTrait: 'mystic',
+      }),
+    );
+    stepGame(statState, 0.05, MAP_HULAOGUAN);
+    expect(statState.stats.kills.bottom).toBe(2);
+    expect(statState.stats.bossesSlain.bottom).toBe(1);
+
+    // 队列清空且敌军全灭时进度平滑趋近 1
+    statState.spawnQueue = [];
+    statState.waveTotalCount = 10;
+    statState.waveTimer = 0.4;
+    const pClear = getWaveProgress(statState);
+    expect(pClear).toBeGreaterThan(0.85);
+    expect(pClear).toBeLessThanOrEqual(1);
   });
 });
