@@ -1624,7 +1624,30 @@ function damageEnemy(
       maxLife: 0.55,
     });
     emitSfx(state, { kind: 'enemyKill', side: e.side, isBoss: e.isBoss });
-    if (e.isBoss) state.screenShake = Math.max(state.screenShake, 0.35);
+    if (e.isBoss) {
+      state.screenShake = Math.max(state.screenShake, 0.35);
+      state.effects.push({
+        id: allocId(state),
+        kind: 'ring',
+        x: p.x,
+        y: p.y,
+        radius: 1.9,
+        color: '#f2b824',
+        life: 0.55,
+        maxLife: 0.55,
+      });
+      if (e.side === 'bottom') {
+        state.banner = {
+          title: '斩将大捷',
+          sub: `击溃「${e.char}」+${e.reward}包子`,
+          color: '#f2b824',
+          timer: 1.55,
+          maxTimer: 1.55,
+          gx: p.x,
+          gy: p.y,
+        };
+      }
+    }
     return true;
   }
   return false;
@@ -2360,16 +2383,19 @@ function stepGameOnce(
       s.hearts = Math.max(0, s.hearts - e.damage);
       s.goalHitFlash = 1;
       const gp = samplePath(map, e.side, maxLen);
-      state.effects.push({
-        id: allocId(state),
-        kind: 'heartBreak',
-        x: gp.x,
-        y: gp.y - 0.35,
-        radius: 0.72,
-        color: '#d93829',
-        life: 0.5,
-        maxLife: 0.5,
-      });
+      const heartBreakCount = Math.max(1, lost);
+      for (let i = 0; i < heartBreakCount; i++) {
+        state.effects.push({
+          id: allocId(state),
+          kind: 'heartBreak',
+          x: gp.x + (i - (heartBreakCount - 1) / 2) * 0.28,
+          y: gp.y - 0.35 - (i % 2) * 0.12,
+          radius: 0.72,
+          color: '#d93829',
+          life: 0.5,
+          maxLife: 0.5,
+        });
+      }
       state.texts.push({
         id: allocId(state),
         x: gp.x,

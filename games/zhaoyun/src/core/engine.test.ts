@@ -591,6 +591,15 @@ describe('sleeping golden chars, valid hero fusion, hero weapons, and soldier at
     expect(bossSplatter).toBeDefined();
     expect(bossSplatter!.maxLife).toBeCloseTo(0.55, 5);
     expect(bossSplatter!.color).toBe('#7f1d1d');
+    const bossRing = bossKillState.effects.find(
+      (fx) => fx.kind === 'ring' && fx.color === '#f2b824',
+    );
+    expect(bossRing).toBeDefined();
+    expect(bossRing!.radius).toBeCloseTo(1.9, 5);
+    expect(bossRing!.maxLife).toBeCloseTo(0.55, 5);
+    expect(bossKillState.banner?.title).toBe('斩将大捷');
+    expect(bossKillState.banner?.sub).toBe('击溃「张宝」+10包子');
+    expect(bossKillState.banner?.color).toBe('#f2b824');
 
     // 校验「骑」发射指向真实受击目标的 spearLunge（含 x2/y2），人群超过 6 只时仅对最前排 6 只发射枪影但仍伤害全部目标
     const cavState = createGameState(MAP_HULAOGUAN);
@@ -1012,6 +1021,31 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
     expect(bang!.scale).toBeCloseTo(1.32, 5);
     expect(bang!.maxLife).toBeCloseTo(0.55, 5);
     expect(drainSfxEvents(state).some((ev) => ev.kind === 'adouHit' && ev.side === 'bottom')).toBe(true);
+
+    // 3 伤 Boss 突破阿斗时同时碎裂 3 颗横向扇开红心特效
+    const bossBreach = createGameState(MAP_HULAOGUAN);
+    bossBreach.phase = 'battle';
+    bossBreach.sides.bottom.adouArrived = true;
+    bossBreach.sides.top.adouArrived = true;
+    bossBreach.wave = 5;
+    bossBreach.waveTimer = 99;
+    bossBreach.enemies.push(
+      makeEnemy(bossBreach, {
+        hp: 200,
+        maxHp: 200,
+        speed: 1,
+        pathDist: maxLen - 0.01,
+        isBoss: true,
+        char: '吕布',
+        damage: 3,
+      }),
+    );
+    stepGame(bossBreach, 0.05, MAP_HULAOGUAN);
+    expect(bossBreach.sides.bottom.hearts).toBe(INITIAL_HEARTS - 3);
+    const breaks = bossBreach.effects.filter((fx) => fx.kind === 'heartBreak');
+    expect(breaks.length).toBe(3);
+    expect(breaks[0].x).toBeLessThan(breaks[1].x);
+    expect(breaks[1].x).toBeLessThan(breaks[2].x);
 
     // 完整模拟：AI 正常布阵，玩家不操作，最终 AI 获胜并触发 lose SFX
     const sim = createGameState(MAP_HULAOGUAN);
