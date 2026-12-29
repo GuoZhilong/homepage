@@ -1066,12 +1066,26 @@ export class GameRenderer {
     const w = cs * 2 - 4;
     const hPx = cs - 4;
     const pal = heroBorderColors(h.rarity);
+    const chargeReady = h.skillCharge >= 0.85;
+    const chargePulse = chargeReady ? 0.5 + 0.5 * Math.sin(state.time * 9.5) : 0;
 
     ctx.save();
+    // Subtle breathing outer halo when hero skill burst is imminent (interior stays 100% spotless)
+    if (chargeReady) {
+      ctx.save();
+      ctx.globalAlpha = 0.24 + chargePulse * 0.36;
+      ctx.strokeStyle = pal.outer;
+      ctx.lineWidth = 1.8 + chargePulse * 1.2;
+      ctx.beginPath();
+      ctx.roundRect(x - 2, y - 2, w + 4, hPx + 4, 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Bright ivory interior + neon outer glow
     ctx.fillStyle = pal.bg;
     ctx.shadowColor = pal.glow;
-    ctx.shadowBlur = h.skillFlash > 0 ? 18 : 11;
+    ctx.shadowBlur = h.skillFlash > 0 ? 18 : chargeReady ? 14 + chargePulse * 8 : 11;
     ctx.beginPath();
     ctx.roundRect(x, y, w, hPx, 3.5);
     ctx.fill();
@@ -1383,18 +1397,46 @@ export class GameRenderer {
         ctx.closePath();
         ctx.fill();
       } else {
-        // Crescent energy blade (e.g. 三尖刀气 / 青龙斩)
-        ctx.strokeStyle = pr.color;
-        ctx.lineWidth = 4.2;
+        // Crisp dark-outlined luminous crescent blade wave + trailing wisps (关平 10th-hit 三尖刀气 / 青龙斩)
+        const rad = cs * 0.34;
         ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // Trailing translucent energy wisps behind crescent
+        ctx.save();
+        ctx.strokeStyle = pr.color;
+        ctx.globalAlpha = 0.42;
+        ctx.lineWidth = 2.4;
+        for (const wy of [-rad * 0.48, 0, rad * 0.48]) {
+          ctx.beginPath();
+          ctx.moveTo(-cs * 0.42, wy * 0.85);
+          ctx.quadraticCurveTo(-cs * 0.16, wy, cs * 0.06, wy);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Tapered crescent blade polygon with crisp dark ink outline + luminous fill
+        ctx.save();
+        ctx.shadowColor = pr.color;
+        ctx.shadowBlur = 8;
         ctx.beginPath();
-        ctx.arc(-4, 0, cs * 0.28, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.arc(-cs * 0.08, 0, rad, -Math.PI * 0.48, Math.PI * 0.48);
+        ctx.arc(-cs * 0.2, 0, rad * 0.86, Math.PI * 0.43, -Math.PI * 0.43, true);
+        ctx.closePath();
+        ctx.fillStyle = pr.color;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = 1.8;
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-        ctx.lineWidth = 1.6;
+
+        // Razor-sharp pure white inner leading edge
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.lineWidth = 1.7;
         ctx.beginPath();
-        ctx.arc(-2, 0, cs * 0.25, -Math.PI * 0.36, Math.PI * 0.36);
+        ctx.arc(-cs * 0.07, 0, rad - 1.6, -Math.PI * 0.38, Math.PI * 0.38);
         ctx.stroke();
+        ctx.restore();
       }
       ctx.restore();
     }

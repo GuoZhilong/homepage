@@ -226,9 +226,66 @@ export function drawSoldierGlyph(
 }
 
 /**
+ * Crisp hand-drawn white-with-black-outline comic motion smear trailing behind a melee hero blade
+ * during a swing (matching 关平's sweeping white comic trail in frames 253 & 287).
+ */
+function drawComicSwingSmear(
+  ctx: CanvasRenderingContext2D,
+  innerR: number,
+  outerR: number,
+  sweepSpan: number,
+  alpha: number,
+): void {
+  if (alpha <= 0.02) return;
+  const steps = 10;
+  ctx.save();
+  ctx.globalAlpha = Math.min(0.92, alpha);
+
+  // Sweeping tapered crescent polygon trailing behind blade angle (0 -> -sweepSpan)
+  ctx.beginPath();
+  // Outer edge from leading edge (0) back to sharp tail (-sweepSpan)
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const a = -f * sweepSpan;
+    const r = outerR * (1 - f * 0.08);
+    const px = Math.cos(a) * r;
+    const py = Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  // Inner edge returning from sharp tail (-sweepSpan) back to leading edge (0)
+  for (let i = steps; i >= 0; i--) {
+    const f = i / steps;
+    const a = -f * sweepSpan;
+    const r = innerR + (outerR * 0.92 - innerR) * Math.pow(f, 1.35);
+    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  ctx.closePath();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.strokeStyle = '#1e1c1a';
+  ctx.lineWidth = 1.25;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // Delicate inner hand-drawn comic speed-line
+  const midR = innerR + (outerR - innerR) * 0.56;
+  ctx.strokeStyle = 'rgba(30, 28, 26, 0.36)';
+  ctx.lineWidth = 0.9;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(0, 0, midR, -sweepSpan * 0.72, -sweepSpan * 0.14);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
  * Draw crisp hand-drawn signature weapon cleanly poised / swinging over a 2×1 hero tile.
- * Styled directly after the crisp black-outlined pale-steel weapons in frames 279 & 319
- * (e.g. 关平 三尖刀, 马超 虎头湛金枪).
+ * ALL 12 generals display their distinct black-outlined weapon cleanly poised along the side/edge
+ * when idle AND animated toward aimAngle with white comic swing smears when attacking
+ * (matching frames 241, 253, 279, 287, 319, 326).
  */
 export function drawHeroWeaponOverlay(
   ctx: CanvasRenderingContext2D,
@@ -246,21 +303,22 @@ export function drawHeroWeaponOverlay(
   const sf = Math.max(0, Math.min(1, skillFlash));
   const intensity = Math.max(m, sf);
   const swing = Math.sin(intensity * Math.PI);
-
-  // When resting (intensity <= 0.04), show weapon cleanly poised at side/angle like frames 279 & 319
   const active = intensity > 0.04;
-  const poseAngle = active ? aimAngle : -Math.PI * 0.5;
+  const smearAlpha = m > 0.25 ? Math.sin(((m - 0.25) / 0.75) * Math.PI) * 0.92 : 0;
 
   ctx.save();
   ctx.translate(cx, cy);
 
   switch (skillId) {
     case 'guanping': {
-      // 关平：三尖刀 (three-pronged white blade + dark wood/slate shaft, matching frames 241 & 279)
+      // 关平：三尖刀 (three-pronged white blade + tan collar + slate shaft, frames 241, 253, 279, 326)
       ctx.save();
       if (active) {
         ctx.rotate(aimAngle + (intensity - 0.5) * 1.15);
-        ctx.translate(swing * cs * 0.24, 0);
+        ctx.translate(swing * cs * 0.22, 0);
+        if (smearAlpha > 0.02) {
+          drawComicSwingSmear(ctx, cs * 0.24, cs * 0.66, 0.95, smearAlpha);
+        }
       } else {
         ctx.translate(-cs * 0.22, cs * 0.04);
         ctx.rotate(Math.PI * 0.68);
@@ -312,7 +370,7 @@ export function drawHeroWeaponOverlay(
     }
 
     case 'machao': {
-      // 马超：虎头湛金枪 (sleek crisp spear poised vertically or thrusting cleanly like frame 319)
+      // 马超：虎头湛金枪 (sleek crisp spear poised along right edge or jabbing cleanly, frames 319 & 326)
       ctx.save();
       if (active) {
         ctx.rotate(aimAngle);
@@ -360,33 +418,43 @@ export function drawHeroWeaponOverlay(
     }
 
     case 'zhaoyun': {
-      // 赵云：亮银枪
+      // 赵云：亮银枪 (poised vertically along right edge, silver spearhead + crimson tassel)
       ctx.save();
       if (active) {
         ctx.rotate(aimAngle);
         ctx.translate(swing * cs * 0.38, 0);
       } else {
-        ctx.translate(cs * 0.7, cs * 0.08);
+        ctx.translate(cs * 0.72, cs * 0.08);
         ctx.rotate(-Math.PI * 0.5);
       }
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-cs * 0.52, 0);
-      ctx.lineTo(cs * 0.48, 0);
+      ctx.moveTo(-cs * 0.5, 0);
+      ctx.lineTo(cs * 0.46, 0);
       ctx.stroke();
       ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Subtle crimson spear tassel
+      ctx.fillStyle = '#c83e2b';
+      ctx.strokeStyle = '#1e1c1a';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(cs * 0.39, 0, cs * 0.055, cs * 0.07, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(cs * 0.78, 0);
-      ctx.lineTo(cs * 0.46, -cs * 0.095);
-      ctx.lineTo(cs * 0.42, 0);
-      ctx.lineTo(cs * 0.46, cs * 0.095);
+      ctx.moveTo(cs * 0.76, 0);
+      ctx.lineTo(cs * 0.45, -cs * 0.09);
+      ctx.lineTo(cs * 0.41, 0);
+      ctx.lineTo(cs * 0.45, cs * 0.09);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
@@ -395,20 +463,28 @@ export function drawHeroWeaponOverlay(
     }
 
     case 'guanyu': {
-      // 关羽：青龙偃月刀
+      // 关羽：青龙偃月刀 (poised along right edge, sweeping comic white smear on swing)
       ctx.save();
       if (active) {
         ctx.rotate(aimAngle + (intensity - 0.5) * 1.35);
+        if (smearAlpha > 0.02) {
+          drawComicSwingSmear(ctx, cs * 0.28, cs * 0.78, 1.05, smearAlpha);
+        }
       } else {
-        ctx.translate(cs * 0.68, cs * 0.06);
+        ctx.translate(cs * 0.7, cs * 0.06);
         ctx.rotate(-Math.PI * 0.5);
       }
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 3.4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-cs * 0.48, 0);
+      ctx.moveTo(-cs * 0.46, 0);
       ctx.lineTo(cs * 0.32, 0);
       ctx.stroke();
+      ctx.strokeStyle = '#7c5638';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
       ctx.fillStyle = '#e6f7f2';
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 1.6;
@@ -432,24 +508,27 @@ export function drawHeroWeaponOverlay(
 
     case 'zhangfei':
     case 'zhangbao': {
-      // 张飞 / 张苞：丈八蛇矛
+      // 张飞 / 张苞：丈八蛇矛 (poised along right edge, comic white smear on sweep/thrust)
       ctx.save();
       if (active) {
-        ctx.rotate(aimAngle);
-        ctx.translate(swing * cs * 0.3, 0);
+        ctx.rotate(aimAngle + (intensity - 0.5) * 0.55);
+        ctx.translate(swing * cs * 0.28, 0);
+        if (smearAlpha > 0.02) {
+          drawComicSwingSmear(ctx, cs * 0.28, cs * 0.74, 0.72, smearAlpha);
+        }
       } else {
-        ctx.translate(cs * 0.68, cs * 0.08);
+        ctx.translate(cs * 0.7, cs * 0.08);
         ctx.rotate(-Math.PI * 0.5);
       }
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 3.1;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-cs * 0.5, 0);
+      ctx.moveTo(-cs * 0.48, 0);
       ctx.lineTo(cs * 0.26, 0);
       ctx.stroke();
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 3.8;
-      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(cs * 0.26, 0);
       ctx.bezierCurveTo(cs * 0.38, -cs * 0.12, cs * 0.5, cs * 0.12, cs * 0.62, -cs * 0.06);
@@ -464,93 +543,250 @@ export function drawHeroWeaponOverlay(
 
     case 'huangzhong':
     case 'huangzu': {
-      // 黄忠 / 黄祖：宝雕弓 / 雕翎弓
-      if (!active) break;
+      // 黄忠 / 黄祖：宝雕弓 / 雕翎弓 (sleek compact calligraphic recurve bow tucked neatly at side, never obscures 黄 忠)
+      const isGoldBow = skillId === 'huangzhong';
+      const bowFill = isGoldBow ? '#d48d28' : '#7b589c';
       ctx.save();
-      ctx.rotate(poseAngle);
-      const bowR = cs * 0.5;
-      ctx.strokeStyle = '#1e1c1a';
-      ctx.lineWidth = 3.2;
+      if (active) {
+        // Shift smoothly toward aiming edge so the bow frames cleanly outside the hero glyphs
+        ctx.translate(Math.cos(aimAngle) * cs * 0.38, Math.sin(aimAngle) * cs * 0.16);
+        ctx.rotate(aimAngle);
+      } else {
+        // Tucked neatly along right edge of 2×1 tile
+        ctx.translate(cs * 0.68, cs * 0.02);
+      }
+
+      const tipX = -cs * 0.07;
+      const tipY = cs * 0.27;
+      const crestX = cs * 0.15;
+      const gripX = cs * 0.03;
+      const pull = active ? cs * (0.06 + swing * 0.12) : cs * 0.035;
+
+      // Crisp black-outlined bronze/plum recurve bow limbs
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(-cs * 0.04, 0, bowR, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.lineJoin = 'round';
+      const traceBow = () => {
+        ctx.beginPath();
+        ctx.moveTo(tipX, -tipY);
+        ctx.bezierCurveTo(crestX, -tipY * 0.88, crestX * 0.9, -cs * 0.08, gripX, 0);
+        ctx.bezierCurveTo(crestX * 0.9, cs * 0.08, crestX, tipY * 0.88, tipX, tipY);
+      };
+      ctx.strokeStyle = '#1e1c1a';
+      ctx.lineWidth = Math.max(4.0, cs * 0.085);
+      traceBow();
       ctx.stroke();
-      const tipX = -cs * 0.04 + Math.cos(Math.PI * 0.42) * bowR;
-      const tipY = Math.sin(Math.PI * 0.42) * bowR;
-      const pull = swing * cs * 0.22;
-      ctx.strokeStyle = '#2e2b28';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = bowFill;
+      ctx.lineWidth = Math.max(1.8, cs * 0.04);
+      traceBow();
+      ctx.stroke();
+
+      // Taut bowstring
+      const nockX = tipX - pull;
+      ctx.strokeStyle = '#242220';
+      ctx.lineWidth = 1.15;
       ctx.beginPath();
       ctx.moveTo(tipX, -tipY);
-      ctx.lineTo(tipX - pull, 0);
+      ctx.lineTo(nockX, 0);
       ctx.lineTo(tipX, tipY);
       ctx.stroke();
-      ctx.strokeStyle = skillId === 'huangzhong' ? '#ea580c' : '#1e1c1a';
-      ctx.lineWidth = 2.2;
+
+      // Compact nocked arrow
+      const headX = active ? cs * (0.32 - swing * 0.05) : cs * 0.22;
+      ctx.strokeStyle = isGoldBow && active ? '#ea580c' : '#1e1c1a';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(tipX - pull, 0);
-      ctx.lineTo(cs * 0.7, 0);
+      ctx.moveTo(nockX, 0);
+      ctx.lineTo(headX, 0);
       ctx.stroke();
+
+      ctx.fillStyle = isGoldBow && active ? '#fb923c' : '#1e1c1a';
+      ctx.beginPath();
+      ctx.moveTo(headX + cs * 0.075, 0);
+      ctx.lineTo(headX - cs * 0.03, -cs * 0.045);
+      ctx.lineTo(headX - cs * 0.005, 0);
+      ctx.lineTo(headX - cs * 0.03, cs * 0.045);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.restore();
       break;
     }
 
     case 'liubei': {
-      // 刘备：雌雄双股剑
-      if (!active) break;
-      ctx.save();
-      ctx.rotate(poseAngle);
-      for (const dir of [-1, 1]) {
-        ctx.save();
-        ctx.rotate(dir * (0.35 - intensity * 0.42));
+      // 刘备：雌雄双股剑 (crossed twin swords poised neatly at right edge; scissoring slash + comic white smear)
+      const drawSingleSword = (len: number) => {
+        // Hilt
         ctx.strokeStyle = '#1e1c1a';
-        ctx.lineWidth = 3.4;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-cs * 0.2, dir * cs * 0.08);
-        ctx.lineTo(cs * 0.68, dir * cs * 0.02);
+        ctx.moveTo(-len * 0.28, 0);
+        ctx.lineTo(-len * 0.02, 0);
         ctx.stroke();
-        ctx.strokeStyle = '#fef3c7';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#6b492e';
+        ctx.lineWidth = 1.4;
         ctx.stroke();
-        ctx.restore();
+
+        // Golden crossguard
+        ctx.fillStyle = '#e0ac3f';
+        ctx.strokeStyle = '#1e1c1a';
+        ctx.lineWidth = 1.25;
+        ctx.fillRect(-len * 0.04, -cs * 0.075, cs * 0.055, cs * 0.15);
+        ctx.strokeRect(-len * 0.04, -cs * 0.075, cs * 0.055, cs * 0.15);
+
+        // Pale-ivory double-edged blade
+        ctx.fillStyle = '#fef9e7';
+        ctx.strokeStyle = '#1e1c1a';
+        ctx.lineWidth = 1.45;
+        ctx.beginPath();
+        ctx.moveTo(cs * 0.02, -cs * 0.044);
+        ctx.lineTo(len * 0.78, -cs * 0.034);
+        ctx.lineTo(len * 0.94, 0);
+        ctx.lineTo(len * 0.78, cs * 0.034);
+        ctx.lineTo(cs * 0.02, cs * 0.044);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      };
+
+      ctx.save();
+      if (active) {
+        ctx.rotate(aimAngle);
+        if (smearAlpha > 0.02) {
+          drawComicSwingSmear(ctx, cs * 0.18, cs * 0.68, 0.92, smearAlpha);
+        }
+        for (const dir of [-1, 1]) {
+          ctx.save();
+          ctx.rotate(dir * (0.42 - intensity * 0.52));
+          ctx.translate(swing * cs * 0.12, dir * cs * 0.05);
+          drawSingleSword(cs * 0.68);
+          ctx.restore();
+        }
+      } else {
+        // Crossed twin swords neatly poised on right side of 2×1 tile
+        ctx.translate(cs * 0.68, cs * 0.06);
+        for (const dir of [-1, 1]) {
+          ctx.save();
+          ctx.rotate(-Math.PI * 0.5 + dir * 0.28);
+          drawSingleSword(cs * 0.52);
+          ctx.restore();
+        }
       }
       ctx.restore();
       break;
     }
 
     case 'huanggai': {
-      // 黄盖：铁鞭
-      if (!active) break;
+      // 黄盖：铁鞭 (segmented steel rod with brass collar poised along right edge; snapping whip + comic smear)
       ctx.save();
-      ctx.rotate(aimAngle + (intensity - 0.5) * 1.1);
+      if (active) {
+        ctx.rotate(aimAngle + (intensity - 0.5) * 1.15);
+        ctx.translate(swing * cs * 0.14, 0);
+        if (smearAlpha > 0.02) {
+          drawComicSwingSmear(ctx, cs * 0.18, cs * 0.68, 0.95, smearAlpha);
+        }
+      } else {
+        ctx.translate(cs * 0.72, cs * 0.08);
+        ctx.rotate(-Math.PI * 0.5);
+      }
+
+      // Hilt
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 3.4;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-cs * 0.24, 0);
-      ctx.quadraticCurveTo(cs * 0.26, -cs * 0.14, cs * 0.72, 0);
+      ctx.moveTo(-cs * 0.36, 0);
+      ctx.lineTo(-cs * 0.1, 0);
       ctx.stroke();
+      ctx.strokeStyle = '#734f32';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Brass guard collar
+      ctx.fillStyle = '#d49a3a';
+      ctx.strokeStyle = '#1e1c1a';
+      ctx.lineWidth = 1.3;
+      ctx.fillRect(-cs * 0.12, -cs * 0.065, cs * 0.065, cs * 0.13);
+      ctx.strokeRect(-cs * 0.12, -cs * 0.065, cs * 0.065, cs * 0.13);
+
+      // Segmented steel whip-rod
+      const rodLen = active ? cs * 0.64 : cs * 0.52;
+      ctx.fillStyle = '#7b8288';
+      ctx.strokeStyle = '#1e1c1a';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-cs * 0.055, -cs * 0.048, rodLen, cs * 0.096, 2.2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bamboo-joint iron segments
+      ctx.strokeStyle = '#1e1c1a';
+      ctx.lineWidth = 1.25;
+      for (let i = 1; i <= 3; i++) {
+        const sx = -cs * 0.055 + (rodLen * i) / 4;
+        ctx.beginPath();
+        ctx.moveTo(sx, -cs * 0.048);
+        ctx.lineTo(sx, cs * 0.048);
+        ctx.stroke();
+      }
+
+      if (sf > 0.08) {
+        ctx.strokeStyle = `rgba(249, 115, 22, ${(0.8 * swing).toFixed(2)})`;
+        ctx.lineWidth = Math.max(2.4, cs * 0.085 * swing);
+        ctx.beginPath();
+        ctx.arc(0, 0, cs * 0.76, -Math.PI * 0.4, Math.PI * 0.4);
+        ctx.stroke();
+      }
       ctx.restore();
       break;
     }
 
     default: {
-      // 关兴 / 张翼 等：精炼墨刃长刀
-      if (!active) break;
+      // 关兴 (冷艳锯) / 张翼 (斩马刀)：poised curved broad ink saber along right edge + comic white swing smear
+      const isGuanxing = skillId === 'guanxing';
       ctx.save();
-      ctx.rotate(aimAngle + (intensity - 0.5) * 1.1);
+      if (active) {
+        ctx.rotate(aimAngle + (intensity - 0.5) * 1.15);
+        ctx.translate(swing * cs * 0.16, 0);
+        if (smearAlpha > 0.02) {
+          drawComicSwingSmear(ctx, cs * 0.2, cs * 0.7, 0.96, smearAlpha);
+        }
+      } else {
+        ctx.translate(cs * 0.7, cs * 0.08);
+        ctx.rotate(-Math.PI * 0.5);
+      }
+
+      // Shaft / hilt
       ctx.strokeStyle = '#1e1c1a';
       ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-cs * 0.34, 0);
-      ctx.lineTo(cs * 0.66, 0);
+      ctx.moveTo(-cs * 0.4, 0);
+      ctx.lineTo(cs * 0.1, 0);
       ctx.stroke();
-      ctx.strokeStyle = '#faf9f5';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#6f4e34';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Collar
+      ctx.fillStyle = '#d3a356';
+      ctx.strokeStyle = '#1e1c1a';
+      ctx.lineWidth = 1.3;
+      ctx.fillRect(cs * 0.05, -cs * 0.06, cs * 0.06, cs * 0.12);
+      ctx.strokeRect(cs * 0.05, -cs * 0.06, cs * 0.06, cs * 0.12);
+
+      // Hand-drawn pale-steel curved saber blade
+      ctx.fillStyle = isGuanxing ? '#f1f5f9' : '#faf9f5';
+      ctx.strokeStyle = '#1e1c1a';
+      ctx.lineWidth = 1.55;
       ctx.beginPath();
-      ctx.moveTo(cs * 0.06, 0);
-      ctx.lineTo(cs * 0.64, 0);
+      ctx.moveTo(cs * 0.11, -cs * 0.045);
+      ctx.quadraticCurveTo(cs * 0.42, -cs * 0.135, cs * 0.64, -cs * 0.01);
+      ctx.quadraticCurveTo(cs * 0.44, cs * 0.08, cs * 0.11, cs * 0.045);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
+
       if (sf > 0.08) {
         const accent = rarity === 'gold' ? '242, 184, 36' : '155, 81, 224';
         ctx.strokeStyle = `rgba(${accent}, ${(0.72 * swing).toFixed(2)})`;
