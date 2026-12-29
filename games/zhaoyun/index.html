@@ -20,6 +20,12 @@
       <div class="hud-center">
         <div id="map-name" class="map-name">虎牢关</div>
         <div id="wave-label" class="wave-label">阿斗奔逃中</div>
+        <div id="wave-progress-wrap" class="wave-progress-wrap" aria-label="波次进度">
+          <span id="wave-boss-seal" class="wave-boss-seal hidden" title="将领波">将</span>
+          <div class="wave-progress-track">
+            <div id="wave-progress-bar" class="wave-progress-fill"></div>
+          </div>
+        </div>
       </div>
       <div class="hud-right">
         <button id="pause-btn" class="icon-btn" type="button" aria-label="暂停" title="暂停 (P / Esc)">II</button>
@@ -212,6 +218,20 @@
         <div id="modal-badge" class="modal-badge hidden"></div>
         <h2 id="modal-title" class="modal-title">已暂停</h2>
         <p id="modal-sub" class="modal-sub"></p>
+        <div id="modal-stats" class="modal-stats hidden">
+          <div class="modal-stat-tile">
+            <span class="modal-stat-label">斩敌</span>
+            <span id="stat-kills" class="modal-stat-val">0</span>
+          </div>
+          <div class="modal-stat-tile">
+            <span class="modal-stat-label">合将</span>
+            <span id="stat-heroes" class="modal-stat-val">0</span>
+          </div>
+          <div class="modal-stat-tile">
+            <span class="modal-stat-label">斩将</span>
+            <span id="stat-bosses" class="modal-stat-val">0</span>
+          </div>
+        </div>
         <div class="modal-actions">
           <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
           <button id="restart-btn" class="modal-btn" type="button">重新开始</button>

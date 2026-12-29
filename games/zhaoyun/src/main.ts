@@ -11,6 +11,7 @@ import {
   getBrushOptions,
   getCell,
   getRecruitCost,
+  getWaveProgress,
   moveItem,
   peekDraggedItem,
   recruit,
@@ -35,6 +36,9 @@ const bunPillEl = document.getElementById('bun-pill') as HTMLElement;
 const bunCountEl = document.getElementById('bun-count')!;
 const mapNameEl = document.getElementById('map-name')!;
 const waveLabelEl = document.getElementById('wave-label')!;
+const waveProgressWrapEl = document.getElementById('wave-progress-wrap') as HTMLElement;
+const waveBossSealEl = document.getElementById('wave-boss-seal') as HTMLElement;
+const waveProgressBarEl = document.getElementById('wave-progress-bar') as HTMLElement;
 const footerBarEl = document.getElementById('footer-bar') as HTMLElement;
 const unitPanelEl = document.getElementById('unit-panel') as HTMLElement;
 const unitPortraitEl = document.getElementById('unit-portrait') as HTMLElement;
@@ -72,6 +76,10 @@ const overlayEl = document.getElementById('overlay')!;
 const modalBadgeEl = document.getElementById('modal-badge')!;
 const modalTitleEl = document.getElementById('modal-title')!;
 const modalSubEl = document.getElementById('modal-sub')!;
+const modalStatsEl = document.getElementById('modal-stats') as HTMLElement;
+const statKillsEl = document.getElementById('stat-kills')!;
+const statHeroesEl = document.getElementById('stat-heroes')!;
+const statBossesEl = document.getElementById('stat-bosses')!;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
 
@@ -93,6 +101,8 @@ let lastToolPillText = '';
 let lastBunText = '';
 let lastMapText = '';
 let lastWaveText = '';
+let lastWaveProgText = '';
+let lastWaveBoss = false;
 let lastRecruitCostText = '';
 let lastRecruitFillText = '';
 let lastFuseHintText = '';
@@ -500,6 +510,18 @@ function updateHud(): void {
     waveLabelEl.textContent = waveText;
   }
 
+  const waveProgPct = `${Math.max(0, Math.min(100, getWaveProgress(state) * 100)).toFixed(1)}%`;
+  if (waveProgPct !== lastWaveProgText) {
+    lastWaveProgText = waveProgPct;
+    waveProgressBarEl.style.width = waveProgPct;
+  }
+  const isBossWave = state.wave > 0 && state.wave % 5 === 0;
+  if (isBossWave !== lastWaveBoss) {
+    lastWaveBoss = isBossWave;
+    waveProgressWrapEl.classList.toggle('boss-wave', isBossWave);
+    waveBossSealEl.classList.toggle('hidden', !isBossWave);
+  }
+
   const cost = getRecruitCost(player);
   const canAfford = player.buns >= cost;
   if (canAfford && !lastCouldAffordRecruit && !state.paused && !state.winner) {
@@ -662,7 +684,7 @@ function updateHud(): void {
   }
 
   const overlayKey = state.winner
-    ? `win:${state.winner}:${state.wave}`
+    ? `win:${state.winner}:${state.wave}:${state.stats.kills.bottom}:${state.stats.heroesFused.bottom}:${state.stats.bossesSlain.bottom}`
     : state.paused
       ? `pause:${state.mapName}:${state.wave}`
       : 'none';
@@ -677,18 +699,24 @@ function updateHud(): void {
       modalBadgeEl.classList.add(win ? 'win' : 'lose');
       modalBadgeEl.textContent = win ? '胜' : '败';
       modalTitleEl.textContent = win ? '大捷！护住阿斗' : '阿斗失守';
-      modalSubEl.textContent = `当前战至第 ${Math.max(1, state.wave)} 波`;
+      modalSubEl.textContent = `战至第 ${Math.max(1, state.wave)} 波`;
+      statKillsEl.textContent = String(state.stats.kills.bottom);
+      statHeroesEl.textContent = String(state.stats.heroesFused.bottom);
+      statBossesEl.textContent = String(state.stats.bossesSlain.bottom);
+      modalStatsEl.classList.remove('hidden');
       resumeBtn.classList.add('hidden');
     } else if (state.paused) {
       cancelActiveDrag();
       clearActiveTool();
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.add('hidden');
+      modalStatsEl.classList.add('hidden');
       modalTitleEl.textContent = '已暂停';
       modalSubEl.textContent = `${state.mapName} · 第 ${Math.max(1, state.wave)} 波`;
       resumeBtn.classList.remove('hidden');
     } else {
       overlayEl.classList.add('hidden');
+      modalStatsEl.classList.add('hidden');
     }
   }
 }
@@ -734,6 +762,11 @@ function resetGame(): void {
   lastBunText = '';
   lastMapText = '';
   lastWaveText = '';
+  lastWaveProgText = '';
+  lastWaveBoss = false;
+  waveProgressWrapEl.classList.remove('boss-wave');
+  waveBossSealEl.classList.add('hidden');
+  waveProgressBarEl.style.width = '0%';
   lastRecruitCostText = '';
   lastRecruitFillText = '';
   lastFuseHintText = '';

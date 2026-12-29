@@ -15,6 +15,7 @@ import {
 import { getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
 import type {
   BenchItem,
+  BossTrait,
   DragLocation,
   GameState,
   HeroUnit,
@@ -48,6 +49,13 @@ import {
 } from './morph';
 
 const CALLIGRAPHY = '"Kaiti SC", "STKaiti", "KaiTi", "DFKai-SB", "BiauKai", "Songti SC", serif';
+
+const BOSS_SEAL_LABEL: Record<BossTrait, string> = {
+  mystic: '妖',
+  tanky: '甲',
+  brisk: '疾',
+  warlord: '霸',
+};
 
 /** Exact sage-grey ink-wash palette sampled directly from the original Bilibili frames */
 const INK_PALETTE = {
@@ -347,6 +355,7 @@ export class GameRenderer {
     }
 
     this.drawBoardCells(ctx, state, map, drag);
+    this.drawIntimidateEdgeCue(ctx, state);
     this.drawCornerDangerGlyphs(ctx, state);
     this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
@@ -649,6 +658,51 @@ export class GameRenderer {
     ctx.moveTo(cx, cy - arm);
     ctx.lineTo(cx, cy + arm);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  /** Subtle dark-red ink shimmer on bottom-half board edges during Lv Bu's 无双 intimidation */
+  private drawIntimidateEdgeCue(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const timer = state.sides.bottom.intimidateTimer;
+    if (timer <= 0) return;
+    const L = this.layout;
+    const x = L.board.x;
+    const y = L.board.y + L.board.h * 0.5;
+    const w = L.board.w;
+    const h = L.board.h * 0.5;
+    const fade = Math.min(1, timer / 0.4);
+    const pulse = 0.68 + 0.32 * Math.sin(state.time * 10.5);
+    const edgeThick = Math.max(8, L.cellSize * 0.28);
+
+    ctx.save();
+    // Subtle dark-red ink rim along the 4 edges of the bottom battlefield
+    const topGrad = ctx.createLinearGradient(0, y, 0, y + edgeThick);
+    topGrad.addColorStop(0, `rgba(158, 26, 22, ${(0.28 * fade * pulse).toFixed(3)})`);
+    topGrad.addColorStop(1, 'rgba(158, 26, 22, 0)');
+    ctx.fillStyle = topGrad;
+    ctx.fillRect(x, y, w, edgeThick);
+
+    const botGrad = ctx.createLinearGradient(0, y + h, 0, y + h - edgeThick);
+    botGrad.addColorStop(0, `rgba(158, 26, 22, ${(0.28 * fade * pulse).toFixed(3)})`);
+    botGrad.addColorStop(1, 'rgba(158, 26, 22, 0)');
+    ctx.fillStyle = botGrad;
+    ctx.fillRect(x, y + h - edgeThick, w, edgeThick);
+
+    const leftGrad = ctx.createLinearGradient(x, 0, x + edgeThick, 0);
+    leftGrad.addColorStop(0, `rgba(158, 26, 22, ${(0.24 * fade * pulse).toFixed(3)})`);
+    leftGrad.addColorStop(1, 'rgba(158, 26, 22, 0)');
+    ctx.fillStyle = leftGrad;
+    ctx.fillRect(x, y, edgeThick, h);
+
+    const rightGrad = ctx.createLinearGradient(x + w, 0, x + w - edgeThick, 0);
+    rightGrad.addColorStop(0, `rgba(158, 26, 22, ${(0.24 * fade * pulse).toFixed(3)})`);
+    rightGrad.addColorStop(1, 'rgba(158, 26, 22, 0)');
+    ctx.fillStyle = rightGrad;
+    ctx.fillRect(x + w - edgeThick, y, edgeThick, h);
+
+    ctx.strokeStyle = `rgba(168, 30, 24, ${(0.48 * fade * pulse).toFixed(3)})`;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
     ctx.restore();
   }
 
@@ -1201,6 +1255,51 @@ export class GameRenderer {
         ctx.scale(emergeScale, emergeScale);
       }
 
+      // Warlord ground aura ring beneath Bosses + surge pulse when boss ability surges
+      if (e.isBoss) {
+        const auraPulse = 1 + Math.sin(state.time * 4.5 + e.id) * 0.06;
+        const surging = (e.surgeTimer ?? 0) > 0;
+        const auraY = cs * 0.29;
+        const auraRx = cs * 0.42 * auraPulse;
+        const auraRy = cs * 0.16 * auraPulse;
+
+        ctx.save();
+        ctx.fillStyle = surging
+          ? e.bossTrait === 'mystic'
+            ? 'rgba(147, 51, 234, 0.26)'
+            : 'rgba(217, 70, 28, 0.28)'
+          : 'rgba(148, 24, 20, 0.18)';
+        ctx.beginPath();
+        ctx.ellipse(0, auraY, auraRx, auraRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = surging
+          ? e.bossTrait === 'mystic'
+            ? 'rgba(168, 85, 247, 0.82)'
+            : 'rgba(234, 88, 12, 0.86)'
+          : 'rgba(148, 28, 24, 0.62)';
+        ctx.lineWidth = surging ? 2.0 : 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.lineDashOffset = -state.time * (surging ? 22 : 10);
+        ctx.beginPath();
+        ctx.ellipse(0, auraY, auraRx, auraRy, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (surging) {
+          const ringP = (state.time * 2.4) % 1;
+          ctx.strokeStyle =
+            e.bossTrait === 'mystic'
+              ? `rgba(192, 132, 252, ${(0.65 * (1 - ringP)).toFixed(2)})`
+              : `rgba(251, 146, 60, ${(0.7 * (1 - ringP)).toFixed(2)})`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(0, -bob, cs * (0.34 + ringP * 0.26), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // Subtle contact shadow
       ctx.fillStyle = e.isBoss ? 'rgba(120, 24, 20, 0.24)' : 'rgba(26, 26, 24, 0.14)';
       ctx.beginPath();
@@ -1330,6 +1429,33 @@ export class GameRenderer {
       }
 
       if (e.isBoss) {
+        // Traditional hand-inked crimson BossTrait seal badge (妖 / 甲 / 疾 / 霸) beside Boss HP bar
+        if (e.bossTrait) {
+          const sealChar = BOSS_SEAL_LABEL[e.bossTrait];
+          const sealSize = Math.max(12, Math.round(cs * 0.26));
+          const sx = -bw / 2 - sealSize - 2.5;
+          const sy = by + bh / 2 - sealSize / 2;
+          ctx.save();
+          ctx.fillStyle = '#b91c1c';
+          ctx.strokeStyle = '#181614';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.roundRect(sx, sy, sealSize, sealSize, 2.5);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(255, 245, 224, 0.42)';
+          ctx.lineWidth = 0.7;
+          ctx.strokeRect(sx + 1.5, sy + 1.5, sealSize - 3, sealSize - 3);
+
+          ctx.font = `900 ${Math.max(8, Math.round(sealSize * 0.72))}px ${CALLIGRAPHY}`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#fff6e0';
+          ctx.fillText(sealChar, sx + sealSize / 2, sy + sealSize / 2 + 0.5);
+          ctx.restore();
+        }
+
         ctx.font = `bold ${Math.max(10, Math.round(cs * 0.24))}px sans-serif`;
         ctx.lineWidth = 2.6;
         ctx.strokeStyle = '#000';

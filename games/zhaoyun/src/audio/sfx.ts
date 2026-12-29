@@ -1046,6 +1046,49 @@ export class ProceduralSfx {
     });
   }
 
+  /** Deep war-drum resonance + ominous brass chime when a Boss triggers its trait ability */
+  public playBossSkill(): void {
+    if (!this.canPlay('bossSkill', 260, 'high')) return;
+    // Deep war-drum thump
+    this.playTone({
+      type: 'sine',
+      freqStart: 108,
+      freqEnd: 40,
+      duration: 0.36,
+      gain: 0.32,
+      attack: 0.005,
+    });
+    this.playNoise({
+      duration: 0.09,
+      gain: 0.14,
+      filterType: 'lowpass',
+      freqStart: 640,
+      freqEnd: 180,
+    });
+    // Ominous low brass / bronze bell chime
+    this.playTone({
+      type: 'sawtooth',
+      freqStart: 196,
+      freqEnd: 174,
+      duration: 0.32,
+      delay: 0.03,
+      gain: 0.11,
+      attack: 0.02,
+      filterFreq: 760,
+      filterType: 'lowpass',
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: 392,
+      freqEnd: 349,
+      duration: 0.38,
+      delay: 0.06,
+      gain: 0.13,
+      attack: 0.008,
+      filterFreq: 1800,
+    });
+  }
+
   /** Dispatch a single simulation SfxEvent (filters out opponent UI/combat clutter cleanly) */
   public playEvent(ev: SfxEvent): void {
     const isOpponent = ev.side === 'top';
@@ -1091,6 +1134,9 @@ export class ProceduralSfx {
         break;
       case 'bossSpawn':
         this.playBossSpawn();
+        break;
+      case 'bossSkill':
+        this.playBossSkill();
         break;
       case 'adouHit':
         this.playAdouHit(isOpponent);
