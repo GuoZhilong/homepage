@@ -1352,57 +1352,110 @@ export class GameRenderer {
       ctx.globalAlpha = alpha;
 
       if (fx.kind === 'cavalrySweep') {
-        // Clean translucent white 360° sweep + sharp black ink lance streaks (frames 270, 319)
+        // Subtle thin ink shock-ring (no cloudy white disc or generic spoke wheel)
         const r = (fx.radius || 1.85) * cs;
-        const curR = r * (0.72 + t * 0.28);
-
-        const grad = ctx.createRadialGradient(sp.x, sp.y, curR * 0.25, sp.x, sp.y, curR);
-        grad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
-        grad.addColorStop(0.74, 'rgba(255, 255, 255, 0.28)');
-        grad.addColorStop(1, 'rgba(255, 255, 255, 0.48)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, curR, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.lineWidth = 2.6 * alpha;
+        const curR = r * (0.68 + t * 0.32);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = `rgba(28, 28, 26, ${(0.16 * alpha).toFixed(3)})`;
+        ctx.lineWidth = Math.max(1.0, 1.8 * alpha);
         ctx.beginPath();
         ctx.arc(sp.x, sp.y, curR, 0, Math.PI * 2);
         ctx.stroke();
-
-        const baseAng = fx.angle || 0;
-        for (let i = 0; i < 6; i++) {
-          const a = (Math.PI * 2 * i) / 6 + baseAng + t * 0.25;
-          const ca = Math.cos(a);
-          const sa = Math.sin(a);
-          const inner = cs * 0.28;
-          const outer = curR * (i % 2 === 0 ? 0.94 : 0.78);
-          ctx.strokeStyle = '#181614';
-          ctx.lineWidth = 1.9;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(sp.x + ca * inner, sp.y + sa * inner);
-          ctx.lineTo(sp.x + ca * outer, sp.y + sa * outer);
-          ctx.stroke();
-        }
       } else if (fx.kind === 'hitSpark') {
         // Authentic comic jagged white-with-black-outline starburst (✸) on hit (frames 400, 279, 319, 458)
         ctx.globalAlpha = 1;
         const burstR = Math.max(cs * 0.34, (fx.radius || 0.38) * cs * 0.96);
         drawHitStarburst(ctx, sp.x, sp.y, burstR, t, fx.id);
       } else if (fx.kind === 'inkSplatter') {
-        // Comic starburst + crisp ink droplets on enemy kill (frames 400, 279, 319, 458)
-        ctx.globalAlpha = 1;
-        drawHitStarburst(ctx, sp.x, sp.y, cs * 0.44, t, fx.id);
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = '#181614';
-        for (let i = 0; i < 6; i++) {
-          const a = (Math.PI * 2 * i) / 6 + (fx.id % 7) * 0.2;
-          const dist = cs * (0.28 + t * 0.45);
+        // Organic hand-drawn dark grey-ink road blotch + radiating drops (frame 253 (3,8))
+        const bloom = Math.min(1, t / 0.14);
+        const blotchScale = 0.62 + 0.38 * bloom;
+        const blotchAlpha =
+          t < 0.55 ? 0.72 : 0.72 * Math.max(0, 1 - (t - 0.55) / 0.45);
+        const inkColor = fx.color === '#7f1d1d' ? '#7f1d1d' : '#383b39';
+
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        ctx.scale(blotchScale, blotchScale);
+        ctx.globalAlpha = blotchAlpha;
+        ctx.fillStyle = inkColor;
+
+        const seed = fx.id * 17.31;
+        const hash = (k: number) => {
+          const v = Math.sin(seed + k * 12.9898) * 43758.5453;
+          return v - Math.floor(v);
+        };
+
+        // Irregular multi-lobe center ink puddle
+        const lobes = 10;
+        const baseR = cs * 0.21;
+        const pts: { x: number; y: number }[] = [];
+        for (let i = 0; i < lobes; i++) {
+          const a = (Math.PI * 2 * i) / lobes + (hash(i) - 0.5) * 0.22;
+          const r = baseR * (0.76 + hash(i + 20) * 0.52);
+          pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+        }
+        ctx.beginPath();
+        for (let i = 0; i < lobes; i++) {
+          const prev = pts[(i - 1 + lobes) % lobes];
+          const cur = pts[i];
+          const next = pts[(i + 1) % lobes];
+          const mx1 = (prev.x + cur.x) * 0.5;
+          const my1 = (prev.y + cur.y) * 0.5;
+          const mx2 = (cur.x + next.x) * 0.5;
+          const my2 = (cur.y + next.y) * 0.5;
+          if (i === 0) ctx.moveTo(mx1, my1);
+          ctx.quadraticCurveTo(cur.x, cur.y, mx2, my2);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // 8 radiating tapered ink splashes + detached ink droplets
+        const rays = 8;
+        for (let i = 0; i < rays; i++) {
+          const a = (Math.PI * 2 * i) / rays + (hash(i + 40) - 0.5) * 0.48;
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+          const px = -sa;
+          const py = ca;
+          const reach = cs * (0.28 + hash(i + 60) * 0.22);
+          const baseW = Math.max(1.4, cs * (0.045 + hash(i + 80) * 0.032));
+          const tipR = Math.max(1.2, cs * (0.024 + hash(i + 100) * 0.024));
+
+          // Tapered ink splash finger
           ctx.beginPath();
-          ctx.arc(sp.x + Math.cos(a) * dist, sp.y + Math.sin(a) * dist, Math.max(1.2, 2.6 * (1 - t * 0.6)), 0, Math.PI * 2);
+          ctx.moveTo(ca * baseR * 0.55 + px * baseW, sa * baseR * 0.55 + py * baseW);
+          ctx.quadraticCurveTo(
+            ca * reach * 0.65 + px * (tipR * 0.45),
+            sa * reach * 0.65 + py * (tipR * 0.45),
+            ca * reach + px * tipR,
+            sa * reach + py * tipR,
+          );
+          ctx.arc(ca * reach, sa * reach, tipR, a + Math.PI * 0.5, a - Math.PI * 0.5, true);
+          ctx.quadraticCurveTo(
+            ca * reach * 0.65 - px * (tipR * 0.45),
+            sa * reach * 0.65 - py * (tipR * 0.45),
+            ca * baseR * 0.55 - px * baseW,
+            sa * baseR * 0.55 - py * baseW,
+          );
+          ctx.closePath();
           ctx.fill();
+
+          // Small detached ink droplet beyond alternating splashes
+          if (i % 2 === 0 || hash(i + 120) > 0.45) {
+            const dropDist = reach + cs * (0.06 + hash(i + 140) * 0.08);
+            const dropR = Math.max(1.0, cs * (0.02 + hash(i + 160) * 0.022));
+            ctx.beginPath();
+            ctx.arc(ca * dropDist, sa * dropDist, dropR, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+
+        // Snappy initial hit starburst on the first 25% of kill life
+        if (t < 0.25) {
+          ctx.globalAlpha = 1;
+          drawHitStarburst(ctx, sp.x, sp.y, cs * 0.38, t / 0.25, fx.id);
         }
       } else if (fx.kind === 'slashArc') {
         ctx.translate(sp.x, sp.y);
@@ -1430,16 +1483,64 @@ export class GameRenderer {
         ctx.arc(-cs * 0.08, 0, rad + thick * 0.1, -Math.PI * 0.38, Math.PI * 0.38);
         ctx.stroke();
       } else if (fx.kind === 'spearLunge') {
-        ctx.translate(sp.x, sp.y);
-        ctx.rotate(fx.angle || 0);
-        const len = (fx.radius || 1.2) * cs * (0.6 + t * 0.52);
-        ctx.strokeStyle = '#181614';
-        ctx.lineWidth = 2.8 * alpha;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(-len * 0.2, 0);
-        ctx.lineTo(len * 0.88, 0);
-        ctx.stroke();
+        if (fx.x2 !== undefined && fx.y2 !== undefined) {
+          // Razor-sharp slender tapered black ink needle-lance stabbing directly into target (frames 270, 253, 319)
+          const sp2 = cellToScreen(L, fx.x2, fx.y2);
+          const dx = sp2.x - sp.x;
+          const dy = sp2.y - sp.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 4) {
+            const ang = Math.atan2(dy, dx);
+            const jab =
+              t < 0.22
+                ? 0.38 + (t / 0.22) * 0.62
+                : 1 - Math.max(0, (t - 0.36) / 0.64) * 0.34;
+            const startOff = Math.min(dist * 0.32, cs * 0.24);
+            const tipDist = Math.max(startOff + 8, dist * jab);
+            const lanceLen = tipDist - startOff;
+            const headLen = Math.min(lanceLen * 0.44, cs * 0.32);
+            const headBase = tipDist - headLen;
+            const headPeak = tipDist - headLen * 0.62;
+            const shaftHalf = Math.max(0.7, cs * 0.017) * (0.45 + 0.55 * alpha);
+            const headHalf = Math.max(2.1, cs * 0.056) * (0.5 + 0.5 * alpha);
+
+            ctx.translate(sp.x, sp.y);
+            ctx.rotate(ang);
+            ctx.globalAlpha = Math.min(1, alpha * 1.35);
+
+            // Sleek tapered needle-lance silhouette
+            ctx.fillStyle = fx.color || '#181614';
+            ctx.beginPath();
+            ctx.moveTo(startOff, -shaftHalf * 0.55);
+            ctx.lineTo(headBase, -shaftHalf);
+            ctx.lineTo(headPeak, -headHalf);
+            ctx.lineTo(tipDist, 0);
+            ctx.lineTo(headPeak, headHalf);
+            ctx.lineTo(headBase, shaftHalf);
+            ctx.lineTo(startOff, shaftHalf * 0.55);
+            ctx.closePath();
+            ctx.fill();
+
+            // Fine crisp white highlight ridge along needle head
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(0.72 * alpha).toFixed(2)})`;
+            ctx.lineWidth = 0.9;
+            ctx.beginPath();
+            ctx.moveTo(headBase + headLen * 0.14, 0);
+            ctx.lineTo(tipDist - headLen * 0.22, 0);
+            ctx.stroke();
+          }
+        } else {
+          ctx.translate(sp.x, sp.y);
+          ctx.rotate(fx.angle || 0);
+          const len = (fx.radius || 1.2) * cs * (0.6 + t * 0.52);
+          ctx.strokeStyle = fx.color || '#181614';
+          ctx.lineWidth = 2.4 * alpha;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(cs * 0.12, 0);
+          ctx.lineTo(len * 0.88, 0);
+          ctx.stroke();
+        }
       } else if (fx.kind === 'flameRain') {
         const tp =
           fx.x2 !== undefined && fx.y2 !== undefined ? cellToScreen(L, fx.x2, fx.y2) : sp;

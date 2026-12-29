@@ -48,75 +48,77 @@ export function drawSoldierGlyph(
   const m = Math.max(0, Math.min(1, morph));
   const fontSize = Math.round(size * (0.72 + (level - 1) * 0.01));
 
-  // ---------- 弓: iconic hand-drawn curved bow-and-arrow aimed at target ----------
+  // ---------- 弓: compact calligraphic recurve bow aimed at target (frames 400, 451, 270, 253) ----------
   if (kind === '弓' && (hasTarget || m > 0.04)) {
     ctx.save();
+    ctx.translate(-size * 0.02, size * 0.02);
     ctx.rotate(aimAngle);
 
-    // Draw phase: when attacking (m > 0.35), string pulls far back; otherwise poised with gentle draw
+    // Draw phase: taut string pulls back crisply while drawing, rebounds subtly after release
     const pull =
       m > 0.35
-        ? size * (0.14 + ((m - 0.35) / 0.65) * 0.2)
+        ? size * (0.09 + ((m - 0.35) / 0.65) * 0.11)
         : m > 0.04
-          ? size * (0.04 + Math.sin(m * 60) * m * 0.09)
-          : size * 0.12;
+          ? size * (0.03 + Math.sin(m * 55) * m * 0.05)
+          : size * 0.08;
 
-    const bowX = size * 0.04;
-    const tipX = -size * 0.12;
-    const tipY = size * 0.36;
+    // Compact recurve bow silhouette (~0.56 * size span) with generous margin around tile & level badge
+    const tipX = -size * 0.08;
+    const tipY = size * 0.265;
+    const crestX = size * 0.175;
+    const gripX = size * 0.035;
 
-    // Hand-drawn curved ink bow limbs (calligraphic recurve silhouette like the bent 弓 glyph)
     ctx.strokeStyle = '#181614';
-    ctx.lineWidth = Math.max(2.6, size * 0.068);
+    ctx.lineWidth = Math.max(2.3, size * 0.06);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
     ctx.moveTo(tipX, -tipY);
     ctx.bezierCurveTo(
-      bowX + size * 0.24,
-      -tipY * 0.72,
-      bowX + size * 0.06,
-      -size * 0.14,
-      bowX + size * 0.16,
+      crestX,
+      -tipY * 0.92,
+      crestX * 0.95,
+      -size * 0.09,
+      gripX,
       0,
     );
     ctx.bezierCurveTo(
-      bowX + size * 0.06,
-      size * 0.14,
-      bowX + size * 0.24,
-      tipY * 0.72,
+      crestX * 0.95,
+      size * 0.09,
+      crestX,
+      tipY * 0.92,
       tipX,
       tipY,
     );
     ctx.stroke();
 
-    // Crisp taut bowstring bent back at nock point
+    // Crisp 1.1px taut/pulled bowstring
     const nockX = tipX - pull;
     ctx.strokeStyle = '#242220';
-    ctx.lineWidth = Math.max(1.2, size * 0.026);
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(tipX, -tipY);
     ctx.lineTo(nockX, 0);
     ctx.lineTo(tipX, tipY);
     ctx.stroke();
 
-    // Crisp black ink arrow nocked across the bow (visible while aiming & drawing)
+    // Compact black arrow staying cleanly inside tile (headX <= size * 0.34)
     if (hasTarget || m > 0.28) {
-      const headX = size * 0.43 - (m > 0.35 ? (m - 0.35) * size * 0.12 : 0);
+      const headX = size * 0.29 - (m > 0.35 ? (m - 0.35) * size * 0.07 : 0);
       ctx.strokeStyle = '#181614';
-      ctx.lineWidth = Math.max(1.8, size * 0.04);
+      ctx.lineWidth = Math.max(1.5, size * 0.032);
       ctx.beginPath();
       ctx.moveTo(nockX, 0);
       ctx.lineTo(headX, 0);
       ctx.stroke();
 
-      // Sharp black triangular arrowhead
+      // Compact sharp triangular arrowhead (tip <= size * 0.34)
       ctx.fillStyle = '#181614';
       ctx.beginPath();
-      ctx.moveTo(headX + size * 0.09, 0);
-      ctx.lineTo(headX - size * 0.05, -size * 0.065);
+      ctx.moveTo(headX + size * 0.055, 0);
+      ctx.lineTo(headX - size * 0.045, -size * 0.048);
       ctx.lineTo(headX - size * 0.015, 0);
-      ctx.lineTo(headX - size * 0.05, size * 0.065);
+      ctx.lineTo(headX - size * 0.045, size * 0.048);
       ctx.closePath();
       ctx.fill();
     }
@@ -126,14 +128,17 @@ export function drawSoldierGlyph(
     return;
   }
 
-  // ---------- 枪: bold 枪 calligraphy with long black ink spear thrusting through it ----------
+  // ---------- 枪: forward-leaning calligraphic 枪 + sleek leading-edge spear point (frames 400, 451, 270, 253) ----------
   if (kind === '枪' && (hasTarget || m > 0.04)) {
     const thrust = m > 0.04 ? Math.sin(m * Math.PI) : 0;
-    const lunge = thrust * size * 0.15;
+    const lunge = thrust * size * 0.13;
+    const rawTilt = Math.sin(aimAngle) * 0.18 + Math.cos(aimAngle) * 0.09 * thrust;
+    const tilt = Math.max(-0.22, Math.min(0.22, rawTilt));
 
-    // Slightly compressed/tilted 枪 glyph beneath the spear
+    // Clean, legible 枪 glyph leaning subtly toward aimAngle (NO thick bar across its face)
     ctx.save();
-    ctx.translate(Math.cos(aimAngle) * lunge * 0.35, Math.sin(aimAngle) * lunge * 0.35);
+    ctx.translate(Math.cos(aimAngle) * lunge * 0.42, Math.sin(aimAngle) * lunge * 0.42);
+    ctx.rotate(tilt);
     ctx.scale(1 + thrust * 0.06, 1 - thrust * 0.04);
     ctx.font = `bold ${fontSize}px ${CALLIGRAPHY}`;
     ctx.textAlign = 'center';
@@ -142,36 +147,29 @@ export function drawSoldierGlyph(
     ctx.fillText('枪', 0, size * 0.04);
     ctx.restore();
 
-    // Long sleek black ink spear shaft + arrowhead thrusting right through the character
+    // Sleek tapered black spear-point projecting cleanly from leading edge
     ctx.save();
     ctx.rotate(aimAngle);
-    const tailX = -size * 0.32 + lunge * 0.4;
-    const tipX = size * (0.48 + thrust * 0.38);
+    const baseX = size * (0.17 + thrust * 0.05);
+    const tipX = size * (0.46 + thrust * 0.34);
+    const neckX = tipX - size * 0.15;
 
-    // Subtle white halo so the black shaft reads cleanly across the 枪 ink strokes
-    ctx.strokeStyle = 'rgba(246, 244, 235, 0.72)';
-    ctx.lineWidth = Math.max(4.4, size * 0.1);
+    // Slender tapered shaft emerging from leading edge
+    ctx.strokeStyle = '#181614';
+    ctx.lineWidth = Math.max(1.8, size * 0.04);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(tailX, 0);
-    ctx.lineTo(tipX - size * 0.12, 0);
+    ctx.moveTo(baseX, 0);
+    ctx.lineTo(neckX + size * 0.03, 0);
     ctx.stroke();
 
-    // Bold black ink shaft
-    ctx.strokeStyle = '#181614';
-    ctx.lineWidth = Math.max(2.6, size * 0.062);
-    ctx.beginPath();
-    ctx.moveTo(tailX, 0);
-    ctx.lineTo(tipX - size * 0.1, 0);
-    ctx.stroke();
-
-    // Sharp black spearhead
+    // Razor-sharp narrow diamond spearhead
     ctx.fillStyle = '#181614';
     ctx.beginPath();
-    ctx.moveTo(tipX + size * 0.08, 0);
-    ctx.lineTo(tipX - size * 0.13, -size * 0.085);
-    ctx.lineTo(tipX - size * 0.08, 0);
-    ctx.lineTo(tipX - size * 0.13, size * 0.085);
+    ctx.moveTo(tipX + size * 0.05, 0);
+    ctx.lineTo(neckX, -size * 0.062);
+    ctx.lineTo(neckX + size * 0.035, 0);
+    ctx.lineTo(neckX, size * 0.062);
     ctx.closePath();
     ctx.fill();
 
@@ -180,69 +178,40 @@ export function drawSoldierGlyph(
     return;
   }
 
-  // ---------- 刀: chunky calligraphy + crisp ink crescent slash ----------
+  // ---------- 刀: snappy forward chop-lean + squash-stretch + subtle steel glint ----------
   if (kind === '刀' && m > 0.04) {
     const chop = Math.sin(m * Math.PI);
-    const swing = (m - 0.45) * 0.95;
+    const facing = Math.cos(aimAngle) >= 0 ? 1 : -1;
+    const lean = (m - 0.36) * 0.46 * facing;
 
+    // Subtle crisp steel glint near leading edge (no heavy dark bowl arc inside tile)
     ctx.save();
     ctx.rotate(aimAngle);
-    const arcR = size * (0.42 + (1 - m) * 0.14);
-    ctx.strokeStyle = `rgba(24, 22, 20, ${(0.82 * chop).toFixed(2)})`;
-    ctx.lineWidth = Math.max(2.4, size * 0.085 * chop);
+    const gx = size * (0.22 + chop * 0.08);
+    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.85 * chop).toFixed(2)})`;
+    ctx.lineWidth = Math.max(1.8, size * 0.04);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(-size * 0.04, 0, arcR, -Math.PI * 0.46, Math.PI * 0.46);
+    ctx.moveTo(gx - size * 0.06, -size * 0.12);
+    ctx.lineTo(gx + size * 0.06, size * 0.12);
     ctx.stroke();
-
-    ctx.strokeStyle = `rgba(255, 255, 255, ${(0.88 * chop).toFixed(2)})`;
-    ctx.lineWidth = Math.max(1.2, size * 0.032 * chop);
+    ctx.strokeStyle = `rgba(24, 22, 20, ${(0.45 * chop).toFixed(2)})`;
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(-size * 0.02, 0, arcR - size * 0.03, -Math.PI * 0.36, Math.PI * 0.36);
+    ctx.moveTo(gx - size * 0.04, -size * 0.1);
+    ctx.lineTo(gx + size * 0.07, size * 0.11);
     ctx.stroke();
     ctx.restore();
 
-    ctx.rotate(swing);
-    ctx.scale(1 + chop * 0.12, 1 - chop * 0.04);
+    ctx.translate(Math.cos(aimAngle) * chop * size * 0.085, Math.sin(aimAngle) * chop * size * 0.085);
+    ctx.rotate(lean);
+    ctx.scale(1 + chop * 0.13, 1 - chop * 0.06);
   } else if (kind === '骑' && m > 0.04) {
-    // ---------- 骑: energetic bounce + sharp slender black ink lance streaks ----------
+    // ---------- 骑: crisp energetic charge bounce/lean (targeted needle-lances drawn via spearLunge) ----------
     const pulse = Math.sin(m * Math.PI);
-    ctx.translate(0, -pulse * size * 0.07);
-
-    ctx.save();
-    const lances = 5;
-    const innerR = size * 0.22;
-    const outerR = size * (0.48 + pulse * 0.42);
-    ctx.strokeStyle = `rgba(24, 22, 20, ${(0.86 * pulse).toFixed(2)})`;
-    ctx.lineWidth = Math.max(1.7, size * 0.04);
-    ctx.lineCap = 'round';
-    for (let i = 0; i < lances; i++) {
-      const a = aimAngle + (Math.PI * 2 * i) / lances + (1 - m) * 0.28;
-      const ca = Math.cos(a);
-      const sa = Math.sin(a);
-      ctx.beginPath();
-      ctx.moveTo(ca * innerR, sa * innerR);
-      ctx.lineTo(ca * outerR, sa * outerR);
-      ctx.stroke();
-
-      // Sharp ink needle point
-      ctx.fillStyle = `rgba(24, 22, 20, ${(0.9 * pulse).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.moveTo(ca * (outerR + size * 0.09), sa * (outerR + size * 0.09));
-      ctx.lineTo(
-        ca * (outerR - size * 0.06) - sa * size * 0.045,
-        sa * (outerR - size * 0.06) + ca * size * 0.045,
-      );
-      ctx.lineTo(
-        ca * (outerR - size * 0.06) + sa * size * 0.045,
-        sa * (outerR - size * 0.06) - ca * size * 0.045,
-      );
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-
-    ctx.scale(1 + pulse * 0.09, 1 + pulse * 0.09);
+    ctx.translate(Math.cos(aimAngle) * pulse * size * 0.065, -pulse * size * 0.075);
+    ctx.rotate(Math.cos(aimAngle) * pulse * 0.085);
+    ctx.scale(1 + pulse * 0.08, 1 - pulse * 0.03);
   }
 
   // Main chunky black calligraphy glyph
