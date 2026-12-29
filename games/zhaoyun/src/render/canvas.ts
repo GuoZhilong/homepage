@@ -3469,6 +3469,9 @@ export class GameRenderer {
 
     const scale = progress < 0.15 ? 0.78 + (progress / 0.15) * 0.3 : 1.08 - Math.min(0.08, (progress - 0.15) * 0.3);
 
+    const isCrimson = b.color === '#c83e2b';
+    const isPurple = b.color === '#9c5be8';
+
     ctx.save();
     ctx.globalAlpha = Math.max(0, alpha);
     ctx.translate(cx, cy - rise);
@@ -3476,32 +3479,42 @@ export class GameRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // Warm golden aura behind calligraphy
-    ctx.shadowColor = 'rgba(255, 214, 72, 0.92)';
+    // Palette-matched aura behind calligraphy (crimson warlord / royal purple / radiant imperial gold)
+    ctx.shadowColor = isCrimson
+      ? 'rgba(220, 38, 38, 0.85)'
+      : isPurple
+        ? 'rgba(155, 81, 224, 0.88)'
+        : 'rgba(255, 214, 72, 0.92)';
     ctx.shadowBlur = 14;
 
-    // Big golden calligraphy title: 合成武将
+    // Big calligraphy title (Boss来袭 / 合成武将 / 斩将大捷)
     const titlePx = Math.max(20, Math.round(cs * 0.46));
     ctx.font = `900 ${titlePx}px ${CALLIGRAPHY}`;
     ctx.lineWidth = 4.4;
-    ctx.strokeStyle = '#5a3606';
+    ctx.strokeStyle = isCrimson ? '#2a0806' : isPurple ? '#38125c' : '#5a3606';
     ctx.strokeText(b.title, 0, -9);
 
-    const goldGrad = ctx.createLinearGradient(0, -titlePx * 0.9, 0, 4);
-    goldGrad.addColorStop(0, '#fff7b8');
-    goldGrad.addColorStop(0.55, '#ffd447');
-    goldGrad.addColorStop(1, '#e89b14');
-    ctx.fillStyle = goldGrad;
+    const titleGrad = ctx.createLinearGradient(0, -titlePx * 0.9, 0, 4);
+    if (isCrimson) {
+      titleGrad.addColorStop(0, '#ffe4d6');
+      titleGrad.addColorStop(0.5, '#e6392e');
+      titleGrad.addColorStop(1, '#991b1b');
+    } else {
+      titleGrad.addColorStop(0, '#fff7b8');
+      titleGrad.addColorStop(0.55, '#ffd447');
+      titleGrad.addColorStop(1, '#e89b14');
+    }
+    ctx.fillStyle = titleGrad;
     ctx.fillText(b.title, 0, -9);
 
-    // Subtitle directly beneath: 攻击提升
+    // Subtitle directly beneath
     ctx.shadowBlur = 6;
     const subPx = Math.max(13, Math.round(cs * 0.28));
     ctx.font = `800 ${subPx}px "PingFang SC", "Hiragino Sans GB", sans-serif`;
     ctx.lineWidth = 3.2;
-    ctx.strokeStyle = '#2d1c06';
+    ctx.strokeStyle = isCrimson ? '#260705' : isPurple ? '#280d42' : '#2d1c06';
     ctx.strokeText(b.sub, 0, titlePx * 0.42);
-    ctx.fillStyle = '#fff5c8';
+    ctx.fillStyle = isCrimson ? '#ffe6dc' : isPurple ? '#f3e5ff' : '#fff5c8';
     ctx.fillText(b.sub, 0, titlePx * 0.42);
 
     ctx.restore();
