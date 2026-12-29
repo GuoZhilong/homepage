@@ -5,7 +5,13 @@ import {
   MAX_SOLDIER_LEVEL,
   RECRUIT_ANIM_DURATION_SEC,
 } from '../core/constants';
-import { ENEMY_SPAWN_DIST, getCell, previewDrop } from '../core/engine';
+import {
+  canUseDivineTalisman,
+  ENEMY_SPAWN_DIST,
+  getBrushOptions,
+  getCell,
+  previewDrop,
+} from '../core/engine';
 import { getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
 import type {
   BenchItem,
@@ -72,6 +78,8 @@ export interface SelectedBoardUnit {
   c: number;
   r: number;
 }
+
+export type ActiveToolMode = 'brush' | 'talisman' | null;
 
 export interface UnitInspectInfo {
   kind: 'soldier' | 'heroChar' | 'hero';
@@ -320,6 +328,7 @@ export class GameRenderer {
     drag: DragVisualState | null,
     selected: SelectedBoardUnit | null,
     map: MapDef = MAP_HULAOGUAN,
+    activeTool: ActiveToolMode = null,
   ): void {
     const ctx = this.ctx;
     const L = this.layout;
@@ -342,13 +351,16 @@ export class GameRenderer {
     this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
     this.drawUnitsAndHeroes(ctx, state, drag, selected);
+    if (activeTool && !drag) {
+      this.drawToolTargetHighlights(ctx, state, activeTool);
+    }
     this.drawShovelDigOverlays(ctx, state);
     this.drawEnemies(ctx, state, map);
     this.drawAdouUnits(ctx, state, map);
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
     this.drawRangeIndicator(ctx, state, drag, selected, 'outline');
-    this.drawBench(ctx, state, drag);
+    this.drawBench(ctx, state, drag, activeTool);
     this.drawRecruitArcs(ctx, state);
     this.drawDragGuides(ctx, state, drag);
     this.drawFloatingTexts(ctx, state);
@@ -950,6 +962,54 @@ export class GameRenderer {
         selected.r === h.r &&
         (selected.c === h.c || selected.c === h.c + 1);
       this.drawHeroUnit(ctx, state, h, isSelected);
+    }
+  }
+
+  /** Crisp warm golden target highlight/shimmer on eligible player board units while 笔 or 神兵 is armed */
+  private drawToolTargetHighlights(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    activeTool: Exclude<ActiveToolMode, null>,
+  ): void {
+    const L = this.layout;
+    const cs = L.cellSize;
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * 8.5);
+
+    const drawBox = (x: number, y: number, w: number, h: number) => {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 224, 102, ${(0.18 + pulse * 0.14).toFixed(3)})`;
+      ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
+      ctx.strokeStyle = `rgba(245, 194, 54, ${(0.78 + pulse * 0.22).toFixed(3)})`;
+      ctx.lineWidth = 2.5;
+      ctx.shadowColor = 'rgba(255, 214, 72, 0.78)';
+      ctx.shadowBlur = 7 + pulse * 4;
+      ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
+      ctx.restore();
+    };
+
+    for (let r = 0; r < BOARD_ROWS; r++) {
+      for (let c = 0; c < BOARD_COLS; c++) {
+        const cell = state.cells[r][c];
+        if (cell.owner !== 'bottom' || cell.kind !== 'unlocked' || !cell.occupant) continue;
+        if (cell.occupant.type === 'heroRef') continue;
+        const loc: DragLocation = { zone: 'board', c, r };
+        const eligible =
+          activeTool === 'brush'
+            ? getBrushOptions(state, 'bottom', loc).length > 0
+            : canUseDivineTalisman(state, 'bottom', loc);
+        if (eligible) {
+          drawBox(L.board.x + c * cs, L.board.y + r * cs, cs, cs);
+        }
+      }
+    }
+
+    if (activeTool === 'talisman') {
+      for (const h of state.heroes.values()) {
+        if (h.side !== 'bottom') continue;
+        if (canUseDivineTalisman(state, 'bottom', { zone: 'board', c: h.c, r: h.r })) {
+          drawBox(L.board.x + h.c * cs, L.board.y + h.r * cs, cs * 2, cs);
+        }
+      }
     }
   }
 
@@ -1928,6 +1988,7 @@ export class GameRenderer {
     ctx: CanvasRenderingContext2D,
     state: GameState,
     drag: DragVisualState | null,
+    activeTool: ActiveToolMode = null,
   ): void {
     const L = this.layout;
     const hut = L.hutRect;
@@ -1997,6 +2058,25 @@ export class GameRenderer {
       ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
 
       const item = bench[i];
+      if (!drag && activeTool && item) {
+        const loc: DragLocation = { zone: 'bench', index: i };
+        const eligible =
+          activeTool === 'brush'
+            ? getBrushOptions(state, 'bottom', loc).length > 0
+            : canUseDivineTalisman(state, 'bottom', loc);
+        if (eligible) {
+          ctx.save();
+          ctx.fillStyle = `rgba(255, 224, 102, ${(0.22 + pulse * 0.14).toFixed(3)})`;
+          ctx.fillRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4);
+          ctx.strokeStyle = `rgba(245, 194, 54, ${(0.8 + pulse * 0.2).toFixed(3)})`;
+          ctx.lineWidth = 2.4;
+          ctx.shadowColor = 'rgba(255, 214, 72, 0.72)';
+          ctx.shadowBlur = 6 + pulse * 4;
+          ctx.strokeRect(r.x + 2.5, r.y + 2.5, r.w - 5, r.h - 5);
+          ctx.restore();
+        }
+      }
+
       if (drag) {
         const p = previewDrop(state, 'bottom', drag.from, { zone: 'bench', index: i });
         if (drag.hover?.zone === 'bench' && drag.hover.index === i && p.valid) {

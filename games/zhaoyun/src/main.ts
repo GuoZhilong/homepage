@@ -3,8 +3,12 @@ import { sfx } from './audio/sfx';
 import { runAiStep } from './core/ai';
 import { BOARD_ROWS } from './core/constants';
 import {
+  applyBrushRewrite,
+  applyDivineTalisman,
+  canUseDivineTalisman,
   createGameState,
   drainSfxEvents,
+  getBrushOptions,
   getCell,
   getRecruitCost,
   moveItem,
@@ -15,15 +19,16 @@ import {
   toggleSpeedMult,
 } from './core/engine';
 import { MAP_HULAOGUAN } from './core/maps';
-import type { DragLocation, GameState } from './core/types';
+import type { BrushOption, DragLocation, GameState } from './core/types';
 import {
   GameRenderer,
   getHeroFuseHint,
   getUnitInspectInfo,
+  type ActiveToolMode,
   type DragVisualState,
   type SelectedBoardUnit,
 } from './render/canvas';
-import { hitTestLocation } from './render/layout';
+import { hitTestLocation, locationCenter } from './render/layout';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const bunPillEl = document.getElementById('bun-pill') as HTMLElement;
@@ -47,6 +52,16 @@ const unitWeaponNameEl = document.getElementById('unit-weapon-name') as HTMLElem
 const unitWeaponAtkEl = document.getElementById('unit-weapon-atk') as HTMLElement;
 const unitWeaponDescEl = document.getElementById('unit-weapon-desc') as HTMLElement;
 const fuseHintEl = document.getElementById('fuse-hint') as HTMLElement;
+const opponentNoticeEl = document.getElementById('opponent-notice') as HTMLElement;
+const toolModePillEl = document.getElementById('tool-mode-pill') as HTMLElement;
+const brushPickerEl = document.getElementById('brush-picker') as HTMLElement;
+const brushPickerTitleEl = document.getElementById('brush-picker-title') as HTMLElement;
+const brushPickerOptionsEl = document.getElementById('brush-picker-options') as HTMLElement;
+const brushPickerCloseBtn = document.getElementById('brush-picker-close') as HTMLButtonElement;
+const brushBtn = document.getElementById('brush-btn') as HTMLButtonElement;
+const brushFillEl = document.getElementById('brush-fill') as HTMLElement;
+const talismanBtn = document.getElementById('talisman-btn') as HTMLButtonElement;
+const talismanFillEl = document.getElementById('talisman-fill') as HTMLElement;
 const recruitBtn = document.getElementById('recruit-btn') as HTMLButtonElement;
 const recruitFillEl = document.getElementById('recruit-fill') as HTMLElement;
 const recruitCostEl = document.getElementById('recruit-cost')!;
@@ -65,8 +80,16 @@ let state: GameState = createGameState(MAP_HULAOGUAN);
 let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
 let selected: SelectedBoardUnit | null = null;
+let activeTool: ActiveToolMode = null;
+let brushTargetLoc: DragLocation | null = null;
 let lastPlayerBuns = state.sides.bottom.buns;
 let lastCouldAffordRecruit = state.sides.bottom.buns >= getRecruitCost(state.sides.bottom);
+let lastBrushReady = false;
+let lastTalismanReady = false;
+let lastBrushFillText = '';
+let lastTalismanFillText = '';
+let lastOpponentNoticeKey = '';
+let lastToolPillText = '';
 let lastBunText = '';
 let lastMapText = '';
 let lastWaveText = '';
@@ -80,6 +103,10 @@ let recruitPressTimer: number | null = null;
 let recruitShakeTimer: number | null = null;
 let recruitPulseTimer: number | null = null;
 let bunBumpTimer: number | null = null;
+let brushShakeTimer: number | null = null;
+let talismanShakeTimer: number | null = null;
+let brushPulseTimer: number | null = null;
+let talismanPulseTimer: number | null = null;
 
 interface PointerSession {
   pointerId: number;
@@ -195,7 +222,153 @@ function syncLayoutDom(): void {
   footerBarEl.style.top = `${L.recruitTopY}px`;
   const midlineY = Math.max(L.headerHeight + 4, Math.round(L.board.y + L.board.h * 0.5 - 14));
   fuseHintEl.style.top = `${midlineY}px`;
+  opponentNoticeEl.style.top = `${Math.max(L.headerHeight + 4, L.board.y + 8)}px`;
+  toolModePillEl.style.top = `${Math.max(L.board.y + 12, L.benchY - 34)}px`;
   positionUnitPanel(true);
+  if (brushTargetLoc) {
+    positionBrushPicker(brushTargetLoc);
+  }
+}
+
+function clearActiveTool(): void {
+  activeTool = null;
+  brushTargetLoc = null;
+  brushPickerEl.classList.add('hidden');
+}
+
+function triggerMedallionShake(btn: HTMLButtonElement, kind: 'brush' | 'talisman'): void {
+  btn.classList.remove('shake');
+  void btn.offsetWidth;
+  btn.classList.add('shake');
+  if (kind === 'brush') {
+    if (brushShakeTimer !== null) window.clearTimeout(brushShakeTimer);
+    brushShakeTimer = window.setTimeout(() => {
+      btn.classList.remove('shake');
+      brushShakeTimer = null;
+    }, 280);
+  } else {
+    if (talismanShakeTimer !== null) window.clearTimeout(talismanShakeTimer);
+    talismanShakeTimer = window.setTimeout(() => {
+      btn.classList.remove('shake');
+      talismanShakeTimer = null;
+    }, 280);
+  }
+}
+
+function triggerMedallionReadyPulse(btn: HTMLButtonElement, kind: 'brush' | 'talisman'): void {
+  btn.classList.remove('ready-pulse');
+  void btn.offsetWidth;
+  btn.classList.add('ready-pulse');
+  if (kind === 'brush') {
+    if (brushPulseTimer !== null) window.clearTimeout(brushPulseTimer);
+    brushPulseTimer = window.setTimeout(() => {
+      btn.classList.remove('ready-pulse');
+      brushPulseTimer = null;
+    }, 380);
+  } else {
+    if (talismanPulseTimer !== null) window.clearTimeout(talismanPulseTimer);
+    talismanPulseTimer = window.setTimeout(() => {
+      btn.classList.remove('ready-pulse');
+      talismanPulseTimer = null;
+    }, 380);
+  }
+}
+
+function positionBrushPicker(loc: DragLocation): void {
+  const L = renderer.layout;
+  const center = locationCenter(L, loc);
+  const pickerW = Math.max(216, brushPickerEl.offsetWidth || 236);
+  const pickerH = Math.max(92, brushPickerEl.offsetHeight || 104);
+  const left = Math.max(8, Math.min(L.width - pickerW - 8, Math.round(center.x - pickerW / 2)));
+  let top = Math.round(center.y - L.cellSize * 0.65 - pickerH);
+  if (top < L.headerHeight + 6) {
+    top = Math.min(L.height - pickerH - 8, Math.round(center.y + L.cellSize * 0.65));
+  }
+  brushPickerEl.style.left = `${left}px`;
+  brushPickerEl.style.top = `${top}px`;
+}
+
+function openBrushPicker(loc: DragLocation, options: BrushOption[]): void {
+  brushTargetLoc = loc;
+  const targetItem = peekDraggedItem(state, 'bottom', loc);
+  const isHeroChar = targetItem?.type === 'heroChar';
+  brushPickerTitleEl.textContent = isHeroChar
+    ? `改字笔 · 改写「${targetItem.char}」`
+    : targetItem?.type === 'soldier'
+      ? `改字笔 · 改写「${targetItem.kind}」`
+      : '改字笔 · 选择改写';
+
+  brushPickerOptionsEl.innerHTML = '';
+  for (const opt of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'brush-opt';
+    if (isHeroChar) btn.classList.add('is-hero-char');
+    if (opt.fuseRarity === 'gold') btn.classList.add('fuse-gold');
+    else if (opt.fuseRarity === 'purple') btn.classList.add('fuse-purple');
+
+    const glyph = document.createElement('span');
+    glyph.className = 'brush-opt-glyph';
+    glyph.textContent = opt.value;
+    btn.appendChild(glyph);
+
+    if (opt.fuseName) {
+      const tag = document.createElement('span');
+      tag.className = 'brush-opt-tag';
+      tag.textContent = `合·${opt.fuseName}`;
+      btn.appendChild(tag);
+    }
+
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      sfx.unlock();
+      if (!brushTargetLoc || state.paused || state.winner) {
+        clearActiveTool();
+        updateHud();
+        return;
+      }
+      const ok = applyBrushRewrite(state, 'bottom', brushTargetLoc, opt.value);
+      flushSfx();
+      if (!ok) {
+        sfx.playInvalid();
+      }
+      clearActiveTool();
+      updateHud();
+    });
+
+    brushPickerOptionsEl.appendChild(btn);
+  }
+
+  brushPickerEl.classList.remove('hidden');
+  positionBrushPicker(loc);
+}
+
+function toggleTool(tool: 'brush' | 'talisman'): void {
+  sfx.unlock();
+  if (state.paused || state.winner) return;
+  cancelActiveDrag();
+  selected = null;
+
+  if (activeTool === tool) {
+    clearActiveTool();
+    sfx.playUiClick(false);
+    updateHud();
+    return;
+  }
+
+  const player = state.sides.bottom;
+  const charge = tool === 'brush' ? player.brushCharge : player.talismanCharge;
+  if (charge < 1) {
+    sfx.playInvalid();
+    triggerMedallionShake(tool === 'brush' ? brushBtn : talismanBtn, tool);
+    return;
+  }
+
+  brushTargetLoc = null;
+  brushPickerEl.classList.add('hidden');
+  activeTool = tool;
+  sfx.playUiClick(true);
+  updateHud();
 }
 
 function positionUnitPanel(force = false): void {
@@ -350,6 +523,76 @@ function updateHud(): void {
   recruitBtn.classList.toggle('low-buns', !canAfford);
   recruitBtn.classList.toggle('ready', canAfford && !state.paused && !state.winner);
 
+  // Flanking 笔 (Brush) & 神兵 (Talisman) circular medallions
+  const brushReady = player.brushCharge >= 1 && !state.paused && !state.winner;
+  const talismanReady = player.talismanCharge >= 1 && !state.paused && !state.winner;
+
+  if (brushReady && !lastBrushReady) {
+    triggerMedallionReadyPulse(brushBtn, 'brush');
+  }
+  if (talismanReady && !lastTalismanReady) {
+    triggerMedallionReadyPulse(talismanBtn, 'talisman');
+  }
+  lastBrushReady = brushReady;
+  lastTalismanReady = talismanReady;
+
+  if ((activeTool === 'brush' && !brushReady) || (activeTool === 'talisman' && !talismanReady)) {
+    clearActiveTool();
+  }
+
+  const brushPctText = `${Math.max(0, Math.min(100, player.brushCharge * 100)).toFixed(1)}%`;
+  if (brushPctText !== lastBrushFillText) {
+    lastBrushFillText = brushPctText;
+    brushFillEl.style.height = brushPctText;
+  }
+  const talismanPctText = `${Math.max(0, Math.min(100, player.talismanCharge * 100)).toFixed(1)}%`;
+  if (talismanPctText !== lastTalismanFillText) {
+    lastTalismanFillText = talismanPctText;
+    talismanFillEl.style.height = talismanPctText;
+  }
+
+  brushBtn.classList.toggle('ready', brushReady);
+  brushBtn.classList.toggle('armed', activeTool === 'brush');
+  brushBtn.setAttribute('aria-pressed', String(activeTool === 'brush'));
+
+  talismanBtn.classList.toggle('ready', talismanReady);
+  talismanBtn.classList.toggle('armed', activeTool === 'talisman');
+  talismanBtn.setAttribute('aria-pressed', String(activeTool === 'talisman'));
+
+  // Tool mode guidance pill
+  const pillText =
+    activeTool === 'brush'
+      ? '改字笔：点击单字或兵种 · Esc取消'
+      : activeTool === 'talisman'
+        ? '神兵符：点击单位升1级 · Esc取消'
+        : '';
+  if (pillText !== lastToolPillText) {
+    lastToolPillText = pillText;
+    if (pillText) {
+      toolModePillEl.textContent = pillText;
+      toolModePillEl.classList.remove('hidden');
+    } else {
+      toolModePillEl.classList.add('hidden');
+    }
+  }
+
+  // Translucent top Opponent Notice Banner (frame 270: 敌方使用了...)
+  const opp = state.opponentNotice;
+  if (opp && opp.timer > 0) {
+    const elapsed = opp.maxTimer - opp.timer;
+    const alpha = Math.min(1, elapsed / 0.18, opp.timer / 0.38);
+    const noticeKey = `${opp.text}|${alpha.toFixed(2)}`;
+    if (noticeKey !== lastOpponentNoticeKey) {
+      lastOpponentNoticeKey = noticeKey;
+      opponentNoticeEl.textContent = opp.text;
+      opponentNoticeEl.style.opacity = alpha.toFixed(2);
+    }
+    opponentNoticeEl.classList.remove('hidden');
+  } else if (lastOpponentNoticeKey !== '') {
+    lastOpponentNoticeKey = '';
+    opponentNoticeEl.classList.add('hidden');
+  }
+
   const hint = getHeroFuseHint(state, drag) ?? '';
   if (hint !== lastFuseHintText) {
     lastFuseHintText = hint;
@@ -427,6 +670,7 @@ function updateHud(): void {
     lastOverlayKey = overlayKey;
     if (state.winner) {
       cancelActiveDrag();
+      clearActiveTool();
       const win = state.winner === 'bottom';
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.remove('hidden', 'win', 'lose');
@@ -437,6 +681,7 @@ function updateHud(): void {
       resumeBtn.classList.add('hidden');
     } else if (state.paused) {
       cancelActiveDrag();
+      clearActiveTool();
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.add('hidden');
       modalTitleEl.textContent = '已暂停';
@@ -452,6 +697,7 @@ function handleRecruit(): void {
   sfx.unlock();
   if (state.paused || state.winner) return;
   selected = null;
+  clearActiveTool();
   triggerRecruitPress();
   const created = recruit(state, 'bottom');
   flushSfx();
@@ -472,12 +718,19 @@ function resetGame(): void {
   sfx.unlock();
   sfx.playUiClick(true);
   cancelActiveDrag();
+  clearActiveTool();
   const prevSpeed = state.speedMult;
   state = createGameState(MAP_HULAOGUAN);
   setSpeedMult(state, prevSpeed);
   selected = null;
   lastPlayerBuns = state.sides.bottom.buns;
   lastCouldAffordRecruit = state.sides.bottom.buns >= getRecruitCost(state.sides.bottom);
+  lastBrushReady = false;
+  lastTalismanReady = false;
+  lastBrushFillText = '';
+  lastTalismanFillText = '';
+  lastOpponentNoticeKey = '';
+  lastToolPillText = '';
   lastBunText = '';
   lastMapText = '';
   lastWaveText = '';
@@ -498,6 +751,44 @@ canvas.addEventListener('pointerdown', (e) => {
 
   const pt = toCanvasCoords(e.clientX, e.clientY);
   const loc = hitTestLocation(renderer.layout, pt.x, pt.y);
+
+  // Active tactical tool mode (改字笔 / 神兵符) intercepts board & bench taps
+  if (activeTool) {
+    e.preventDefault();
+    if (!loc) {
+      clearActiveTool();
+      sfx.playUiClick(false);
+      updateHud();
+      return;
+    }
+
+    if (activeTool === 'talisman') {
+      if (canUseDivineTalisman(state, 'bottom', loc)) {
+        const ok = applyDivineTalisman(state, 'bottom', loc);
+        flushSfx();
+        if (!ok) sfx.playInvalid();
+        clearActiveTool();
+      } else {
+        sfx.playInvalid();
+        clearActiveTool();
+      }
+      updateHud();
+      return;
+    }
+
+    // activeTool === 'brush'
+    const options = getBrushOptions(state, 'bottom', loc);
+    if (options.length > 0) {
+      openBrushPicker(loc, options);
+      sfx.playUiClick(true);
+    } else {
+      sfx.playInvalid();
+      clearActiveTool();
+    }
+    updateHud();
+    return;
+  }
+
   if (!loc) {
     selected = null;
     return;
@@ -644,6 +935,14 @@ window.addEventListener('blur', () => {
 });
 
 recruitBtn.addEventListener('click', handleRecruit);
+brushBtn.addEventListener('click', () => toggleTool('brush'));
+talismanBtn.addEventListener('click', () => toggleTool('talisman'));
+brushPickerCloseBtn.addEventListener('click', () => {
+  sfx.unlock();
+  clearActiveTool();
+  sfx.playUiClick(false);
+  updateHud();
+});
 speedBtn.addEventListener('click', toggleSpeed);
 
 muteBtn.addEventListener('click', () => {
@@ -676,7 +975,11 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     handleRecruit();
   } else if (e.code === 'Escape') {
-    if (drag || pointerDownInfo) {
+    if (activeTool || brushTargetLoc) {
+      clearActiveTool();
+      sfx.playUiClick(false);
+      updateHud();
+    } else if (drag || pointerDownInfo) {
       cancelActiveDrag();
       sfx.playUiClick(false);
     } else if (!state.winner) {
@@ -684,6 +987,10 @@ window.addEventListener('keydown', (e) => {
       sfx.playUiClick(!state.paused);
       updateHud();
     }
+  } else if (e.code === 'KeyQ') {
+    toggleTool('brush');
+  } else if (e.code === 'KeyE') {
+    toggleTool('talisman');
   } else if (e.code === 'KeyP') {
     if (!state.winner) {
       state.paused = !state.paused;
@@ -721,7 +1028,7 @@ function loop(ts: number): void {
   stepGame(state, rawDt, MAP_HULAOGUAN, runAiStep);
   flushSfx();
 
-  renderer.render(state, drag, selected, MAP_HULAOGUAN);
+  renderer.render(state, drag, selected, MAP_HULAOGUAN, activeTool);
   updateHud();
   requestAnimationFrame(loop);
 }

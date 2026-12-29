@@ -980,6 +980,72 @@ export class ProceduralSfx {
     });
   }
 
+  /** Crisp ink-brush calligraphy swoosh + jade chime when using 改字笔 */
+  public playBrushUse(): void {
+    if (!this.canPlay('brushUse', 80, 'high')) return;
+    // Wet calligraphy brush swoosh across paper
+    this.playNoise({
+      duration: 0.14,
+      gain: 0.2,
+      filterType: 'bandpass',
+      freqStart: 950,
+      freqEnd: 2650,
+      q: 1.9,
+      attack: 0.008,
+    });
+    // Bright two-note pentatonic jade chime
+    this.playTone({
+      type: 'triangle',
+      freqStart: PENTA.A5,
+      duration: 0.22,
+      delay: 0.03,
+      gain: 0.22,
+      attack: 0.004,
+      filterFreq: 4200,
+    });
+    this.playTone({
+      type: 'sine',
+      freqStart: PENTA.D6,
+      duration: 0.3,
+      delay: 0.085,
+      gain: 0.18,
+      attack: 0.004,
+    });
+  }
+
+  /** Resonant golden bell + ascending pentatonic shimmer when using 神兵符 */
+  public playTalismanUse(): void {
+    if (!this.canPlay('talismanUse', 80, 'high')) return;
+    // Resonant golden temple bell fundamental + harmonic
+    this.playTone({
+      type: 'sine',
+      freqStart: PENTA.D5,
+      duration: 0.52,
+      gain: 0.24,
+      attack: 0.004,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: PENTA.A5 * 1.5,
+      duration: 0.36,
+      gain: 0.09,
+      attack: 0.003,
+    });
+    // Ascending golden chime flourish
+    const notes = [PENTA.Fs5, PENTA.A5, PENTA.D6];
+    notes.forEach((f, i) => {
+      this.playTone({
+        type: 'triangle',
+        freqStart: f,
+        duration: 0.32,
+        delay: 0.045 + i * 0.055,
+        gain: 0.2,
+        attack: 0.004,
+        filterFreq: 4600,
+      });
+    });
+  }
+
   /** Dispatch a single simulation SfxEvent (filters out opponent UI/combat clutter cleanly) */
   public playEvent(ev: SfxEvent): void {
     const isOpponent = ev.side === 'top';
@@ -1007,6 +1073,12 @@ export class ProceduralSfx {
         break;
       case 'shovelDig':
         if (!isOpponent) this.playShovelDig();
+        break;
+      case 'brushUse':
+        if (!isOpponent) this.playBrushUse();
+        break;
+      case 'talismanUse':
+        if (!isOpponent) this.playTalismanUse();
         break;
       case 'attack':
         if (!isOpponent) this.playAttack(ev.soldierKind ?? '刀');
