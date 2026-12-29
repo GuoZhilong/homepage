@@ -1180,6 +1180,20 @@ export class GameRenderer {
             state.time,
             Boolean(occ.hasTarget),
           );
+          const sideState = state.sides[cell.owner];
+          if (sideState.hasteTimer > 0) {
+            this.drawHasteWindWisps(
+              ctx,
+              x,
+              y,
+              cs,
+              cs,
+              state.time,
+              sideState.hasteTimer,
+              sideState.hasteMult,
+              r * 11 + c * 3,
+            );
+          }
           drawLevelBadge(ctx, x, y, cs, occ.level, '#181614');
         } else if (occ.type === 'heroChar') {
           drawHeroCharGlyph(ctx, x + cs / 2, y + cs / 2, cs, occ.char, true, state.time);
@@ -1375,8 +1389,71 @@ export class GameRenderer {
     // Single top-right superscript level digit
     drawLevelBadge(ctx, x + cs - 2, y - 1, cs, h.level, '#181614');
 
+    const sideState = state.sides[h.side];
+    if (sideState.hasteTimer > 0) {
+      this.drawHasteWindWisps(
+        ctx,
+        L.board.x + h.c * cs,
+        L.board.y + h.r * cs,
+        cs * 2,
+        cs,
+        state.time,
+        sideState.hasteTimer,
+        sideState.hasteMult,
+        h.id * 7,
+      );
+    }
+
     if (isSelected) {
       this.drawCornerBrackets(ctx, L.board.x + h.c * cs, L.board.y + h.r * cs, cs * 2, cs, state.time);
+    }
+    ctx.restore();
+  }
+
+  /** Tasteful hand-inked rising warm golden-jade speed wisps on haste-buffed combat units */
+  private drawHasteWindWisps(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    time: number,
+    hasteTimer: number,
+    hasteMult: number,
+    seed: number,
+  ): void {
+    const fade = Math.min(1, hasteTimer / 0.6);
+    const boost = Math.min(1.35, Math.max(0.65, (hasteMult - 1) / 0.25));
+    const streaks = w > h * 1.4 ? 4 : 3;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < streaks; i++) {
+      const p = (time * (1.75 + boost * 0.45) + i * (1 / streaks) + (seed % 9) * 0.11) % 1;
+      const alpha = Math.sin(p * Math.PI) * 0.72 * fade;
+      if (alpha <= 0.03) continue;
+
+      // Tuck wisps along left/right tile margins so center calligraphy stays 100% crisp & legible
+      const onLeft = i % 2 === 0;
+      const sx = onLeft
+        ? x + w * (0.09 + (i * 0.03))
+        : x + w * (0.91 - ((i - 1) * 0.03));
+      const sy = y + h * (0.86 - p * 0.68);
+      const len = h * (0.17 + boost * 0.05);
+
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = i % 2 === 0 ? '#eab308' : '#34a875';
+      ctx.lineWidth = Math.max(1.4, h * 0.035);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(sx + (onLeft ? -1.8 : 1.8), sy - len * 0.5, sx, sy - len);
+      ctx.stroke();
+
+      // Tiny warm speed glint fleck at tip
+      ctx.fillStyle = '#fff4b8';
+      ctx.beginPath();
+      ctx.arc(sx, sy - len, 1.15, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -1416,13 +1493,30 @@ export class GameRenderer {
       const p = samplePath(map, e.side, e.pathDist);
       const sp = cellToScreen(L, p.x, p.y);
       const stunned = e.stunTimer > 0;
+      const trappedInPit =
+        stunned &&
+        state.traps.some(
+          (tr) =>
+            tr.side === e.side &&
+            tr.caughtIds.includes(e.id) &&
+            Math.abs(e.pathDist - tr.pathDist) <= 0.55,
+        );
       const bob = stunned ? 0 : Math.abs(Math.sin(e.wobblePhase)) * (e.isBoss ? 2.8 : 2.2);
-      const strideTilt = stunned ? 0 : Math.sin(e.wobblePhase) * (e.isBoss ? 0.05 : 0.075);
+      const strideTilt = trappedInPit
+        ? Math.sin(state.time * 28 + e.id) * 0.16
+        : stunned
+          ? 0
+          : Math.sin(e.wobblePhase) * (e.isBoss ? 0.05 : 0.075);
 
       const recoilMag = e.recoil;
       const rx = Math.cos(e.hitAngle) * recoilMag * cs * 0.12;
       const ry = Math.sin(e.hitAngle) * recoilMag * cs * 0.12;
-      const stunJitter = stunned ? Math.sin(state.time * 42 + e.id) * 1.6 : 0;
+      const stunJitter = trappedInPit
+        ? Math.sin(state.time * 34 + e.id) * 2.4
+        : stunned
+          ? Math.sin(state.time * 42 + e.id) * 1.6
+          : 0;
+      const pitSinkY = trappedInPit ? cs * 0.14 : 0;
 
       // Smooth emerge fade/scale stepping out of spawn gate over pathDist ENEMY_SPAWN_DIST..+0.30
       const emergeT = Math.max(0, Math.min(1, (e.pathDist - ENEMY_SPAWN_DIST) / 0.3));
@@ -1435,7 +1529,7 @@ export class GameRenderer {
         : sp.x;
 
       ctx.save();
-      ctx.translate(drawX + rx + stunJitter, sp.y + ry);
+      ctx.translate(drawX + rx + stunJitter, sp.y + ry + pitSinkY);
       ctx.globalAlpha = emergeAlpha;
       if (emergeScale < 0.999) {
         ctx.scale(emergeScale, emergeScale);
@@ -1504,7 +1598,9 @@ export class GameRenderer {
       ctx.save();
       ctx.translate(0, -bob);
       ctx.rotate(strideTilt);
-      if (e.hitFlash > 0.35) {
+      if (trappedInPit) {
+        ctx.scale(1.06, 0.84);
+      } else if (e.hitFlash > 0.35) {
         ctx.scale(1.1, 0.92);
       }
 
@@ -1575,6 +1671,23 @@ export class GameRenderer {
           ctx.fillStyle = i % 2 === 0 ? '#fb923c' : '#fde047';
           ctx.beginPath();
           ctx.arc(ex, ey, Math.max(1.3, (1 - lp * 0.5) * 2.4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (trappedInPit) {
+        // Tiny animated dirt clod puffs kicking up from pitfall rim as trapped enemy scrambles
+        ctx.save();
+        for (let i = 0; i < 3; i++) {
+          const lp = (state.time * 3.2 + i * 0.33 + e.id * 0.19) % 1;
+          const dir = i === 1 ? 0 : i === 0 ? -1 : 1;
+          const px = dir * cs * (0.14 + lp * 0.18) + Math.sin(lp * 9 + i) * 1.5;
+          const py = cs * 0.1 - Math.sin(lp * Math.PI) * cs * 0.22;
+          ctx.globalAlpha = emergeAlpha * (1 - lp) * 0.85;
+          ctx.fillStyle = i % 2 === 0 ? '#4d4a46' : '#73706a';
+          ctx.beginPath();
+          ctx.arc(px, py, Math.max(1.2, (1 - lp * 0.45) * 2.5), 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.restore();

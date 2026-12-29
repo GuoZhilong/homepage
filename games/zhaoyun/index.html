@@ -28,33 +28,40 @@
         </div>
       </div>
       <div class="hud-right">
-        <button id="pause-btn" class="icon-btn" type="button" aria-label="暂停" title="暂停 (P / Esc)">II</button>
-        <button
-          id="speed-btn"
-          class="icon-btn speed-btn"
-          type="button"
-          aria-label="切换倍速"
-          aria-pressed="false"
-          title="切换倍速 1× / 2× (F)"
-        >1×</button>
-        <button
-          id="mute-btn"
-          class="icon-btn mute-btn"
-          type="button"
-          aria-label="音效开关"
-          aria-pressed="false"
-          title="开启 / 静音音效 (M)"
-        >
-          <svg class="icon-svg icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 9.5v5h4l5 4V5.5l-5 4H4z" fill="currentColor" />
-            <path d="M16.5 8.5a4.8 4.8 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
-            <path d="M19.2 6a8.2 8.2 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
-          </svg>
-          <svg class="icon-svg icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M4 9.5v5h4l5 4V5.5l-5 4H4z" fill="currentColor" />
-            <path d="M16.5 9l5 6M21.5 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
-          </svg>
-        </button>
+        <div class="hud-util-row">
+          <button id="pause-btn" class="icon-btn" type="button" aria-label="暂停" title="暂停 (P / Esc)">II</button>
+          <button
+            id="speed-btn"
+            class="icon-btn speed-btn"
+            type="button"
+            aria-label="切换倍速"
+            aria-pressed="false"
+            title="切换倍速 1× / 2× (F)"
+          >1×</button>
+          <button
+            id="mute-btn"
+            class="icon-btn mute-btn"
+            type="button"
+            aria-label="音效开关"
+            aria-pressed="false"
+            title="开启 / 静音音效 (M)"
+          >
+            <svg class="icon-svg icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5v5h4l5 4V5.5l-5 4H4z" fill="currentColor" />
+              <path d="M16.5 8.5a4.8 4.8 0 0 1 0 7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+              <path d="M19.2 6a8.2 8.2 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+            </svg>
+            <svg class="icon-svg icon-sound-off" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9.5v5h4l5 4V5.5l-5 4H4z" fill="currentColor" />
+              <path d="M16.5 9l5 6M21.5 9l-5 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <div id="opp-tactical-strip" class="opp-tactical-strip" aria-label="敌方战术就绪状态">
+          <span id="opp-tac-drill" class="opp-tac-chip" title="敌方练兵符">练</span>
+          <span id="opp-tac-trap" class="opp-tac-chip" title="敌方陷阱">陷</span>
+          <span id="opp-tac-ink" class="opp-tac-chip" title="敌方擂台">擂</span>
+        </div>
       </div>
     </header>
 
@@ -97,6 +104,7 @@
 
     <div id="fuse-hint" class="fuse-hint hidden"></div>
     <div id="tool-mode-pill" class="tool-mode-pill hidden" role="status" aria-live="polite"></div>
+    <div id="status-pills" class="status-pills hidden" role="status" aria-live="polite"></div>
 
     <div id="brush-picker" class="brush-picker hidden" role="dialog" aria-label="改字笔选择">
       <div class="brush-picker-inner">

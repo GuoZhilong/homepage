@@ -72,6 +72,12 @@ const unitWeaponDescEl = document.getElementById('unit-weapon-desc') as HTMLElem
 const fuseHintEl = document.getElementById('fuse-hint') as HTMLElement;
 const opponentNoticeEl = document.getElementById('opponent-notice') as HTMLElement;
 const toolModePillEl = document.getElementById('tool-mode-pill') as HTMLElement;
+const statusPillsEl = document.getElementById('status-pills') as HTMLElement;
+const oppTacChips: Record<TacticalId, HTMLElement> = {
+  drill: document.getElementById('opp-tac-drill') as HTMLElement,
+  trap: document.getElementById('opp-tac-trap') as HTMLElement,
+  inkSpill: document.getElementById('opp-tac-ink') as HTMLElement,
+};
 const brushPickerEl = document.getElementById('brush-picker') as HTMLElement;
 const brushPickerTitleEl = document.getElementById('brush-picker-title') as HTMLElement;
 const brushPickerOptionsEl = document.getElementById('brush-picker-options') as HTMLElement;
@@ -114,6 +120,9 @@ let lastBrushFillText = '';
 let lastTalismanFillText = '';
 let lastOpponentNoticeKey = '';
 let lastToolPillText = '';
+let lastStatusPillsKey = '';
+let lastStatusShifted = false;
+const lastOppTacReady: Record<TacticalId, boolean> = { drill: false, trap: false, inkSpill: false };
 const lastTacReady: Record<TacticalId, boolean> = { drill: false, trap: false, inkSpill: false };
 const lastTacCdText: Record<TacticalId, string> = { drill: '', trap: '', inkSpill: '' };
 const tacShakeTimers: Record<TacticalId, number | null> = { drill: null, trap: null, inkSpill: null };
@@ -271,10 +280,20 @@ function syncLayoutDom(): void {
   fuseHintEl.style.top = `${midlineY}px`;
   opponentNoticeEl.style.top = `${Math.max(L.headerHeight + 4, L.board.y + 8)}px`;
   toolModePillEl.style.top = `${Math.max(L.board.y + 12, L.benchY - 34)}px`;
+  positionStatusPills(true);
   positionUnitPanel(true);
   if (brushTargetLoc) {
     positionBrushPicker(brushTargetLoc);
   }
+}
+
+function positionStatusPills(force = false): void {
+  const shifted = Boolean(activeTool || toolDrag);
+  if (!force && shifted === lastStatusShifted && statusPillsEl.style.top !== '') return;
+  lastStatusShifted = shifted;
+  const L = renderer.layout;
+  const offset = shifted ? 58 : 24;
+  statusPillsEl.style.top = `${Math.max(L.board.y + 12, L.benchY - offset)}px`;
 }
 
 function clearActiveTool(): void {
@@ -733,6 +752,44 @@ function updateHud(): void {
         cdEl.classList.add('hidden');
       }
     }
+
+    // Opponent top-right mini tactical readiness chips (frames 241 & 319)
+    const oppReady = canUseTactical(state, 'top', id);
+    if (oppReady !== lastOppTacReady[id]) {
+      lastOppTacReady[id] = oppReady;
+      oppTacChips[id].classList.toggle('ready', oppReady);
+    }
+  }
+
+  // Compact Player Active Status Pills (hidden when idle; zero clutter)
+  const pills: { cls: string; text: string }[] = [];
+  if (player.hasteTimer > 0.05) {
+    const pct = Math.max(1, Math.round((player.hasteMult - 1) * 100));
+    pills.push({ cls: 'haste', text: `疾速 +${pct}% ${player.hasteTimer.toFixed(1)}s` });
+  }
+  if (player.inkSlowTimer > 0.05) {
+    pills.push({ cls: 'ink', text: `泼墨 -25% ${player.inkSlowTimer.toFixed(1)}s` });
+  }
+  if (player.intimidateTimer > 0.05) {
+    pills.push({ cls: 'intimidate', text: `震慑 -22% ${player.intimidateTimer.toFixed(1)}s` });
+  }
+  const pillsKey = pills.map((p) => `${p.cls}:${p.text}`).join('|');
+  if (pills.length > 0) {
+    positionStatusPills();
+    if (pillsKey !== lastStatusPillsKey) {
+      lastStatusPillsKey = pillsKey;
+      statusPillsEl.innerHTML = '';
+      for (const p of pills) {
+        const el = document.createElement('span');
+        el.className = `status-pill ${p.cls}`;
+        el.textContent = p.text;
+        statusPillsEl.appendChild(el);
+      }
+    }
+    statusPillsEl.classList.remove('hidden');
+  } else if (lastStatusPillsKey !== '') {
+    lastStatusPillsKey = '';
+    statusPillsEl.classList.add('hidden');
   }
 
   // Tool mode guidance pill
@@ -917,9 +974,14 @@ function resetGame(): void {
   lastTalismanFillText = '';
   lastOpponentNoticeKey = '';
   lastToolPillText = '';
+  lastStatusPillsKey = '';
+  lastStatusShifted = false;
+  statusPillsEl.classList.add('hidden');
   for (const id of ['drill', 'trap', 'inkSpill'] as const) {
     lastTacReady[id] = false;
     lastTacCdText[id] = '';
+    lastOppTacReady[id] = false;
+    oppTacChips[id].classList.remove('ready');
   }
   lastBunText = '';
   lastMapText = '';
