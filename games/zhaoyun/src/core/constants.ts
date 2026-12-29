@@ -1,6 +1,6 @@
 export const BOARD_COLS = 8;
-export const BOARD_ROWS = 12;
-export const BENCH_SIZE = 6;
+export const BOARD_ROWS = 10;
+export const BENCH_SIZE = 5;
 export const RECRUIT_BATCH_SIZE = 5;
 export const MAX_SOLDIER_LEVEL = 5;
 export const MAX_HERO_LEVEL = 3;
@@ -19,6 +19,7 @@ export {
   INITIAL_BUNS,
   INITIAL_HEARTS,
   MINION_KILL_BUNS,
+  RECRUIT_ANIM_DURATION_SEC,
   RECRUIT_BASE_COST,
   RECRUIT_COST_STEP,
   RECRUIT_WEIGHTS,

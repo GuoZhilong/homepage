@@ -16,6 +16,7 @@ import {
   MAX_HERO_LEVEL,
   MAX_SOLDIER_LEVEL,
   MINION_KILL_BUNS,
+  RECRUIT_ANIM_DURATION_SEC,
   RECRUIT_BASE_COST,
   RECRUIT_BATCH_SIZE,
   RECRUIT_COST_STEP,
@@ -85,6 +86,7 @@ function createSideState(side: Side): SideState {
     maxHearts: INITIAL_HEARTS,
     buns: INITIAL_BUNS,
     recruitCount: 0,
+    recruitAnimTimer: 0,
     bench: Array.from({ length: BENCH_SIZE }, () => null),
     adouDist: 1,
     adouArrived: false,
@@ -190,6 +192,7 @@ function makeSoldier(state: GameState, kind: SoldierItem['kind'], level = 1): So
     atkTimer: 0,
     morph: 0,
     aimAngle: -Math.PI / 2,
+    hasTarget: false,
   };
 }
 
@@ -234,6 +237,7 @@ export function recruit(state: GameState, side: Side, rng: RngFn = Math.random):
 
   s.buns -= cost;
   s.recruitCount += 1;
+  s.recruitAnimTimer = RECRUIT_ANIM_DURATION_SEC;
   s.bench.fill(null);
 
   const lockedCount = countLockedCells(state, side);
@@ -564,6 +568,8 @@ export function reconcileHeroFusions(state: GameState, side: Side, priority?: Gr
         color: fxColor,
         timer: 1.5,
         maxTimer: 1.5,
+        gx: cand.c + 1,
+        gy: cand.r,
       };
     }
   }
@@ -785,6 +791,13 @@ function enemyPos(map: MapDef, e: Enemy) {
   return samplePath(map, e.side, e.pathDist);
 }
 
+function lerpAngle(current: number, target: number, factor: number): number {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * factor;
+}
+
 function findFurthestEnemyInRange(
   state: GameState,
   map: MapDef,
@@ -891,18 +904,17 @@ function damageEnemy(
   if (hitAngle !== undefined) e.hitAngle = hitAngle;
 
   const p = enemyPos(map, e);
-  const shown = dealt >= 10 ? String(Math.round(dealt)) : String(Number(dealt.toFixed(1)));
-  if (state.texts.length < 90) {
-    state.texts.push({
+  if (state.effects.length < 140) {
+    state.effects.push({
       id: allocId(state),
-      x: p.x + ((e.id % 5) - 2) * 0.08,
-      y: p.y - 0.35,
-      vy: -0.95,
-      text: shown,
-      color: isBurn ? '#ff9d2e' : dealt >= 18 ? '#ffe066' : '#ffffff',
-      scale: dealt >= 25 ? 1.1 : 0.84,
-      life: 0.5,
-      maxLife: 0.5,
+      kind: 'hitSpark',
+      x: p.x,
+      y: p.y,
+      angle: hitAngle ?? e.hitAngle,
+      radius: isBurn ? 0.36 : dealt >= 18 ? 0.56 : 0.44,
+      color: isBurn ? '#ff9d2e' : dealt >= 18 ? '#ffe066' : '#fff4d6',
+      life: isBurn ? 0.14 : 0.18,
+      maxLife: isBurn ? 0.14 : 0.18,
     });
   }
   if (e.hp <= 0) {
@@ -1438,6 +1450,9 @@ function stepGameOnce(
 
   for (const side of ['top', 'bottom'] as Side[]) {
     const s = state.sides[side];
+    if (s.recruitAnimTimer > 0) {
+      s.recruitAnimTimer = Math.max(0, s.recruitAnimTimer - dt);
+    }
     if (s.hasteTimer > 0) {
       s.hasteTimer = Math.max(0, s.hasteTimer - dt);
       if (s.hasteTimer === 0) s.hasteMult = 1;
@@ -1605,11 +1620,11 @@ function stepGameOnce(
       occ.morph = Math.max(0, occ.morph - dt * 4.5);
       const haste = state.sides[cell.owner].hasteMult;
       occ.atkTimer -= dt * haste;
-      if (occ.atkTimer > 0) continue;
 
       const ux = c + 0.5;
       const uy = r + 0.5;
       const stat = SOLDIER_STATS[occ.kind];
+      const aimFactor = Math.min(1, dt * 16);
 
       if (stat.isAoeAll) {
         // 骑：同时攻击周围圆形范围内的所有敌人
@@ -1622,11 +1637,21 @@ function stepGameOnce(
           const dy = ep.y - uy;
           if (dx * dx + dy * dy <= r2) targets.push(e);
         }
-        if (targets.length === 0) continue;
+        if (targets.length === 0) {
+          occ.hasTarget = false;
+          continue;
+        }
+        occ.hasTarget = true;
 
         const lead = targets.reduce((best, cur) => (cur.pathDist > best.pathDist ? cur : best));
         const lp = enemyPos(map, lead);
-        occ.aimAngle = Math.atan2(lp.y - uy, lp.x - ux);
+        const leadAng = Math.atan2(lp.y - uy, lp.x - ux);
+        if (occ.atkTimer > 0) {
+          occ.aimAngle = lerpAngle(occ.aimAngle, leadAng, aimFactor);
+          continue;
+        }
+
+        occ.aimAngle = leadAng;
         occ.morph = 1;
         occ.atkTimer = soldierCooldown(occ.kind, occ.level);
         const dmg = soldierDamage(occ.kind, occ.level);
@@ -1649,9 +1674,18 @@ function stepGameOnce(
         }
       } else {
         const target = findFurthestEnemyInRange(state, map, cell.owner, ux, uy, stat.range);
-        if (!target) continue;
+        if (!target) {
+          occ.hasTarget = false;
+          continue;
+        }
+        occ.hasTarget = true;
         const tp = enemyPos(map, target);
         const ang = Math.atan2(tp.y - uy, tp.x - ux);
+        if (occ.atkTimer > 0) {
+          occ.aimAngle = lerpAngle(occ.aimAngle, ang, aimFactor);
+          continue;
+        }
+
         occ.aimAngle = ang;
         occ.morph = 1;
         occ.atkTimer = soldierCooldown(occ.kind, occ.level);
@@ -1702,17 +1736,6 @@ function stepGameOnce(
             color: '#1e1c1a',
             life: 0.2,
             maxLife: 0.2,
-          });
-          state.effects.push({
-            id: allocId(state),
-            kind: 'hitSpark',
-            x: tp.x,
-            y: tp.y,
-            angle: ang,
-            radius: 0.45,
-            color: '#fff4d6',
-            life: 0.16,
-            maxLife: 0.16,
           });
           damageEnemy(state, map, target, dmg, false, undefined, ang);
         }

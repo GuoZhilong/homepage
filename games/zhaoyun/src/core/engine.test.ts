@@ -6,6 +6,7 @@ import {
   INITIAL_BUNS,
   INITIAL_HEARTS,
   MINION_KILL_BUNS,
+  RECRUIT_ANIM_DURATION_SEC,
   RECRUIT_BASE_COST,
   RECRUIT_COST_STEP,
   SHOVEL_DIG_DURATION_SEC,
@@ -136,16 +137,17 @@ function spawnFusedHero(
 }
 
 describe('MAP_HULAOGUAN symmetry and original layout', () => {
-  it('is strictly 180-degree symmetric with 25 buildable cells per side (6 unlocked + 19 locked)', () => {
+  it('is strictly 180-degree symmetric 8x10 full rectangle with 0 void, 16 road, and 24 buildable (6 unlocked + 18 locked) per side', () => {
     const state = createGameState(MAP_HULAOGUAN);
     expect(state.cells.length).toBe(BOARD_ROWS);
     expect(state.cells[0].length).toBe(BOARD_COLS);
     expect(BOARD_COLS).toBe(8);
-    expect(BOARD_ROWS).toBe(12);
+    expect(BOARD_ROWS).toBe(10);
 
     let topBuild = 0;
     let botBuild = 0;
-    let roadCount = 0;
+    let topRoad = 0;
+    let botRoad = 0;
     let voidCount = 0;
     for (let r = 0; r < BOARD_ROWS; r++) {
       for (let c = 0; c < BOARD_COLS; c++) {
@@ -156,99 +158,159 @@ describe('MAP_HULAOGUAN symmetry and original layout', () => {
         expect(a.owner).not.toBe(b.owner);
         expect(a.isSpawn).toBe(b.isSpawn);
         expect(a.isGoal).toBe(b.isGoal);
-        if (a.kind === 'road') roadCount++;
-        else if (a.kind === 'void') voidCount++;
-        else if (a.owner === 'top') topBuild++;
-        else botBuild++;
+        if (a.kind === 'road') {
+          if (a.owner === 'top') topRoad++;
+          else botRoad++;
+        } else if (a.kind === 'void') {
+          voidCount++;
+        } else if (a.owner === 'top') {
+          topBuild++;
+        } else {
+          botBuild++;
+        }
       }
     }
-    expect(roadCount).toBe(36);
-    expect(voidCount).toBe(10);
-    expect(topBuild).toBe(25);
-    expect(botBuild).toBe(25);
-    expect(countLockedCells(state, 'bottom')).toBe(19);
-    expect(countLockedCells(state, 'top')).toBe(19);
+    expect(voidCount).toBe(0);
+    expect(topRoad).toBe(16);
+    expect(botRoad).toBe(16);
+    expect(topBuild).toBe(24);
+    expect(botBuild).toBe(24);
+    expect(countLockedCells(state, 'bottom')).toBe(18);
+    expect(countLockedCells(state, 'top')).toBe(18);
+
+    // 校验关键边界坐标：出怪口、阿斗终点、凸出阵地与底/顶边可开垦暗格
+    expect(state.cells[5][0].isSpawn).toBe(true);
+    expect(state.cells[5][7].isGoal).toBe(true);
+    expect(state.cells[4][7].isSpawn).toBe(true);
+    expect(state.cells[4][0].isGoal).toBe(true);
+    expect(state.cells[8][4].kind).toBe('locked');
+    expect(state.cells[1][3].kind).toBe('locked');
+    for (const c of [0, 1, 2, 6, 7]) {
+      expect(state.cells[9][c].kind).toBe('locked');
+      expect(state.cells[9][c].owner).toBe('bottom');
+    }
+    for (const c of [0, 1, 5, 6, 7]) {
+      expect(state.cells[0][c].kind).toBe('locked');
+      expect(state.cells[0][c].owner).toBe('top');
+    }
+    for (let r = 6; r <= 7; r++) {
+      for (let c = 2; c <= 4; c++) {
+        expect(state.cells[r][c].kind).toBe('unlocked');
+      }
+    }
+    for (let r = 2; r <= 3; r++) {
+      for (let c = 3; c <= 5; c++) {
+        expect(state.cells[r][c].kind).toBe('unlocked');
+      }
+    }
   });
 
-  it('protruding tile (4,10) puts 刀 (range 1.5) in range of exactly 5 road tiles', () => {
+  it('protruding tile (4,8) puts 刀 (range 1.5) in range of exactly 5 road tiles', () => {
     const daoRange = SOLDIER_STATS['刀'].range;
     expect(daoRange).toBe(1.5);
     const covered = MAP_HULAOGUAN.bottomPath.filter(
-      (p) => Math.hypot(p.c - 4, p.r - 10) <= daoRange,
+      (p) => Math.hypot(p.c - 4, p.r - 8) <= daoRange,
     );
     expect(covered.length).toBe(5);
+    expect(covered).toEqual([
+      { c: 3, r: 8 },
+      { c: 3, r: 9 },
+      { c: 4, r: 9 },
+      { c: 5, r: 9 },
+      { c: 5, r: 8 },
+    ]);
   });
 });
 
 describe('full-refresh recruit and shovel digging rules', () => {
-  it('overwrites ALL slots in the 6-slot bench on every recruit and escalates cost by +2', () => {
+  it('overwrites ALL slots in the 5-slot bench on every recruit, sets recruitAnimTimer=0.38, and escalates cost by +2', () => {
     const state = createGameState(MAP_HULAOGUAN);
     const rng = makeRng(1);
+    expect(BENCH_SIZE).toBe(5);
+    expect(RECRUIT_BATCH_SIZE).toBe(5);
     expect(state.sides.bottom.buns).toBe(INITIAL_BUNS);
-    expect(state.sides.bottom.bench.length).toBe(BENCH_SIZE);
+    expect(state.sides.bottom.bench.length).toBe(5);
+    expect(state.sides.bottom.recruitAnimTimer).toBe(0);
     expect(getRecruitCost(state.sides.bottom)).toBe(RECRUIT_BASE_COST);
 
     const batch1 = recruit(state, 'bottom', rng);
-    expect(batch1.length).toBe(RECRUIT_BATCH_SIZE);
+    expect(batch1.length).toBe(5);
     expect(state.sides.bottom.buns).toBe(INITIAL_BUNS - RECRUIT_BASE_COST);
+    expect(state.sides.bottom.recruitAnimTimer).toBeCloseTo(RECRUIT_ANIM_DURATION_SEC, 5);
+    expect(RECRUIT_ANIM_DURATION_SEC).toBeCloseTo(0.38, 5);
     expect(getRecruitCost(state.sides.bottom)).toBe(RECRUIT_BASE_COST + RECRUIT_COST_STEP);
 
-    const keptId = state.sides.bottom.bench[0]!.id;
-    state.sides.bottom.bench[5] = { id: state.nextId++, type: 'heroChar', char: '赵', level: 1 };
+    // 抛物线征兵动画计时随 stepGame 自然归零
+    for (let i = 0; i < 10; i++) stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.recruitAnimTimer).toBe(0);
+
+    const keptId0 = state.sides.bottom.bench[0]!.id;
+    const keptId4 = state.sides.bottom.bench[4]!.id;
     state.sides.bottom.buns = 100;
     const batch2 = recruit(state, 'bottom', rng);
-    expect(batch2.length).toBe(RECRUIT_BATCH_SIZE);
-    expect(state.sides.bottom.bench[0]!.id).not.toBe(keptId);
-    expect(state.sides.bottom.bench[5]).toBeNull();
+    expect(batch2.length).toBe(5);
+    expect(state.sides.bottom.bench[0]!.id).not.toBe(keptId0);
+    expect(state.sides.bottom.bench[4]!.id).not.toBe(keptId4);
+    expect(state.sides.bottom.recruitAnimTimer).toBeCloseTo(RECRUIT_ANIM_DURATION_SEC, 5);
     expect(getRecruitCost(state.sides.bottom)).toBe(RECRUIT_BASE_COST + RECRUIT_COST_STEP * 2);
 
     const prev0 = state.sides.bottom.bench[0];
+    state.sides.bottom.recruitAnimTimer = 0;
     state.sides.bottom.buns = 1;
     drainSfxEvents(state);
     expect(recruit(state, 'bottom', rng)).toEqual([]);
     expect(state.sides.bottom.bench[0]).toBe(prev0);
+    expect(state.sides.bottom.recruitAnimTimer).toBe(0);
     expect(drainSfxEvents(state)).toContainEqual({ kind: 'recruitFail', side: 'bottom' });
   });
 
-  it('unlocks locked tile instantly with visual shovelDig state/effect and blocks swapping shovel onto the board', () => {
+  it('unlocks locked protruding (4,8) and bottom-edge (2,9) tiles with shovelDig effect and blocks swapping shovel onto the board', () => {
     const state = createGameState(MAP_HULAOGUAN);
     state.sides.bottom.bench[0] = { id: state.nextId++, type: 'shovel' };
-    placeSoldier(state, 2, 7, '刀', 1);
+    state.sides.bottom.bench[1] = { id: state.nextId++, type: 'shovel' };
+    placeSoldier(state, 2, 6, '刀', 1);
 
     expect(
-      previewDrop(state, 'bottom', { zone: 'board', c: 2, r: 7 }, { zone: 'bench', index: 0 }).valid,
+      previewDrop(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'bench', index: 0 }).valid,
     ).toBe(false);
     expect(
-      moveItem(state, 'bottom', { zone: 'board', c: 2, r: 7 }, { zone: 'bench', index: 0 }),
+      moveItem(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'bench', index: 0 }),
     ).toBe(false);
 
-    expect(state.cells[10][4].kind).toBe('locked');
+    expect(state.cells[8][4].kind).toBe('locked');
     drainSfxEvents(state);
     expect(
-      moveItem(state, 'bottom', { zone: 'bench', index: 0 }, { zone: 'board', c: 4, r: 10 }),
+      moveItem(state, 'bottom', { zone: 'bench', index: 0 }, { zone: 'board', c: 4, r: 8 }),
     ).toBe(true);
-    expect(state.cells[10][4].kind).toBe('unlocked');
-    expect(state.cells[10][4].digTimer).toBeCloseTo(SHOVEL_DIG_DURATION_SEC, 5);
-    expect(state.cells[10][4].digDuration).toBeCloseTo(SHOVEL_DIG_DURATION_SEC, 5);
+    expect(state.cells[8][4].kind).toBe('unlocked');
+    expect(state.cells[8][4].digTimer).toBeCloseTo(SHOVEL_DIG_DURATION_SEC, 5);
+    expect(state.cells[8][4].digDuration).toBeCloseTo(SHOVEL_DIG_DURATION_SEC, 5);
     expect(state.effects.some((fx) => fx.kind === 'shovelDig')).toBe(true);
     expect(drainSfxEvents(state)).toContainEqual({ kind: 'shovelDig', side: 'bottom' });
     expect(state.sides.bottom.bench[0]).toBeNull();
 
+    // 底边暗格 (2,9) 同样可被铲子开垦
+    expect(state.cells[9][2].kind).toBe('locked');
+    expect(
+      moveItem(state, 'bottom', { zone: 'bench', index: 1 }, { zone: 'board', c: 2, r: 9 }),
+    ).toBe(true);
+    expect(state.cells[9][2].kind).toBe('unlocked');
+
     // 挖掘动画倒计时随 stepGame 自然归零
     for (let i = 0; i < 12; i++) stepGame(state, 0.05, MAP_HULAOGUAN);
-    expect(state.cells[10][4].digTimer).toBe(0);
+    expect(state.cells[8][4].digTimer).toBe(0);
   });
 });
 
-describe('sleeping golden chars, valid hero fusion, and soldier attacks', () => {
+describe('sleeping golden chars, valid hero fusion, hero weapons, and soldier attacks', () => {
   it('keeps single golden chars and mismatched pairs (like 马云) sleeping with zero damage', () => {
     const state = createGameState(MAP_HULAOGUAN);
     state.phase = 'battle';
     state.wave = 1;
     state.waveTimer = 99;
 
-    placeHeroChar(state, 1, 7, '马', 1);
-    placeHeroChar(state, 2, 7, '云', 1);
+    placeHeroChar(state, 1, 6, '马', 1);
+    placeHeroChar(state, 2, 6, '云', 1);
     reconcileHeroFusions(state, 'bottom');
 
     expect(state.heroes.size).toBe(0);
@@ -259,26 +321,26 @@ describe('sleeping golden chars, valid hero fusion, and soldier attacks', () => 
     expect(state.enemies[0].hp).toBe(100);
   });
 
-  it('fuses valid gold/purple heroes, supports swap-to-fuse, XP leveling to Lv.3, and repositioning', () => {
+  it('fuses valid gold/purple heroes with banner (gx, gy) anchor, exposes authentic weapon metadata, and levels to Lv.3', () => {
     const state = createGameState(MAP_HULAOGUAN);
 
-    placeHeroChar(state, 2, 7, '云', 1);
-    placeHeroChar(state, 3, 7, '赵', 1);
+    placeHeroChar(state, 2, 6, '云', 1);
+    placeHeroChar(state, 3, 6, '赵', 1);
     reconcileHeroFusions(state, 'bottom');
     expect(state.heroes.size).toBe(0);
 
     const preview = previewDrop(
       state,
       'bottom',
-      { zone: 'board', c: 2, r: 7 },
-      { zone: 'board', c: 3, r: 7 },
+      { zone: 'board', c: 2, r: 6 },
+      { zone: 'board', c: 3, r: 6 },
     );
     expect(preview.valid).toBe(true);
     expect(preview.fuseName).toBe('赵云');
     expect(preview.fuseRarity).toBe('gold');
 
     drainSfxEvents(state);
-    expect(moveItem(state, 'bottom', { zone: 'board', c: 2, r: 7 }, { zone: 'board', c: 3, r: 7 })).toBe(true);
+    expect(moveItem(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'board', c: 3, r: 6 })).toBe(true);
     expect(state.heroes.size).toBe(1);
     const zy = Array.from(state.heroes.values())[0];
     expect(zy.name).toBe('赵云');
@@ -286,22 +348,48 @@ describe('sleeping golden chars, valid hero fusion, and soldier attacks', () => 
     expect(zy.skillCharge).toBeGreaterThan(0);
     expect(zy.attackCount).toBe(0);
     expect(state.banner?.title).toBe('合成武将');
+    expect(state.banner?.gx).toBe(zy.c + 1);
+    expect(state.banner?.gy).toBe(zy.r);
     const fuseEvents = drainSfxEvents(state);
     expect(fuseEvents.some((e) => e.kind === 'heroFuse' && e.side === 'bottom' && e.rarity === 'gold')).toBe(true);
 
+    // 校验 12 位名将兵器元数据（重点对齐关平「三尖刀」）
     const gpRecipe = resolveHeroPair('关', '平')!;
     expect(gpRecipe.rarity).toBe('purple');
     expect(heroDamage(gpRecipe.baseDamage, 1)).toBe(7);
     expect(heroAspd(gpRecipe.baseAspd, 1)).toBe(1);
+    expect(gpRecipe.weaponName).toBe('三尖刀');
+    expect(gpRecipe.weaponAtk).toBe(4);
+    expect(gpRecipe.weaponDesc).toBe('每攻击10次释放刀气');
+
+    const expectedWeapons: Record<string, string> = {
+      赵云: '亮银枪',
+      关羽: '青龙偃月刀',
+      张飞: '丈八蛇矛',
+      黄忠: '宝雕弓',
+      刘备: '双股剑',
+      马超: '虎头湛金枪',
+      关平: '三尖刀',
+      关兴: '冷艳锯',
+      张苞: '丈八点钢矛',
+      张翼: '斩马刀',
+      黄盖: '铁鞭',
+      黄祖: '雕翎弓',
+    };
+    for (const r of HERO_RECIPES) {
+      expect(r.weaponName).toBe(expectedWeapons[r.name]);
+      expect(r.weaponAtk).toBeGreaterThan(0);
+      expect(r.weaponDesc.length).toBeGreaterThan(0);
+    }
 
     state.sides.bottom.bench[0] = { id: state.nextId++, type: 'heroChar', char: '云', level: 1 };
-    expect(moveItem(state, 'bottom', { zone: 'bench', index: 0 }, { zone: 'board', c: 3, r: 7 })).toBe(true);
+    expect(moveItem(state, 'bottom', { zone: 'bench', index: 0 }, { zone: 'board', c: 3, r: 6 })).toBe(true);
     expect(zy.level).toBe(2);
     expect(drainSfxEvents(state).some((e) => e.kind === 'heroLevelUp' && e.side === 'bottom')).toBe(true);
     expect(MAX_HERO_LEVEL).toBe(3);
   });
 
-  it('merges soldiers up to Lv.5, matches video tooltips, and lets 骑 hit ALL surrounding enemies', () => {
+  it('merges soldiers up to Lv.5, tracks aimAngle/hasTarget smoothly, emits hitSpark without damage text spam, and lets 骑 hit ALL surrounding enemies', () => {
     expect(soldierDamage('刀', 1)).toBe(3);
     expect(soldierAspd('刀', 1)).toBe(1.25);
     expect(soldierDamage('刀', 5)).toBe(10.5);
@@ -315,33 +403,68 @@ describe('sleeping golden chars, valid hero fusion, and soldier attacks', () => 
     state.wave = 1;
     state.waveTimer = 99;
 
-    placeSoldier(state, 2, 7, '骑', 1);
-    placeSoldier(state, 3, 7, '骑', 1);
+    placeSoldier(state, 2, 6, '骑', 1);
+    placeSoldier(state, 3, 6, '骑', 1);
     drainSfxEvents(state);
-    expect(moveItem(state, 'bottom', { zone: 'board', c: 2, r: 7 }, { zone: 'board', c: 3, r: 7 })).toBe(true);
-    expect((state.cells[7][3].occupant as SoldierItem).level).toBe(2);
+    expect(moveItem(state, 'bottom', { zone: 'board', c: 2, r: 6 }, { zone: 'board', c: 3, r: 6 })).toBe(true);
+    expect((state.cells[6][3].occupant as SoldierItem).level).toBe(2);
     expect(
       drainSfxEvents(state).some((e) => e.kind === 'merge' && e.side === 'bottom' && e.soldierKind === '骑' && e.level === 2),
     ).toBe(true);
 
-    placeSoldier(state, 2, 8, '弓', MAX_SOLDIER_LEVEL);
-    placeSoldier(state, 3, 8, '弓', MAX_SOLDIER_LEVEL);
+    placeSoldier(state, 2, 7, '弓', MAX_SOLDIER_LEVEL);
+    placeSoldier(state, 3, 7, '弓', MAX_SOLDIER_LEVEL);
     expect(
-      previewDrop(state, 'bottom', { zone: 'board', c: 2, r: 8 }, { zone: 'board', c: 3, r: 8 }).action,
+      previewDrop(state, 'bottom', { zone: 'board', c: 2, r: 7 }, { zone: 'board', c: 3, r: 7 }).action,
     ).toBe('swap');
 
-    placeSoldier(state, 1, 9, '骑', 1);
+    // 在 (1,7) 放置「骑」，(0,7) [pathDist=2] 与 (1,8) [pathDist=4] 均在 1.85 射程内
+    placeSoldier(state, 1, 7, '骑', 1);
+    const qi = state.cells[7][1].occupant as SoldierItem;
     state.enemies.push(
-      makeEnemy(state, { hp: 20, maxHp: 20, pathDist: 3 }),
-      makeEnemy(state, { hp: 20, maxHp: 20, pathDist: 5 }),
+      makeEnemy(state, { hp: 20, maxHp: 20, pathDist: 2 }),
+      makeEnemy(state, { hp: 20, maxHp: 20, pathDist: 4 }),
     );
+    state.texts.length = 0;
+    state.effects.length = 0;
     stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.enemies[0].hp).toBeLessThan(20);
     expect(state.enemies[1].hp).toBeLessThan(20);
     expect(state.enemies[0].recoil).toBeGreaterThan(0);
+    expect(qi.hasTarget).toBe(true);
+    // 命中时产生 hitSpark 特效，且不刷出杂乱的伤害数字飘字
+    expect(state.effects.some((fx) => fx.kind === 'hitSpark')).toBe(true);
+    expect(state.texts.length).toBe(0);
     expect(
       drainSfxEvents(state).some((e) => e.kind === 'attack' && e.side === 'bottom' && e.soldierKind === '骑'),
     ).toBe(true);
+
+    // 击杀小兵时仍保留 +1 包子飘字
+    const killState = createGameState(MAP_HULAOGUAN);
+    killState.phase = 'battle';
+    killState.wave = 1;
+    killState.waveTimer = 99;
+    placeSoldier(killState, 1, 7, '刀', 1);
+    killState.enemies.push(makeEnemy(killState, { hp: 2, maxHp: 2, pathDist: 2, reward: 1 }));
+    stepGame(killState, 0.05, MAP_HULAOGUAN);
+    expect(killState.texts.some((t) => t.isBun && t.text === '+1')).toBe(true);
+
+    // 冷却期间依然保持 hasTarget=true 并平滑追踪目标角度
+    const aimState = createGameState(MAP_HULAOGUAN);
+    aimState.phase = 'battle';
+    aimState.wave = 1;
+    aimState.waveTimer = 99;
+    placeSoldier(aimState, 2, 6, '弓', 1);
+    const bow = aimState.cells[6][2].occupant as SoldierItem;
+    bow.atkTimer = 5;
+    bow.aimAngle = 0;
+    aimState.enemies.push(makeEnemy(aimState, { hp: 50, maxHp: 50, pathDist: 2 })); // (0.5, 7.5)
+    stepGame(aimState, 0.05, MAP_HULAOGUAN);
+    expect(bow.hasTarget).toBe(true);
+    expect(bow.aimAngle).not.toBe(0);
+    aimState.enemies.length = 0;
+    stepGame(aimState, 0.05, MAP_HULAOGUAN);
+    expect(bow.hasTarget).toBe(false);
   });
 });
 
@@ -358,7 +481,7 @@ describe('12-general attack-driven skillCharge & authentic skill kits', () => {
       state.sides.bottom.adouArrived = true;
       state.sides.top.adouArrived = true;
 
-      const hero = spawnFusedHero(state, 'bottom', 1, 8, recipe.left, recipe.right);
+      const hero = spawnFusedHero(state, 'bottom', 1, 7, recipe.left, recipe.right);
       const e1 = makeEnemy(state, { hp: 400, maxHp: 400, speed: 0.6, pathDist: 4 });
       const e2 = makeEnemy(state, { hp: 400, maxHp: 400, speed: 0.6, pathDist: 3.6 });
       state.enemies.push(e1, e2);
@@ -434,8 +557,8 @@ describe('12-general attack-driven skillCharge & authentic skill kits', () => {
     state.wave = 1;
     state.waveTimer = 99;
 
-    const lb = spawnFusedHero(state, 'bottom', 2, 7, '刘', '备');
-    const gp = spawnFusedHero(state, 'bottom', 2, 8, '关', '平');
+    const lb = spawnFusedHero(state, 'bottom', 2, 6, '刘', '备');
+    const gp = spawnFusedHero(state, 'bottom', 2, 7, '关', '平');
     state.enemies.push(makeEnemy(state, { hp: 300, maxHp: 300, pathDist: 3 }));
 
     lb.skillCharge = 1;
@@ -557,7 +680,7 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
   it('AI unlocks top protruding tile (3,1) first with shovel and prioritizes 刀 on (3,1)', () => {
     const state = createGameState(MAP_HULAOGUAN);
     const rng = makeRng(11);
-    // 给 AI 一把铲子，期望优先开垦顶部凸出格 (3,1)（底部 (4,10) 的 180° 对称格）
+    // 给 AI 一把铲子，期望优先开垦顶部凸出格 (3,1)（底部 (4,8) 的 180° 对称格）
     state.sides.top.bench[0] = { id: state.nextId++, type: 'shovel' };
     expect(state.cells[1][3].kind).toBe('locked');
     runAiStep(state, 'top', MAP_HULAOGUAN, rng);
@@ -589,13 +712,13 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
       expect(occ.kind).toBe('刀');
     }
 
-    // 若「弓」误占凸出格 (3,1) 而「刀」在内排 (3,3)，AI 应主动互换优化输出
+    // 若「弓」误占凸出格 (3,1) 而「刀」在内排 (3,2)，AI 应主动互换优化输出
     const s2 = createGameState(MAP_HULAOGUAN);
     s2.sides.top.buns = 0;
     placeSoldier(s2, 3, 1, '弓', 1);
-    placeSoldier(s2, 3, 3, '刀', 1);
+    placeSoldier(s2, 3, 2, '刀', 1);
     runAiStep(s2, 'top', MAP_HULAOGUAN, rng);
     expect((s2.cells[1][3].occupant as SoldierItem).kind).toBe('刀');
-    expect((s2.cells[3][3].occupant as SoldierItem).kind).toBe('弓');
+    expect((s2.cells[2][3].occupant as SoldierItem).kind).toBe('弓');
   });
 });

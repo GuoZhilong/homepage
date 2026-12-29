@@ -33,7 +33,7 @@ function orthogonalRoadNeighbors(c: number, r: number, path: GridPos[]): number 
   return count;
 }
 
-/** 铲子开垦评分：优先开三面临路的凸出格（如顶部 (3,1) / 底部 (4,10)，刀半径 1.5 覆 5 格）与外围高覆盖角点 */
+/** 铲子开垦评分：优先开三面临路的凸出格（8×10 顶部 (3,1) / 底部 (4,8)，刀半径 1.5 覆 5 格）、外围角点及边角伏击位（顶部 (0,0),(1,0),(5,0),(6,0),(7,0)） */
 function scoreLockedForShovel(c: number, r: number, path: GridPos[]): number {
   const close5 = roadCoverageScore(c, r, 1.5, path);
   const aoeCov = roadCoverageScore(c, r, 1.85, path);
@@ -117,7 +117,7 @@ export function runAiStep(
     }
   }
 
-  // 1. 优先用铲子开离路径最近、覆盖路格最多的暗格（顶部优先开凸出格 (3,1)）
+  // 1. 优先用铲子开离路径最近、覆盖路格最多的暗格（8×10 顶部优先开凸出格 (3,1)，其次拐角与顶边 (1,0)/(5,0) 等）
   for (let i = 0; i < BENCH_SIZE; i++) {
     if (s.bench[i]?.type === 'shovel' && locked.length > 0) {
       locked.sort((a, b) => scoreLockedForShovel(b.c, b.r, path) - scoreLockedForShovel(a.c, a.r, path));

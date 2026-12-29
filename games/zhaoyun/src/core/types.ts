@@ -2,7 +2,7 @@ export type Side = 'top' | 'bottom';
 
 export type SoldierKind = '刀' | '枪' | '弓' | '骑';
 export type HeroRarity = 'gold' | 'purple';
-export type CellKind = 'void' | 'road' | 'locked' | 'unlocked';
+export type CellKind = 'void' | 'road' | 'locked' | 'unlocked'; // 8×10 满矩形棋盘不产生 'void'（保留兼容旧渲染判断）
 export type GamePhase = 'opening' | 'battle';
 export type GameSpeed = 1 | 2;
 export type BossTrait = 'tanky' | 'brisk' | 'warlord' | 'mystic';
@@ -52,6 +52,7 @@ export interface SoldierItem {
   atkTimer: number;
   morph: number; // 0..1 attack morph animation intensity
   aimAngle: number;
+  hasTarget?: boolean;
 }
 
 export interface HeroCharItem {
@@ -227,6 +228,7 @@ export interface SideState {
   maxHearts: number;
   buns: number;
   recruitCount: number;
+  recruitAnimTimer: number; // >0 期间用于播放「营」向 5 格槽位飞出的白色抛物线动画
   bench: (BenchItem | null)[];
   adouDist: number;
   adouArrived: boolean;
@@ -244,6 +246,8 @@ export interface GameBanner {
   color: string;
   timer: number;
   maxTimer: number;
+  gx?: number;
+  gy?: number;
 }
 
 export interface GameState {
