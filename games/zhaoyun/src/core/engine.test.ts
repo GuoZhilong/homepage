@@ -54,7 +54,16 @@ import {
   toggleSpeedMult,
   useTactical,
 } from './engine';
-import { getPathLength, MAP_HULAOGUAN, rotate180, samplePath } from './maps';
+import {
+  ALL_MAPS,
+  getMapById,
+  getPathLength,
+  MAP_CHANGBANPO,
+  MAP_CHIBI,
+  MAP_HULAOGUAN,
+  rotate180,
+  samplePath,
+} from './maps';
 import type { Enemy, Side, SoldierItem } from './types';
 import {
   HERO_RECIPES,
@@ -239,6 +248,88 @@ describe('MAP_HULAOGUAN symmetry and original layout', () => {
       { c: 5, r: 9 },
       { c: 5, r: 8 },
     ]);
+  });
+
+  it('validates all Three Kingdoms maps (虎牢关, 长坂坡, 赤壁) for 180-deg symmetry, 0 void, contiguous paths, valid unlocked subsets, and AI shovel playability', () => {
+    expect(ALL_MAPS.map((m) => m.id)).toEqual(['hulaoguan', 'changbanpo', 'chibi']);
+    expect(getMapById('hulaoguan')).toBe(MAP_HULAOGUAN);
+    expect(getMapById('changbanpo')).toBe(MAP_CHANGBANPO);
+    expect(getMapById('chibi')).toBe(MAP_CHIBI);
+    expect(getMapById('unknown')).toBe(MAP_HULAOGUAN);
+
+    expect(MAP_CHANGBANPO.bottomPath.length).toBe(16);
+    expect(MAP_CHANGBANPO.bottomBuildable.length).toBe(24);
+    expect(MAP_CHIBI.bottomPath.length).toBe(18);
+    expect(MAP_CHIBI.bottomBuildable.length).toBe(22);
+
+    for (const map of ALL_MAPS) {
+      const state = createGameState(map);
+      expect(state.mapId).toBe(map.id);
+      expect(state.mapName).toBe(map.name);
+
+      // 1. 严格 180° 对称且零 void
+      let voidCount = 0;
+      for (let r = 0; r < BOARD_ROWS; r++) {
+        for (let c = 0; c < BOARD_COLS; c++) {
+          const a = state.cells[r][c];
+          const m = rotate180({ c, r });
+          const b = state.cells[m.r][m.c];
+          expect(a.kind).toBe(b.kind);
+          expect(a.owner).not.toBe(b.owner);
+          expect(a.isSpawn).toBe(b.isSpawn);
+          expect(a.isGoal).toBe(b.isGoal);
+          if (a.kind === 'void') voidCount++;
+        }
+      }
+      expect(voidCount).toBe(0);
+
+      // 2. 双向路径均正交步长=1、无重复格
+      for (const path of [map.bottomPath, map.topPath]) {
+        const seen = new Set<string>();
+        for (let i = 0; i < path.length; i++) {
+          const p = path[i];
+          expect(p.c).toBeGreaterThanOrEqual(0);
+          expect(p.c).toBeLessThan(BOARD_COLS);
+          expect(p.r).toBeGreaterThanOrEqual(0);
+          expect(p.r).toBeLessThan(BOARD_ROWS);
+          const key = `${p.c},${p.r}`;
+          expect(seen.has(key)).toBe(false);
+          seen.add(key);
+          if (i > 0) {
+            const prev = path[i - 1];
+            expect(Math.abs(p.c - prev.c) + Math.abs(p.r - prev.r)).toBe(1);
+          }
+        }
+      }
+
+      // 3. initialUnlocked 必须是 buildable 的子集且均为 6 格
+      expect(map.bottomInitialUnlocked.length).toBe(6);
+      expect(map.topInitialUnlocked.length).toBe(6);
+      const botBuildSet = new Set(map.bottomBuildable.map((p) => `${p.c},${p.r}`));
+      const topBuildSet = new Set(map.topBuildable.map((p) => `${p.c},${p.r}`));
+      for (const u of map.bottomInitialUnlocked) {
+        expect(botBuildSet.has(`${u.c},${u.r}`)).toBe(true);
+      }
+      for (const u of map.topInitialUnlocked) {
+        expect(topBuildSet.has(`${u.c},${u.r}`)).toBe(true);
+      }
+    }
+
+    // 4. 验证 AI 在「长坂坡」与「赤壁」上均能用铲子优先开垦高价值三面临路暗格
+    const rng = makeRng(77);
+    const cbpState = createGameState(MAP_CHANGBANPO);
+    const lockedBeforeCbp = countLockedCells(cbpState, 'top');
+    cbpState.sides.top.bench[0] = { id: cbpState.nextId++, type: 'shovel' };
+    runAiStep(cbpState, 'top', MAP_CHANGBANPO, rng);
+    expect(countLockedCells(cbpState, 'top')).toBe(lockedBeforeCbp - 1);
+
+    const cbState = createGameState(MAP_CHIBI);
+    const lockedBeforeCb = countLockedCells(cbState, 'top');
+    cbState.sides.top.bench[0] = { id: cbState.nextId++, type: 'shovel' };
+    runAiStep(cbState, 'top', MAP_CHIBI, rng);
+    expect(countLockedCells(cbState, 'top')).toBe(lockedBeforeCb - 1);
+    // 赤壁顶部三面临路半岛为 (1,1) 或 (6,1)（底部 (6,8)/(1,8) 的 180° 对称格）
+    expect(cbState.cells[1][1].kind === 'unlocked' || cbState.cells[1][6].kind === 'unlocked').toBe(true);
   });
 });
 

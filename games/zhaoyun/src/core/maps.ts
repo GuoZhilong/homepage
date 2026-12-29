@@ -89,6 +89,30 @@ const HULAO_BOTTOM_UNLOCKED: GridPos[] = [
   { c: 4, r: 7 },
 ];
 
+const BASE_INK_PALETTE: MapDef['palette'] = {
+  bgTop: '#f4f0e6',
+  bgBottom: '#e7e0d0',
+  road: '#d9d4c9',
+  roadStroke: '#b3aba0',
+  locked: '#5a5e60',
+  unlocked: '#ffffff',
+  ink: '#1e1c1a',
+  accent: '#c83e2b',
+};
+
+function buildBottomComplement(path: GridPos[]): GridPos[] {
+  const roadSet = new Set(path.map((p) => `${p.c},${p.r}`));
+  const list: GridPos[] = [];
+  for (let r = BOARD_ROWS / 2; r < BOARD_ROWS; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      if (!roadSet.has(`${c},${r}`)) {
+        list.push({ c, r });
+      }
+    }
+  }
+  return list;
+}
+
 export const MAP_HULAOGUAN: MapDef = {
   id: 'hulaoguan',
   name: '虎牢关',
@@ -98,17 +122,108 @@ export const MAP_HULAOGUAN: MapDef = {
   topBuildable: HULAO_TOP_BUILDABLE,
   bottomInitialUnlocked: HULAO_BOTTOM_UNLOCKED,
   topInitialUnlocked: HULAO_BOTTOM_UNLOCKED.map(rotate180),
-  palette: {
-    bgTop: '#f4f0e6',
-    bgBottom: '#e7e0d0',
-    road: '#d9d4c9',
-    roadStroke: '#b3aba0',
-    locked: '#5a5e60',
-    unlocked: '#ffffff',
-    ink: '#1e1c1a',
-    accent: '#c83e2b',
-  },
+  palette: { ...BASE_INK_PALETTE },
 };
+
+/**
+ * 长坂坡：8×10 严格 180° 中心对称（零 void）
+ * 深 U 形长坂桥谷三面环抱中央 2×2 桥头孤岛 (3..4, 7..8)，桥头 3×2 阵地 (3..4, 6..8) 初始开放
+ */
+const CHANGBANPO_BOTTOM_PATH: GridPos[] = [
+  { c: 0, r: 5 },
+  { c: 0, r: 6 },
+  { c: 0, r: 7 },
+  { c: 1, r: 7 },
+  { c: 2, r: 7 },
+  { c: 2, r: 8 },
+  { c: 2, r: 9 },
+  { c: 3, r: 9 },
+  { c: 4, r: 9 },
+  { c: 5, r: 9 },
+  { c: 5, r: 8 },
+  { c: 5, r: 7 },
+  { c: 6, r: 7 },
+  { c: 7, r: 7 },
+  { c: 7, r: 6 },
+  { c: 7, r: 5 },
+];
+
+const CHANGBANPO_BOTTOM_BUILDABLE = buildBottomComplement(CHANGBANPO_BOTTOM_PATH);
+
+const CHANGBANPO_BOTTOM_UNLOCKED: GridPos[] = [
+  { c: 3, r: 6 },
+  { c: 4, r: 6 },
+  { c: 3, r: 7 },
+  { c: 4, r: 7 },
+  { c: 3, r: 8 },
+  { c: 4, r: 8 },
+];
+
+export const MAP_CHANGBANPO: MapDef = {
+  id: 'changbanpo',
+  name: '长坂坡',
+  topPath: CHANGBANPO_BOTTOM_PATH.map(rotate180),
+  bottomPath: CHANGBANPO_BOTTOM_PATH,
+  bottomBuildable: CHANGBANPO_BOTTOM_BUILDABLE,
+  topBuildable: CHANGBANPO_BOTTOM_BUILDABLE.map(rotate180),
+  bottomInitialUnlocked: CHANGBANPO_BOTTOM_UNLOCKED,
+  topInitialUnlocked: CHANGBANPO_BOTTOM_UNLOCKED.map(rotate180),
+  palette: { ...BASE_INK_PALETTE },
+};
+
+/**
+ * 赤壁：8×10 严格 180° 中心对称（零 void）
+ * 18 格江岸弯道勾勒出左右两处三面环路伏击半岛 (1,8) 与 (6,8)
+ */
+const CHIBI_BOTTOM_PATH: GridPos[] = [
+  { c: 0, r: 5 },
+  { c: 0, r: 6 },
+  { c: 0, r: 7 },
+  { c: 0, r: 8 },
+  { c: 0, r: 9 },
+  { c: 1, r: 9 },
+  { c: 2, r: 9 },
+  { c: 2, r: 8 },
+  { c: 3, r: 8 },
+  { c: 4, r: 8 },
+  { c: 5, r: 8 },
+  { c: 5, r: 9 },
+  { c: 6, r: 9 },
+  { c: 7, r: 9 },
+  { c: 7, r: 8 },
+  { c: 7, r: 7 },
+  { c: 7, r: 6 },
+  { c: 7, r: 5 },
+];
+
+const CHIBI_BOTTOM_BUILDABLE = buildBottomComplement(CHIBI_BOTTOM_PATH);
+
+const CHIBI_BOTTOM_UNLOCKED: GridPos[] = [
+  { c: 2, r: 6 },
+  { c: 3, r: 6 },
+  { c: 4, r: 6 },
+  { c: 2, r: 7 },
+  { c: 3, r: 7 },
+  { c: 4, r: 7 },
+];
+
+export const MAP_CHIBI: MapDef = {
+  id: 'chibi',
+  name: '赤壁',
+  topPath: CHIBI_BOTTOM_PATH.map(rotate180),
+  bottomPath: CHIBI_BOTTOM_PATH,
+  bottomBuildable: CHIBI_BOTTOM_BUILDABLE,
+  topBuildable: CHIBI_BOTTOM_BUILDABLE.map(rotate180),
+  bottomInitialUnlocked: CHIBI_BOTTOM_UNLOCKED,
+  topInitialUnlocked: CHIBI_BOTTOM_UNLOCKED.map(rotate180),
+  palette: { ...BASE_INK_PALETTE },
+};
+
+export const ALL_MAPS: readonly MapDef[] = [MAP_HULAOGUAN, MAP_CHANGBANPO, MAP_CHIBI];
+
+export function getMapById(id: string): MapDef {
+  return ALL_MAPS.find((m) => m.id === id) ?? MAP_HULAOGUAN;
+}
 
 /** 兼容旧导出名 */
 export const MAP_JULU = MAP_HULAOGUAN;
