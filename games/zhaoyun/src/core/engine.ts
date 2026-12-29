@@ -1,3 +1,4 @@
+import { getWeaponAtk, getWeaponById, type WeaponDef } from '../meta/weapons';
 import { waveBossHp, waveEnemyCount, waveMinionHp } from './balance';
 import {
   ADOU_RUN_SPEED,
@@ -48,6 +49,7 @@ import type {
   DragLocation,
   DragPreview,
   Enemy,
+  EquippedWeaponSpec,
   GameSpeed,
   GameState,
   GridPos,
@@ -135,6 +137,7 @@ function createSideState(side: Side): SideState {
     speechBubble: { text: '护驾！护驾！', timer: 3.2 },
     aiTimer: AI_THINK_INTERVAL_SEC * 0.5,
     activeRelics: [],
+    heroWeapons: {},
     xumingBonusUsed: false,
     meteorWaveFired: 0,
   };
@@ -142,6 +145,7 @@ function createSideState(side: Side): SideState {
 
 export interface CreateGameOptions {
   playerRelics?: readonly string[];
+  heroWeapons?: Record<string, EquippedWeaponSpec>;
 }
 
 function hasSideRelic(s: SideState, relicId: string): boolean {
@@ -150,6 +154,18 @@ function hasSideRelic(s: SideState, relicId: string): boolean {
 
 function sideDamageMult(state: GameState, side: Side): number {
   return side === 'bottom' && hasSideRelic(state.sides.bottom, 'imperial_jade') ? 1.15 : 1;
+}
+
+function getHeroEquippedWeapon(
+  state: GameState,
+  side: Side,
+  heroName: string,
+): { def: WeaponDef; spec: EquippedWeaponSpec; bonusAtk: number } | null {
+  const spec = state.sides[side].heroWeapons[heroName];
+  if (!spec || spec.level < 1) return null;
+  const def = getWeaponById(spec.weaponId);
+  if (!def) return null;
+  return { def, spec, bonusAtk: getWeaponAtk(def, spec.level, heroName) };
 }
 
 export function createGameState(
@@ -212,6 +228,16 @@ export function createGameState(
       bot.maxHearts = INITIAL_HEARTS + 1;
       bot.hearts = INITIAL_HEARTS + 1;
     }
+  }
+
+  if (options?.heroWeapons) {
+    const cleanWeapons: Record<string, EquippedWeaponSpec> = {};
+    for (const [heroName, spec] of Object.entries(options.heroWeapons)) {
+      if (spec && spec.level >= 1 && getWeaponById(spec.weaponId)) {
+        cleanWeapons[heroName] = { weaponId: spec.weaponId, level: Math.floor(spec.level) };
+      }
+    }
+    state.sides.bottom.heroWeapons = cleanWeapons;
   }
 
   return state;
@@ -659,6 +685,8 @@ export function reconcileHeroFusions(state: GameState, side: Side, priority?: Gr
     const savedXp = Math.max(a.occupant.savedXp ?? 0, b.occupant.savedXp ?? 0);
     const restoredXp = nextXp === null ? 0 : Math.max(0, Math.min(nextXp - 0.01, savedXp));
     const initialCharge = 0.45;
+    const eqWpn = getHeroEquippedWeapon(state, side, res.name);
+    const effectiveSkillCd = res.skillCd * (eqWpn?.def.skillCdMult ?? 1);
     const hero: HeroUnit = {
       id,
       type: 'hero',
@@ -675,8 +703,8 @@ export function reconcileHeroFusions(state: GameState, side: Side, priority?: Gr
       rarity: res.rarity,
       skillId: res.skillId,
       atkTimer: 0,
-      skillTimer: res.skillCd * (1 - initialCharge),
-      skillCd: res.skillCd,
+      skillTimer: effectiveSkillCd * (1 - initialCharge),
+      skillCd: effectiveSkillCd,
       attackCount: 0,
       skillCharge: initialCharge,
       morph: 0,
@@ -1678,6 +1706,22 @@ function damageEnemy(
 ): boolean {
   if (e.hp <= 0) return false;
   let rawDmg = dmg;
+  let isCrit = false;
+  if (!isBurn && sourceHeroId !== undefined) {
+    const srcHero = state.heroes.get(sourceHeroId);
+    if (srcHero) {
+      const wpn = getHeroEquippedWeapon(state, srcHero.side, srcHero.name);
+      if (wpn) {
+        if (wpn.def.bossDmgMult && (e.isBoss || e.isElite)) {
+          rawDmg *= wpn.def.bossDmgMult;
+        }
+        if (wpn.def.critChance && rng() < wpn.def.critChance) {
+          rawDmg *= 1.6;
+          isCrit = true;
+        }
+      }
+    }
+  }
   if (!isBurn && e.isBoss && e.bossTrait === 'tanky') {
     rawDmg *= 0.82;
   }
@@ -1688,6 +1732,19 @@ function damageEnemy(
   if (hitAngle !== undefined) e.hitAngle = hitAngle;
 
   const p = enemyPos(map, e);
+  if (isCrit) {
+    state.texts.push({
+      id: allocId(state),
+      x: p.x,
+      y: p.y - 0.45,
+      vy: -0.85,
+      text: '暴击!',
+      color: '#ffd24c',
+      scale: 1.08,
+      life: 0.65,
+      maxLife: 0.65,
+    });
+  }
   if (state.effects.length < 140) {
     state.effects.push({
       id: allocId(state),
@@ -1800,7 +1857,11 @@ function triggerHeroSkill(
   const res = resolveHeroPair(h.leftChar, h.rightChar);
   if (!res) return false;
   const dmgMult = sideDamageMult(state, h.side);
-  const base = heroDamage(res.baseDamage, h.level) * dmgMult;
+  const eqWpn = getHeroEquippedWeapon(state, h.side, h.name);
+  const aoeMult = eqWpn?.def.aoeMult ?? 1;
+  const ccMult = eqWpn?.def.ccMult ?? 1;
+  const rangeBonus = eqWpn?.def.rangeBonus ?? 0;
+  const base = (heroDamage(res.baseDamage, h.level) + (eqWpn?.bonusAtk ?? 0)) * dmgMult;
   const weaponBonus = res.weaponAtk * h.level * dmgMult;
   const hx = h.c + 1;
   const hy = h.r + 0.5;
@@ -1878,7 +1939,7 @@ function triggerHeroSkill(
       for (const e of sideEnemies) {
         const p = enemyPos(map, e);
         if (Math.hypot(p.x - tp.x, p.y - tp.y) <= 2.0) {
-          damageEnemy(state, map, e, base * 2.5 + weaponBonus, false, h.id, ang, rng);
+          damageEnemy(state, map, e, (base * 2.5 + weaponBonus) * aoeMult, false, h.id, ang, rng);
           if (e.hp > 0) applyKnockback(e, 0.75, 0.25);
         }
       }
@@ -1906,11 +1967,11 @@ function triggerHeroSkill(
       for (const e of sideEnemies) {
         const p = enemyPos(map, e);
         if (Math.hypot(p.x - tp.x, p.y - tp.y) <= 2.4) {
-          damageEnemy(state, map, e, base * 1.8 + weaponBonus, false, h.id, ang, rng);
+          damageEnemy(state, map, e, (base * 1.8 + weaponBonus) * aoeMult, false, h.id, ang, rng);
           if (e.hp > 0) {
-            applyStun(e, 1.6, 0.65);
+            applyStun(e, 1.6 * ccMult, 0.65 * ccMult);
             applyKnockback(e, 0.65, 0.25);
-            e.slowTimer = Math.max(e.slowTimer, 2.0);
+            e.slowTimer = Math.max(e.slowTimer, 2.0 * ccMult);
           }
         }
       }
@@ -2004,8 +2065,8 @@ function triggerHeroSkill(
         });
         for (const e of sideEnemies) {
           if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 1.85) {
-            damageEnemy(state, map, e, base * 1.3 + weaponBonus, false, h.id, ang, rng);
-            if (e.hp > 0) applyStun(e, 0.9, 0.35);
+            damageEnemy(state, map, e, (base * 1.3 + weaponBonus) * aoeMult, false, h.id, ang, rng);
+            if (e.hp > 0) applyStun(e, 0.9 * ccMult, 0.35 * ccMult);
           }
         }
       }
@@ -2026,7 +2087,7 @@ function triggerHeroSkill(
     case 'machao': {
       // 锦骑突袭：对 4.0 格范围内最多 5 名敌人降下雷枪突袭 + 眩晕 + 减速
       const inRange = sideEnemies
-        .filter((e) => Math.hypot(enemyPos(map, e).x - hx, enemyPos(map, e).y - hy) <= 4.0)
+        .filter((e) => Math.hypot(enemyPos(map, e).x - hx, enemyPos(map, e).y - hy) <= 4.0 + rangeBonus)
         .sort((a, b) => b.pathDist - a.pathDist)
         .slice(0, 5);
       if (inRange.length === 0) return false;
@@ -2048,8 +2109,8 @@ function triggerHeroSkill(
         });
         damageEnemy(state, map, e, base * 1.85 + weaponBonus, false, h.id, ang, rng);
         if (e.hp > 0) {
-          applyStun(e, 0.85, 0.35);
-          e.slowTimer = Math.max(e.slowTimer, 1.6);
+          applyStun(e, 0.85 * ccMult, 0.35 * ccMult);
+          e.slowTimer = Math.max(e.slowTimer, 1.6 * ccMult);
         }
       }
       return true;
@@ -2076,7 +2137,7 @@ function triggerHeroSkill(
       });
       for (const e of sideEnemies) {
         if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 1.75) {
-          damageEnemy(state, map, e, base * 1.65 + weaponBonus, false, h.id, ang, rng);
+          damageEnemy(state, map, e, (base * 1.65 + weaponBonus) * aoeMult, false, h.id, ang, rng);
         }
       }
       applyTeamHaste(state.sides[h.side], 1.15, 2.2);
@@ -2117,7 +2178,7 @@ function triggerHeroSkill(
           skillId: 'zhangbao',
         });
         damageEnemy(state, map, e, base * 1.55 + weaponBonus, false, h.id, ang, rng);
-        if (e.hp > 0) e.slowTimer = Math.max(e.slowTimer, 1.2);
+        if (e.hp > 0) e.slowTimer = Math.max(e.slowTimer, 1.2 * ccMult);
         prevX = p.x;
         prevY = p.y;
       }
@@ -2156,8 +2217,8 @@ function triggerHeroSkill(
       });
       for (const e of sideEnemies) {
         if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 1.55) {
-          damageEnemy(state, map, e, base * 1.6 + weaponBonus, false, h.id, ang, rng);
-          if (e.hp > 0) applyStun(e, 0.9, 0.35);
+          damageEnemy(state, map, e, (base * 1.6 + weaponBonus) * aoeMult, false, h.id, ang, rng);
+          if (e.hp > 0) applyStun(e, 0.9 * ccMult, 0.35 * ccMult);
         }
       }
       return true;
@@ -2183,7 +2244,7 @@ function triggerHeroSkill(
       });
       for (const e of sideEnemies) {
         if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 1.65) {
-          damageEnemy(state, map, e, base * 1.7 + weaponBonus, false, h.id, ang, rng);
+          damageEnemy(state, map, e, (base * 1.7 + weaponBonus) * aoeMult, false, h.id, ang, rng);
           if (e.hp > 0) applyKnockback(e, 0.6, 0.2);
         }
       }
@@ -2222,7 +2283,7 @@ function triggerHeroSkill(
       });
       for (const e of sideEnemies) {
         if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 1.85) {
-          damageEnemy(state, map, e, base * 1.45 + weaponBonus, false, h.id, ang, rng);
+          damageEnemy(state, map, e, (base * 1.45 + weaponBonus) * aoeMult, false, h.id, ang, rng);
           if (e.hp > 0) {
             e.burnTimer = Math.max(e.burnTimer, 3.0);
             e.burnDps = Math.max(e.burnDps, base * 0.5);
@@ -2255,7 +2316,7 @@ function triggerHeroSkill(
           maxLife: 0.95,
           pierce: 1,
           hitIds: [],
-          slowSec: 1.0,
+          slowSec: 1.0 * ccMult,
           sourceHeroId: h.id,
           color: '#9c5be8',
         });
@@ -2914,9 +2975,15 @@ function stepGameOnce(
     const haste = effectiveSideAspdMult(state.sides[h.side]);
     h.atkTimer -= dt * haste;
 
+    const eqWpn = getHeroEquippedWeapon(state, h.side, h.name);
+    const chargeSpeedMult =
+      (eqWpn?.def.skillChargeMult ?? 1) / (eqWpn?.def.skillCdMult ?? 1);
     const sideHasEnemy = h.side === 'top' ? hasTopEnemies : hasBotEnemies;
     if (sideHasEnemy || h.skillId === 'liubei') {
-      h.skillCharge = Math.min(1, h.skillCharge + HERO_SKILL_PASSIVE_CHARGE_PER_SEC * dt);
+      h.skillCharge = Math.min(
+        1,
+        h.skillCharge + HERO_SKILL_PASSIVE_CHARGE_PER_SEC * chargeSpeedMult * dt,
+      );
     }
     h.skillTimer = Math.max(0, (1 - h.skillCharge) * h.skillCd);
 
@@ -2940,19 +3007,23 @@ function stepGameOnce(
     if (!res) continue;
     const hx = h.c + 1;
     const hy = h.r + 0.5;
-    const target = findFurthestEnemyInRange(state, map, h.side, hx, hy, res.range);
+    const effectiveRange = res.range + (eqWpn?.def.rangeBonus ?? 0);
+    const target = findFurthestEnemyInRange(state, map, h.side, hx, hy, effectiveRange);
     if (!target) continue;
     const tp = enemyPos(map, target);
     const ang = Math.atan2(tp.y - hy, tp.x - hx);
     h.aimAngle = ang;
     h.morph = 0.9;
-    h.atkTimer = heroCooldown(res.baseAspd, h.level);
+    h.atkTimer = heroCooldown(res.baseAspd, h.level) / (eqWpn?.def.aspdMult ?? 1);
     h.attackCount += 1;
-    h.skillCharge = Math.min(1, h.skillCharge + HERO_SKILL_ATTACK_CHARGE);
+    h.skillCharge = Math.min(1, h.skillCharge + HERO_SKILL_ATTACK_CHARGE * chargeSpeedMult);
     h.skillTimer = Math.max(0, (1 - h.skillCharge) * h.skillCd);
 
     const dmgMult = sideDamageMult(state, h.side);
-    const dmg = heroDamage(res.baseDamage, h.level) * dmgMult;
+    const weaponAtkBonus = eqWpn?.bonusAtk ?? 0;
+    const aoeMult = eqWpn?.def.aoeMult ?? 1;
+    const ccMult = eqWpn?.def.ccMult ?? 1;
+    const dmg = (heroDamage(res.baseDamage, h.level) + weaponAtkBonus) * dmgMult;
     grantHeroXp(state, h, HERO_ATTACK_XP);
     emitSfx(state, {
       kind: 'attack',
@@ -2965,7 +3036,7 @@ function stepGameOnce(
     if (h.skillId === 'guanping' && h.attackCount % 10 === 0) {
       // 三尖刀被动：每攻击10次释放贯穿刀气
       const waveSpeed = 10.8;
-      const waveLife = (res.range + 2.2) / waveSpeed;
+      const waveLife = (effectiveRange + 2.2) / waveSpeed;
       state.projectiles.push({
         id: allocId(state),
         side: h.side,
@@ -2976,7 +3047,7 @@ function stepGameOnce(
         vy: Math.sin(ang) * waveSpeed,
         angle: ang,
         targetId: null,
-        damage: (heroDamage(res.baseDamage, h.level) + res.weaponAtk) * dmgMult,
+        damage: (heroDamage(res.baseDamage, h.level) + res.weaponAtk + weaponAtkBonus) * dmgMult * aoeMult,
         life: waveLife,
         maxLife: waveLife,
         pierce: 4,
@@ -3021,7 +3092,7 @@ function stepGameOnce(
         if (e.side !== h.side || e.hp <= 0) continue;
         const ep = enemyPos(map, e);
         if (Math.hypot(ep.x - tp.x, ep.y - tp.y) <= aoeR) {
-          damageEnemy(state, map, e, dmg, false, h.id, ang, rng);
+          damageEnemy(state, map, e, dmg * aoeMult, false, h.id, ang, rng);
           if (h.skillId === 'huanggai' && e.hp > 0) {
             e.burnTimer = Math.max(e.burnTimer, 1.5);
             e.burnDps = Math.max(e.burnDps, dmg * 0.22);
@@ -3032,7 +3103,7 @@ function stepGameOnce(
       // 黄忠远距狙击（按距离最高 +25% 伤害） / 黄祖跟踪箭
       const dist = Math.hypot(tp.x - hx, tp.y - hy);
       const sniperMult =
-        h.skillId === 'huangzhong' ? 1 + Math.min(0.25, (dist / res.range) * 0.25) : 1;
+        h.skillId === 'huangzhong' ? 1 + Math.min(0.25, (dist / effectiveRange) * 0.25) : 1;
       state.projectiles.push({
         id: allocId(state),
         side: h.side,
@@ -3044,8 +3115,8 @@ function stepGameOnce(
         angle: ang,
         targetId: target.id,
         damage: dmg * sniperMult,
-        life: 0.9,
-        maxLife: 0.9,
+        life: Math.max(0.9, (effectiveRange + 1.5) / 12.5),
+        maxLife: Math.max(0.9, (effectiveRange + 1.5) / 12.5),
         pierce: 1,
         hitIds: [],
         burnDps: h.skillId === 'huangzhong' ? dmg * 0.25 : 0,
@@ -3080,8 +3151,8 @@ function stepGameOnce(
         angle: ang,
         targetId: null,
         damage: dmg,
-        life: (res.range + 0.7) / 12.2,
-        maxLife: (res.range + 0.7) / 12.2,
+        life: (effectiveRange + 0.7) / 12.2,
+        maxLife: (effectiveRange + 0.7) / 12.2,
         pierce,
         hitIds: [],
         sourceHeroId: h.id,
@@ -3090,7 +3161,7 @@ function stepGameOnce(
     } else if (h.skillId === 'machao' || h.skillId === 'guanxing') {
       // 马超（20% 概率 0.45s 迷你眩晕）/ 关兴（15% 概率 0.4s 迷你眩晕）
       const stunChance = h.skillId === 'machao' ? 0.2 : 0.15;
-      const stunSec = rng() < stunChance ? (h.skillId === 'machao' ? 0.45 : 0.4) : 0;
+      const stunSec = rng() < stunChance ? (h.skillId === 'machao' ? 0.45 : 0.4) * ccMult : 0;
       const color = h.skillId === 'machao' ? '#38bdf8' : '#a78bfa';
       state.effects.push({
         id: allocId(state),
@@ -3115,8 +3186,8 @@ function stepGameOnce(
         angle: ang,
         targetId: target.id,
         damage: dmg,
-        life: (res.range + 0.5) / 12.0,
-        maxLife: (res.range + 0.5) / 12.0,
+        life: (effectiveRange + 0.5) / 12.0,
+        maxLife: (effectiveRange + 0.5) / 12.0,
         pierce: 1,
         hitIds: [],
         stunSec,
@@ -3138,7 +3209,7 @@ function stepGameOnce(
         skillId: 'liubei',
       });
       damageEnemy(state, map, target, dmg, false, h.id, ang, rng);
-      const second = findFurthestEnemyInRange(state, map, h.side, hx, hy, res.range, target.id);
+      const second = findFurthestEnemyInRange(state, map, h.side, hx, hy, effectiveRange, target.id);
       if (second) {
         const sp = enemyPos(map, second);
         const ang2 = Math.atan2(sp.y - hy, sp.x - hx);
@@ -3169,8 +3240,8 @@ function stepGameOnce(
         angle: ang,
         targetId: target.id,
         damage: dmg,
-        life: (res.range + 0.5) / 11.5,
-        maxLife: (res.range + 0.5) / 11.5,
+        life: (effectiveRange + 0.5) / 11.5,
+        maxLife: (effectiveRange + 0.5) / 11.5,
         pierce: 1,
         hitIds: [],
         sourceHeroId: h.id,

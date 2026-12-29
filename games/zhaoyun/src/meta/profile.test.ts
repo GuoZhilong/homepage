@@ -1,19 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildMatchHeroWeapons,
   buyRelic,
   calculateRewards,
   canAffordAnyUnownedRelic,
+  canForgeOrUpgradeAnyWeapon,
   createDefaultProfile,
+  equipWeaponToHero,
+  forgeWeapon,
   getNextRank,
   getRankForMerit,
   getRankProgress,
   getRelicById,
+  getWeaponAtk,
+  getWeaponById,
+  getWeaponHolder,
+  getWeaponUpgradeCost,
   hasRelic,
   INITIAL_GOLD,
+  isWeaponPreferredFor,
   LEGACY_RECORDS_STORAGE_KEY,
   loadProfile,
   markTutorialSeen,
   MAX_EQUIPPED_RELICS,
+  MAX_WEAPON_LEVEL,
   META_STORAGE_KEY,
   RANKS,
   RELIC_CATALOG,
@@ -21,6 +31,9 @@ import {
   setSelectedMap,
   settleMatch,
   toggleEquipRelic,
+  upgradeWeapon,
+  WEAPON_CATALOG,
+  WEAPON_UPGRADE_COSTS,
 } from './index';
 
 function createMemoryStorage(initial: Record<string, string> = {}): Storage {
@@ -101,6 +114,7 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
       ownedRelics: [],
       equippedRelics: [],
       weaponInventory: {},
+      equippedWeapons: {},
     });
     expect(INITIAL_GOLD).toBe(80);
 
@@ -338,5 +352,147 @@ describe('Mysterious Merchant relic catalog, buy/equip loadout & mojin bonus (sr
     expect(settled.goldEarned).toBe(Math.round(baseRew.goldEarned * 1.25));
     expect(settled.relicGoldBonus).toBe(settled.goldEarned - baseRew.goldEarned);
     expect(settled.relicGoldBonus).toBeGreaterThan(0);
+  });
+});
+
+describe('Permanent Weapon Backpack (src/meta/weapons.ts & profile.ts)', () => {
+  it('computes weapon ATK with +15% affinity bonus, upgrade costs, and supports legacy v1 saves missing equippedWeapons', () => {
+    expect(WEAPON_CATALOG.length).toBe(8);
+    expect(MAX_WEAPON_LEVEL).toBe(5);
+    expect(WEAPON_UPGRADE_COSTS).toEqual([50, 85, 130, 190]);
+
+    const spear = getWeaponById('liangyin_spear')!;
+    expect(isWeaponPreferredFor(spear, '赵云')).toBe(true);
+    expect(isWeaponPreferredFor(spear, '关羽')).toBe(false);
+    expect(getWeaponAtk(spear, 1)).toBe(2.0);
+    expect(getWeaponAtk(spear, 1, '赵云')).toBe(2.3); // 2.0 * 1.15
+    expect(getWeaponAtk(spear, 3, '马超')).toBe(4.14); // (2.0 + 1.6) * 1.15
+    expect(getWeaponUpgradeCost(1)).toBe(50);
+    expect(getWeaponUpgradeCost(4)).toBe(190);
+    expect(getWeaponUpgradeCost(5)).toBeNull();
+
+    // 旧版 zhaoyun_meta_v1（不含 equippedWeapons 字段）无缝兼容
+    const legacyV1Store = createMemoryStorage({
+      [META_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        gold: 120,
+        merit: 60,
+        totalWins: 1,
+        totalMatches: 1,
+        selectedMapId: 'hulaoguan',
+        tutorialSeen: true,
+        mapRecords: {},
+        ownedRelics: [],
+        equippedRelics: [],
+        weaponInventory: {},
+      }),
+    });
+    const loaded = loadProfile(legacyV1Store);
+    expect(loaded.equippedWeapons).toEqual({});
+    expect(loaded.gold).toBe(120);
+  });
+
+  it('forges, auto-equips preferred hero, upgrades to Lv.5, reassigns/unequips cleanly, and awards Boss/Victory loot drops', () => {
+    const store = createMemoryStorage();
+    let profile = loadProfile(store);
+    expect(profile.gold).toBe(80);
+    expect(canForgeOrUpgradeAnyWeapon(profile)).toBe(true);
+
+    // 新兵 80 金可直接锻造亮银枪 (70 金)，并自动授兵给首位契合武将「赵云」
+    const forged = forgeWeapon(profile, 'liangyin_spear', store);
+    expect(forged.ok).toBe(true);
+    profile = forged.profile;
+    expect(profile.gold).toBe(10);
+    expect(profile.weaponInventory.liangyin_spear).toBe(1);
+    expect(getWeaponHolder(profile, 'liangyin_spear')).toBe('赵云');
+    expect(buildMatchHeroWeapons(profile)).toEqual({
+      赵云: { weaponId: 'liangyin_spear', level: 1 },
+    });
+
+    // 重复锻造或金币不足时拒绝
+    expect(forgeWeapon(profile, 'liangyin_spear', store)).toMatchObject({ ok: false, reason: 'owned' });
+    expect(upgradeWeapon(profile, 'liangyin_spear', store)).toMatchObject({
+      ok: false,
+      reason: 'insufficient_gold',
+    });
+
+    // 强化至 Lv.5，满级后拒绝继续强化
+    profile = { ...profile, gold: 1000 };
+    for (let lv = 2; lv <= MAX_WEAPON_LEVEL; lv++) {
+      const up = upgradeWeapon(profile, 'liangyin_spear', store);
+      expect(up.ok).toBe(true);
+      expect(up.newLevel).toBe(lv);
+      profile = up.profile;
+    }
+    expect(upgradeWeapon(profile, 'liangyin_spear', store)).toMatchObject({
+      ok: false,
+      reason: 'max_level',
+    });
+
+    // 转移授兵给马超时自动解除赵云占用（不克隆武器），传 null 干净卸下
+    const reassigned = equipWeaponToHero(profile, '马超', 'liangyin_spear', store);
+    expect(reassigned.ok).toBe(true);
+    profile = reassigned.profile;
+    expect(getWeaponHolder(profile, 'liangyin_spear')).toBe('马超');
+    expect(profile.equippedWeapons['赵云']).toBeUndefined();
+
+    const unequipped = equipWeaponToHero(profile, '马超', null, store);
+    expect(unequipped.ok).toBe(true);
+    profile = unequipped.profile;
+    expect(getWeaponHolder(profile, 'liangyin_spear')).toBeNull();
+    expect(buildMatchHeroWeapons(profile)).toEqual({});
+
+    // 重新读取存档确认持久化
+    const reloaded = loadProfile(store);
+    expect(reloaded.weaponInventory.liangyin_spear).toBe(5);
+    expect(reloaded.equippedWeapons).toEqual({});
+
+    // 战败且未斩 Boss 无战利品；斩 Boss 或获胜触发新神兵掉落
+    const lossNoBoss = settleMatch(
+      profile,
+      { mapId: 'hulaoguan', won: false, wave: 3, kills: 15, heroesFused: 0, bossesSlain: 0 },
+      store,
+      () => 0,
+    );
+    expect(lossNoBoss.lootDrop).toBeUndefined();
+
+    const bossKillDrop = settleMatch(
+      lossNoBoss.profile,
+      { mapId: 'hulaoguan', won: false, wave: 5, kills: 40, heroesFused: 1, bossesSlain: 1 },
+      store,
+      () => 0,
+    );
+    expect(bossKillDrop.lootDrop).toBeDefined();
+    expect(bossKillDrop.lootDrop!.kind).toBe('new');
+    expect(bossKillDrop.lootDrop!.weaponId).toBe('shuanggu_sword');
+    expect(bossKillDrop.profile.weaponInventory.shuanggu_sword).toBe(1);
+    expect(getWeaponHolder(bossKillDrop.profile, 'shuanggu_sword')).toBe('刘备');
+
+    // 当全部 8 把武器都已收录且存在未满阶武器时，掉落自动转为 +1 强化
+    const allOwnedProfile = {
+      ...bossKillDrop.profile,
+      weaponInventory: Object.fromEntries(WEAPON_CATALOG.map((w) => [w.id, 2])),
+    };
+    const upgradeDrop = settleMatch(
+      allOwnedProfile,
+      { mapId: 'hulaoguan', won: true, wave: 6, kills: 55, heroesFused: 2, bossesSlain: 1 },
+      store,
+      () => 0,
+    );
+    expect(upgradeDrop.lootDrop?.kind).toBe('upgrade');
+    expect(upgradeDrop.lootDrop?.newLevel).toBe(3);
+
+    // 全部满阶 Lv.5 时优雅省略 lootDrop
+    const allMaxProfile = {
+      ...allOwnedProfile,
+      weaponInventory: Object.fromEntries(WEAPON_CATALOG.map((w) => [w.id, MAX_WEAPON_LEVEL])),
+    };
+    const noMoreDrop = settleMatch(
+      allMaxProfile,
+      { mapId: 'hulaoguan', won: true, wave: 6, kills: 55, heroesFused: 2, bossesSlain: 1 },
+      store,
+      () => 0,
+    );
+    expect(noMoreDrop.lootDrop).toBeUndefined();
   });
 });

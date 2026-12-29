@@ -1,3 +1,5 @@
+import type { EquippedWeaponSpec } from '../core/types';
+import { HERO_RECIPES } from '../core/units';
 import { getRankForMerit, type RankDef } from './ranks';
 import {
   getRelicById,
@@ -6,6 +8,16 @@ import {
   RELIC_CATALOG,
   type RelicId,
 } from './relics';
+import {
+  getWeaponById,
+  getWeaponUpgradeCost,
+  MAX_WEAPON_LEVEL,
+  WEAPON_CATALOG,
+  type WeaponDef,
+  type WeaponId,
+} from './weapons';
+
+const VALID_HERO_NAMES = new Set<string>(HERO_RECIPES.map((r) => r.name));
 
 export const META_STORAGE_KEY = 'zhaoyun_meta_v1';
 export const LEGACY_RECORDS_STORAGE_KEY = 'zhaoyun_records_v1';
@@ -29,6 +41,7 @@ export interface PlayerProfile {
   ownedRelics: string[];
   equippedRelics: string[];
   weaponInventory: Record<string, number>;
+  equippedWeapons: Record<string, string>;
 }
 
 export interface MatchResultInput {
@@ -40,10 +53,18 @@ export interface MatchResultInput {
   bossesSlain: number;
 }
 
+export interface MatchLootDrop {
+  weaponId: WeaponId;
+  weaponName: string;
+  kind: 'new' | 'upgrade';
+  newLevel: number;
+}
+
 export interface MatchSettlement {
   goldEarned: number;
   meritEarned: number;
   relicGoldBonus?: number;
+  lootDrop?: MatchLootDrop;
   prevRank: RankDef;
   newRank: RankDef;
   rankUp: boolean;
@@ -93,6 +114,23 @@ function sanitizeNumberRecord(value: unknown): Record<string, number> {
   return out;
 }
 
+function sanitizeEquippedWeapons(
+  value: unknown,
+  inventory: Record<string, number>,
+): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  const usedWeapons = new Set<string>();
+  for (const [heroName, rawWid] of Object.entries(value as Record<string, unknown>)) {
+    if (!VALID_HERO_NAMES.has(heroName) || typeof rawWid !== 'string') continue;
+    if (!getWeaponById(rawWid) || (inventory[rawWid] ?? 0) < 1) continue;
+    if (usedWeapons.has(rawWid)) continue;
+    usedWeapons.add(rawWid);
+    out[heroName] = rawWid;
+  }
+  return out;
+}
+
 function sanitizeMapRecords(value: unknown): Record<string, MapRecord> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const out: Record<string, MapRecord> = {};
@@ -120,6 +158,7 @@ export function createDefaultProfile(): PlayerProfile {
     ownedRelics: [],
     equippedRelics: [],
     weaponInventory: {},
+    equippedWeapons: {},
   };
 }
 
@@ -150,6 +189,8 @@ export function loadProfile(storage?: Storage): PlayerProfile {
         const equippedRelics = sanitizeStringArray(p.equippedRelics)
           .filter((id) => ownedRelics.includes(id))
           .slice(0, MAX_EQUIPPED_RELICS);
+        const weaponInventory = sanitizeNumberRecord(p.weaponInventory);
+        const equippedWeapons = sanitizeEquippedWeapons(p.equippedWeapons, weaponInventory);
         return {
           version: 1,
           gold: nonNegInt(p.gold, INITIAL_GOLD),
@@ -164,7 +205,8 @@ export function loadProfile(storage?: Storage): PlayerProfile {
           mapRecords,
           ownedRelics,
           equippedRelics,
-          weaponInventory: sanitizeNumberRecord(p.weaponInventory),
+          weaponInventory,
+          equippedWeapons,
         };
       }
     }
@@ -292,6 +334,202 @@ export function canAffordAnyUnownedRelic(profile: PlayerProfile): boolean {
   );
 }
 
+function autoEquipPreferredHero(
+  equippedWeapons: Record<string, string>,
+  def: WeaponDef,
+): Record<string, string> {
+  const next = { ...equippedWeapons };
+  for (const heroName of def.preferredHeroes) {
+    if (!next[heroName]) {
+      next[heroName] = def.id;
+      break;
+    }
+  }
+  return next;
+}
+
+export function forgeWeapon(
+  profile: PlayerProfile,
+  weaponId: WeaponId,
+  storage?: Storage,
+): { ok: boolean; reason?: 'owned' | 'insufficient_gold' | 'invalid'; profile: PlayerProfile } {
+  const def = getWeaponById(weaponId);
+  if (!def) return { ok: false, reason: 'invalid', profile };
+  if ((profile.weaponInventory[weaponId] ?? 0) >= 1) {
+    return { ok: false, reason: 'owned', profile };
+  }
+  if (profile.gold < def.forgeCost) {
+    return { ok: false, reason: 'insufficient_gold', profile };
+  }
+
+  const next: PlayerProfile = {
+    ...profile,
+    gold: profile.gold - def.forgeCost,
+    weaponInventory: {
+      ...profile.weaponInventory,
+      [weaponId]: 1,
+    },
+    equippedWeapons: autoEquipPreferredHero(profile.equippedWeapons, def),
+  };
+  saveProfile(next, storage);
+  return { ok: true, profile: next };
+}
+
+export function upgradeWeapon(
+  profile: PlayerProfile,
+  weaponId: WeaponId,
+  storage?: Storage,
+): {
+  ok: boolean;
+  reason?: 'not_owned' | 'max_level' | 'insufficient_gold' | 'invalid';
+  newLevel?: number;
+  profile: PlayerProfile;
+} {
+  const def = getWeaponById(weaponId);
+  if (!def) return { ok: false, reason: 'invalid', profile };
+  const curLv = profile.weaponInventory[weaponId] ?? 0;
+  if (curLv < 1) return { ok: false, reason: 'not_owned', profile };
+  const cost = getWeaponUpgradeCost(curLv);
+  if (cost === null) return { ok: false, reason: 'max_level', profile };
+  if (profile.gold < cost) return { ok: false, reason: 'insufficient_gold', profile };
+
+  const newLevel = curLv + 1;
+  const next: PlayerProfile = {
+    ...profile,
+    gold: profile.gold - cost,
+    weaponInventory: {
+      ...profile.weaponInventory,
+      [weaponId]: newLevel,
+    },
+  };
+  saveProfile(next, storage);
+  return { ok: true, newLevel, profile: next };
+}
+
+export function equipWeaponToHero(
+  profile: PlayerProfile,
+  heroName: string,
+  weaponId: WeaponId | null,
+  storage?: Storage,
+): { ok: boolean; reason?: 'not_owned' | 'invalid_hero'; profile: PlayerProfile } {
+  if (!VALID_HERO_NAMES.has(heroName)) {
+    return { ok: false, reason: 'invalid_hero', profile };
+  }
+
+  const nextEquipped = { ...profile.equippedWeapons };
+  if (weaponId === null) {
+    delete nextEquipped[heroName];
+    const next: PlayerProfile = { ...profile, equippedWeapons: nextEquipped };
+    saveProfile(next, storage);
+    return { ok: true, profile: next };
+  }
+
+  if (!getWeaponById(weaponId) || (profile.weaponInventory[weaponId] ?? 0) < 1) {
+    return { ok: false, reason: 'not_owned', profile };
+  }
+
+  // 一把神兵仅归属一名武将：若已佩于其他武将则自动解绑转移
+  for (const [holder, wid] of Object.entries(nextEquipped)) {
+    if (wid === weaponId) delete nextEquipped[holder];
+  }
+  nextEquipped[heroName] = weaponId;
+  const next: PlayerProfile = { ...profile, equippedWeapons: nextEquipped };
+  saveProfile(next, storage);
+  return { ok: true, profile: next };
+}
+
+export function getWeaponHolder(profile: PlayerProfile, weaponId: WeaponId): string | null {
+  for (const [heroName, wid] of Object.entries(profile.equippedWeapons)) {
+    if (wid === weaponId) return heroName;
+  }
+  return null;
+}
+
+export function buildMatchHeroWeapons(profile: PlayerProfile): Record<string, EquippedWeaponSpec> {
+  const out: Record<string, EquippedWeaponSpec> = {};
+  for (const [heroName, weaponId] of Object.entries(profile.equippedWeapons)) {
+    const level = profile.weaponInventory[weaponId] ?? 0;
+    if (level >= 1 && getWeaponById(weaponId)) {
+      out[heroName] = { weaponId, level: Math.min(MAX_WEAPON_LEVEL, level) };
+    }
+  }
+  return out;
+}
+
+export function canForgeOrUpgradeAnyWeapon(profile: PlayerProfile): boolean {
+  return WEAPON_CATALOG.some((def) => {
+    const lv = profile.weaponInventory[def.id] ?? 0;
+    if (lv < 1) return profile.gold >= def.forgeCost;
+    const cost = getWeaponUpgradeCost(lv);
+    return cost !== null && profile.gold >= cost;
+  });
+}
+
+function rollBossVictoryLootDrop(
+  inventory: Record<string, number>,
+  equippedWeapons: Record<string, string>,
+  rng: () => number,
+): {
+  lootDrop?: MatchLootDrop;
+  weaponInventory: Record<string, number>;
+  equippedWeapons: Record<string, string>;
+} {
+  const unownedByRarity: Record<WeaponDef['rarity'], WeaponDef[]> = {
+    common: [],
+    rare: [],
+    epic: [],
+  };
+  for (const def of WEAPON_CATALOG) {
+    if ((inventory[def.id] ?? 0) < 1) {
+      unownedByRarity[def.rarity].push(def);
+    }
+  }
+
+  // 优先掉落未收录的精铁 / 名器，其次神兵
+  const pool =
+    unownedByRarity.common.length > 0
+      ? unownedByRarity.common
+      : unownedByRarity.rare.length > 0
+        ? unownedByRarity.rare
+        : unownedByRarity.epic;
+
+  if (pool.length > 0) {
+    const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * pool.length);
+    const picked = pool[idx];
+    return {
+      lootDrop: {
+        weaponId: picked.id,
+        weaponName: picked.name,
+        kind: 'new',
+        newLevel: 1,
+      },
+      weaponInventory: { ...inventory, [picked.id]: 1 },
+      equippedWeapons: autoEquipPreferredHero(equippedWeapons, picked),
+    };
+  }
+
+  const upgradable = WEAPON_CATALOG.filter(
+    (def) => (inventory[def.id] ?? 0) >= 1 && (inventory[def.id] ?? 0) < MAX_WEAPON_LEVEL,
+  );
+  if (upgradable.length > 0) {
+    const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * upgradable.length);
+    const picked = upgradable[idx];
+    const newLevel = (inventory[picked.id] ?? 1) + 1;
+    return {
+      lootDrop: {
+        weaponId: picked.id,
+        weaponName: picked.name,
+        kind: 'upgrade',
+        newLevel,
+      },
+      weaponInventory: { ...inventory, [picked.id]: newLevel },
+      equippedWeapons,
+    };
+  }
+
+  return { weaponInventory: inventory, equippedWeapons };
+}
+
 export function calculateRewards(
   input: MatchResultInput,
   equippedRelics?: readonly string[],
@@ -334,6 +572,7 @@ export function settleMatch(
   profile: PlayerProfile,
   input: MatchResultInput,
   storage?: Storage,
+  rng: () => number = Math.random,
 ): MatchSettlement {
   const prevRank = getRankForMerit(profile.merit);
   const { goldEarned, meritEarned, relicGoldBonus } = calculateRewards(
@@ -350,6 +589,16 @@ export function settleMatch(
     plays: prevRec.plays + 1,
   };
 
+  let nextInventory = profile.weaponInventory;
+  let nextEquippedWeapons = profile.equippedWeapons;
+  let lootDrop: MatchLootDrop | undefined;
+  if (input.won || input.bossesSlain >= 1) {
+    const loot = rollBossVictoryLootDrop(nextInventory, nextEquippedWeapons, rng);
+    nextInventory = loot.weaponInventory;
+    nextEquippedWeapons = loot.equippedWeapons;
+    lootDrop = loot.lootDrop;
+  }
+
   const nextProfile: PlayerProfile = {
     ...profile,
     gold: profile.gold + goldEarned,
@@ -360,6 +609,8 @@ export function settleMatch(
       ...profile.mapRecords,
       [input.mapId]: nextRec,
     },
+    weaponInventory: nextInventory,
+    equippedWeapons: nextEquippedWeapons,
   };
 
   const newRank = getRankForMerit(nextProfile.merit);
@@ -370,6 +621,7 @@ export function settleMatch(
     goldEarned,
     meritEarned,
     relicGoldBonus,
+    ...(lootDrop ? { lootDrop } : {}),
     prevRank,
     newRank,
     rankUp,

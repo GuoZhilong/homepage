@@ -1,3 +1,5 @@
+export type { EquippedWeaponSpec } from '../core/types';
+
 export {
   getNextRank,
   getRankForMerit,
@@ -17,10 +19,27 @@ export {
 } from './relics';
 
 export {
+  getWeaponAtk,
+  getWeaponById,
+  getWeaponUpgradeCost,
+  isWeaponPreferredFor,
+  MAX_WEAPON_LEVEL,
+  WEAPON_CATALOG,
+  WEAPON_UPGRADE_COSTS,
+  type WeaponDef,
+  type WeaponId,
+} from './weapons';
+
+export {
+  buildMatchHeroWeapons,
   buyRelic,
   calculateRewards,
   canAffordAnyUnownedRelic,
+  canForgeOrUpgradeAnyWeapon,
   createDefaultProfile,
+  equipWeaponToHero,
+  forgeWeapon,
+  getWeaponHolder,
   INITIAL_GOLD,
   LEGACY_RECORDS_STORAGE_KEY,
   loadProfile,
@@ -30,7 +49,9 @@ export {
   setSelectedMap,
   settleMatch,
   toggleEquipRelic,
+  upgradeWeapon,
   type MapRecord,
+  type MatchLootDrop,
   type MatchResultInput,
   type MatchSettlement,
   type PlayerProfile,

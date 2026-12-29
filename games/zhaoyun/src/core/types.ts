@@ -244,6 +244,11 @@ export interface SpawnEntry {
   damage: number;
 }
 
+export interface EquippedWeaponSpec {
+  weaponId: string;
+  level: number;
+}
+
 export interface RoadTrap {
   id: number;
   side: Side;
@@ -278,6 +283,7 @@ export interface SideState {
   speechBubble: { text: string; timer: number } | null;
   aiTimer: number;
   activeRelics: string[];
+  heroWeapons: Record<string, EquippedWeaponSpec>;
   xumingBonusUsed: boolean;
   meteorWaveFired: number;
 }

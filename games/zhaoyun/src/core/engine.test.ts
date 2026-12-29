@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getWeaponAtk, getWeaponById } from '../meta/weapons';
 import { runAiStep } from './ai';
 import {
   BRUSH_CHARGE_KILLS,
@@ -1971,5 +1972,110 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     stepGame(jade, 0.05, MAP_HULAOGUAN);
     expect(jade.sides.bottom.talismanCharge).toBeCloseTo((1 / TALISMAN_CHARGE_KILLS) * 1.25, 5);
     expect(jade.sides.bottom.brushCharge).toBeCloseTo((1 / BRUSH_CHARGE_KILLS) * 1.25, 5);
+  });
+
+  it('applies equipped heroWeapons in battle (ATK + affinity, aspdMult, rangeBonus, bossDmgMult, critChance, ccMult, skillCdMult)', () => {
+    // 1. 亮银枪 Lv.3 授兵给赵云（契合 +15%，攻速 +8%）
+    const wpnSpear = getWeaponById('liangyin_spear')!;
+    const s1 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 赵云: { weaponId: 'liangyin_spear', level: 3 } },
+    });
+    s1.phase = 'battle';
+    s1.wave = 1;
+    s1.waveTimer = 99;
+    const zy = spawnFusedHero(s1, 'bottom', 1, 7, '赵', '云');
+    zy.skillCharge = 0;
+    zy.atkTimer = 0;
+    s1.enemies.push(makeEnemy(s1, { hp: 200, maxHp: 200, speed: 0, pathDist: 2.5 }));
+    stepGame(s1, 0.05, MAP_HULAOGUAN);
+    const zyRecipe = resolveHeroPair('赵', '云')!;
+    expect(zy.atkTimer).toBeCloseTo(1 / heroAspd(zyRecipe.baseAspd, 1) / 1.08, 5);
+    const spearProj = s1.projectiles.find((p) => p.sourceHeroId === zy.id);
+    expect(spearProj).toBeDefined();
+    expect(spearProj!.damage).toBeCloseTo(
+      heroDamage(zyRecipe.baseDamage, 1) + getWeaponAtk(wpnSpear, 3, '赵云'),
+      5,
+    );
+
+    // 2. 宝雕弓 (+0.45 射程) 让黄忠能命中原射程外 0.3 格的敌军
+    const s2 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 黄忠: { weaponId: 'baodiao_bow', level: 1 } },
+    });
+    s2.phase = 'battle';
+    s2.wave = 1;
+    s2.waveTimer = 99;
+    const hz = spawnFusedHero(s2, 'bottom', 2, 6, '黄', '忠');
+    hz.skillCharge = 0;
+    hz.atkTimer = 0;
+    // (3, 6.5) 到 pathDist=10.5 ((5.5, 8.5) 附近距离 ~3.2) 与远端 pathDist=14 ((7.5, 6.5) 距离 = 4.5 > 4.1 且 <= 4.55!)
+    s2.enemies.push(makeEnemy(s2, { hp: 200, maxHp: 200, speed: 0, pathDist: 14 }));
+    stepGame(s2, 0.05, MAP_HULAOGUAN);
+    expect(hz.attackCount).toBe(1);
+
+    // 3. 方天画戟 (+25% 对将领/精英伤害) 与 七星宝刀 (20% 概率 1.6x 暴击 + 暴击! 飘字)
+    const halberd = getWeaponById('fangtian_halberd')!;
+    const s3 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 关羽: { weaponId: 'fangtian_halberd', level: 1 } },
+    });
+    s3.phase = 'battle';
+    s3.wave = 5;
+    s3.waveTimer = 99;
+    const gy = spawnFusedHero(s3, 'bottom', 1, 7, '关', '羽');
+    gy.skillCharge = 0;
+    gy.atkTimer = 0;
+    const eliteTarget = makeEnemy(s3, {
+      hp: 500,
+      maxHp: 500,
+      speed: 0,
+      pathDist: 2.5,
+      isElite: true,
+    });
+    s3.enemies.push(eliteTarget);
+    stepGame(s3, 0.05, MAP_HULAOGUAN);
+    const gyRecipe = resolveHeroPair('关', '羽')!;
+    expect(500 - eliteTarget.hp).toBeCloseTo(
+      (heroDamage(gyRecipe.baseDamage, 1) + getWeaponAtk(halberd, 1, '关羽')) * 1.25,
+      5,
+    );
+
+    const qixing = getWeaponById('qixing_blade')!;
+    const s4 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 关羽: { weaponId: 'qixing_blade', level: 1 } },
+    });
+    s4.phase = 'battle';
+    s4.wave = 1;
+    s4.waveTimer = 99;
+    const gyCrit = spawnFusedHero(s4, 'bottom', 1, 7, '关', '羽');
+    gyCrit.skillCharge = 0;
+    gyCrit.atkTimer = 0;
+    const critTarget = makeEnemy(s4, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 });
+    s4.enemies.push(critTarget);
+    stepGame(s4, 0.05, MAP_HULAOGUAN, undefined, () => 0.05); // 0.05 < 0.2 必暴击
+    expect(500 - critTarget.hp).toBeCloseTo(
+      (heroDamage(gyRecipe.baseDamage, 1) + getWeaponAtk(qixing, 1, '关羽')) * 1.6,
+      5,
+    );
+    expect(s4.texts.some((t) => t.text === '暴击!')).toBe(true);
+
+    // 4. 丈八蛇矛 (ccMult 1.25) 与 鹅毛羽扇 (skillCdMult 0.82)
+    const s5 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: {
+        张飞: { weaponId: 'zhangba_spear', level: 1 },
+        刘备: { weaponId: 'feather_fan', level: 1 },
+      },
+    });
+    s5.phase = 'battle';
+    s5.wave = 1;
+    s5.waveTimer = 99;
+    const zf = spawnFusedHero(s5, 'bottom', 1, 7, '张', '飞');
+    const lb = spawnFusedHero(s5, 'bottom', 3, 6, '刘', '备');
+    const lbRecipe = resolveHeroPair('刘', '备')!;
+    expect(lb.skillCd).toBeCloseTo(lbRecipe.skillCd * 0.82, 5);
+    zf.skillCharge = 1;
+    zf.atkTimer = 99;
+    const zfTarget = makeEnemy(s5, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 });
+    s5.enemies.push(zfTarget);
+    stepGame(s5, 0.05, MAP_HULAOGUAN);
+    expect(zfTarget.stunTimer).toBeCloseTo(1.6 * 1.25, 5);
   });
 });
