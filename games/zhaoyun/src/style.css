@@ -712,7 +712,7 @@ body {
   border-radius: 50%;
   overflow: hidden;
   pointer-events: auto;
-  touch-action: manipulation;
+  touch-action: none;
   border: 2.6px solid #1e1c1a;
   background: radial-gradient(circle at 38% 30%, #7d8485 0%, #585d5e 62%, #3f4344 100%);
   box-shadow: 0 3.5px 0 #26221e, 0 5px 10px rgba(0, 0, 0, 0.26), inset 0 2px 3px rgba(255, 255, 255, 0.2);

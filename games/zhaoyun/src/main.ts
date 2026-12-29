@@ -28,6 +28,7 @@ import {
   type ActiveToolMode,
   type DragVisualState,
   type SelectedBoardUnit,
+  type ToolDragVisualState,
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
 
@@ -87,6 +88,8 @@ const renderer = new GameRenderer(canvas);
 let state: GameState = createGameState(MAP_HULAOGUAN);
 let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
+let toolDrag: ToolDragVisualState | null = null;
+let toolDragTarget: { x: number; y: number } | null = null;
 let selected: SelectedBoardUnit | null = null;
 let activeTool: ActiveToolMode = null;
 let brushTargetLoc: DragLocation | null = null;
@@ -129,6 +132,22 @@ interface PointerSession {
 }
 
 let pointerDownInfo: PointerSession | null = null;
+
+interface ToolPointerSession {
+  tool: 'brush' | 'talisman';
+  btn: HTMLButtonElement;
+  pointerId: number;
+  pointerType: string;
+  startX: number;
+  startY: number;
+  originX: number;
+  originY: number;
+  moved: boolean;
+  captured: boolean;
+}
+
+let toolPointerInfo: ToolPointerSession | null = null;
+let suppressNextToolClick: 'brush' | 'talisman' | null = null;
 
 /** Hand-drawn ink SVG icons for all 12 generals' weapons (matching frame 241's 三尖刀 box) */
 function renderWeaponSvg(skillId: string): string {
@@ -427,6 +446,51 @@ function releaseCapture(info: PointerSession): void {
   }
 }
 
+function getEffectiveToolDragPoint(
+  rawX: number,
+  rawY: number,
+  pointerType: string,
+): { x: number; y: number } {
+  const L = renderer.layout;
+  const liftY = pointerType === 'touch' ? -Math.round(L.cellSize * 0.34) : 0;
+  const x = Math.max(4, Math.min(L.width - 4, rawX));
+  const y = Math.max(L.board.y + 4, Math.min(L.height - 4, rawY + liftY));
+  return { x, y };
+}
+
+function getMedallionCenterCanvas(btn: HTMLButtonElement): { x: number; y: number } {
+  const br = btn.getBoundingClientRect();
+  const cr = canvas.getBoundingClientRect();
+  return {
+    x: br.left + br.width / 2 - cr.left,
+    y: br.top + br.height / 2 - cr.top,
+  };
+}
+
+function releaseToolCapture(info: ToolPointerSession): void {
+  if (!info.captured) return;
+  info.captured = false;
+  try {
+    if (info.btn.hasPointerCapture(info.pointerId)) {
+      info.btn.releasePointerCapture(info.pointerId);
+    }
+  } catch {
+    // Ignore if pointer already lost capture
+  }
+}
+
+function cancelToolDrag(): void {
+  if (toolPointerInfo) {
+    releaseToolCapture(toolPointerInfo);
+    toolPointerInfo = null;
+  }
+  if (toolDrag) {
+    toolDrag = null;
+    toolDragTarget = null;
+    canvas.classList.remove('dragging');
+  }
+}
+
 function cancelActiveDrag(): void {
   if (pointerDownInfo) {
     releaseCapture(pointerDownInfo);
@@ -437,6 +501,7 @@ function cancelActiveDrag(): void {
     dragTarget = null;
     canvas.classList.remove('dragging');
   }
+  cancelToolDrag();
 }
 
 function triggerBunBump(): void {
@@ -561,6 +626,9 @@ function updateHud(): void {
   if ((activeTool === 'brush' && !brushReady) || (activeTool === 'talisman' && !talismanReady)) {
     clearActiveTool();
   }
+  if ((toolDrag?.tool === 'brush' && !brushReady) || (toolDrag?.tool === 'talisman' && !talismanReady)) {
+    cancelToolDrag();
+  }
 
   const brushPctText = `${Math.max(0, Math.min(100, player.brushCharge * 100)).toFixed(1)}%`;
   if (brushPctText !== lastBrushFillText) {
@@ -573,21 +641,28 @@ function updateHud(): void {
     talismanFillEl.style.height = talismanPctText;
   }
 
+  const brushArmed = activeTool === 'brush' || toolDrag?.tool === 'brush';
+  const talismanArmed = activeTool === 'talisman' || toolDrag?.tool === 'talisman';
+
   brushBtn.classList.toggle('ready', brushReady);
-  brushBtn.classList.toggle('armed', activeTool === 'brush');
-  brushBtn.setAttribute('aria-pressed', String(activeTool === 'brush'));
+  brushBtn.classList.toggle('armed', brushArmed);
+  brushBtn.setAttribute('aria-pressed', String(brushArmed));
 
   talismanBtn.classList.toggle('ready', talismanReady);
-  talismanBtn.classList.toggle('armed', activeTool === 'talisman');
-  talismanBtn.setAttribute('aria-pressed', String(activeTool === 'talisman'));
+  talismanBtn.classList.toggle('armed', talismanArmed);
+  talismanBtn.setAttribute('aria-pressed', String(talismanArmed));
 
   // Tool mode guidance pill
   const pillText =
-    activeTool === 'brush'
-      ? '改字笔：点击单字或兵种 · Esc取消'
-      : activeTool === 'talisman'
-        ? '神兵符：点击单位升1级 · Esc取消'
-        : '';
+    toolDrag?.tool === 'brush'
+      ? '改字笔：拖至单字或兵种松手改写'
+      : toolDrag?.tool === 'talisman'
+        ? '神兵符：拖至单位松手升1级'
+        : activeTool === 'brush'
+          ? '改字笔：点击单字或兵种 · Esc取消'
+          : activeTool === 'talisman'
+            ? '神兵符：点击单位升1级 · Esc取消'
+            : '';
   if (pillText !== lastToolPillText) {
     lastToolPillText = pillText;
     if (pillText) {
@@ -967,9 +1042,168 @@ window.addEventListener('blur', () => {
   cancelActiveDrag();
 });
 
+function finishToolPointer(clientX: number, clientY: number, commit: boolean): void {
+  if (!toolPointerInfo) return;
+  const info = toolPointerInfo;
+  toolPointerInfo = null;
+  releaseToolCapture(info);
+
+  // Prevent browser synthesized click from double-firing after pointerup
+  suppressNextToolClick = info.tool;
+  window.setTimeout(() => {
+    if (suppressNextToolClick === info.tool) {
+      suppressNextToolClick = null;
+    }
+  }, 80);
+
+  if (toolDrag) {
+    const draggedTool = toolDrag.tool;
+    toolDrag = null;
+    toolDragTarget = null;
+    canvas.classList.remove('dragging');
+
+    if (commit && !state.paused && !state.winner) {
+      const pt = toCanvasCoords(clientX, clientY);
+      const eff = getEffectiveToolDragPoint(pt.x, pt.y, info.pointerType);
+      const hover = hitTestLocation(renderer.layout, eff.x, eff.y);
+
+      if (draggedTool === 'talisman') {
+        if (hover && canUseDivineTalisman(state, 'bottom', hover)) {
+          const ok = applyDivineTalisman(state, 'bottom', hover);
+          flushSfx();
+          if (!ok) sfx.playInvalid();
+        } else {
+          sfx.playInvalid();
+        }
+      } else {
+        // draggedTool === 'brush'
+        const opts = hover ? getBrushOptions(state, 'bottom', hover) : [];
+        if (hover && opts.length > 0) {
+          activeTool = 'brush';
+          openBrushPicker(hover, opts);
+          sfx.playUiClick(true);
+        } else {
+          sfx.playInvalid();
+        }
+      }
+    }
+    updateHud();
+    return;
+  }
+
+  // Released without dragging (< 6px): keep tap-to-arm toggle behavior 100% intact
+  if (commit && !state.paused && !state.winner) {
+    toggleTool(info.tool);
+  }
+}
+
+function bindToolMedallionDrag(btn: HTMLButtonElement, tool: 'brush' | 'talisman'): void {
+  btn.addEventListener('pointerdown', (e) => {
+    sfx.unlock();
+    if ((e.pointerType === 'mouse' && e.button !== 0) || state.paused || state.winner) return;
+    if (toolPointerInfo || pointerDownInfo) return;
+
+    const player = state.sides.bottom;
+    const charge = tool === 'brush' ? player.brushCharge : player.talismanCharge;
+    if (charge < 1) {
+      // Let normal click handler play invalid + shake feedback
+      return;
+    }
+
+    let captured = false;
+    try {
+      btn.setPointerCapture(e.pointerId);
+      captured = true;
+    } catch {
+      captured = false;
+    }
+
+    const pt = toCanvasCoords(e.clientX, e.clientY);
+    const origin = getMedallionCenterCanvas(btn);
+    toolPointerInfo = {
+      tool,
+      btn,
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      startX: pt.x,
+      startY: pt.y,
+      originX: origin.x,
+      originY: origin.y,
+      moved: false,
+      captured,
+    };
+  });
+
+  btn.addEventListener('lostpointercapture', (e) => {
+    if (!toolPointerInfo || e.pointerId !== toolPointerInfo.pointerId) return;
+    finishToolPointer(e.clientX, e.clientY, false);
+  });
+
+  btn.addEventListener('click', () => {
+    if (suppressNextToolClick === tool) {
+      suppressNextToolClick = null;
+      return;
+    }
+    toggleTool(tool);
+  });
+}
+
+window.addEventListener('pointermove', (e) => {
+  if (!toolPointerInfo || e.pointerId !== toolPointerInfo.pointerId) return;
+  if (state.paused || state.winner) {
+    cancelToolDrag();
+    return;
+  }
+
+  const pt = toCanvasCoords(e.clientX, e.clientY);
+  const dist = Math.hypot(pt.x - toolPointerInfo.startX, pt.y - toolPointerInfo.startY);
+
+  if (!toolPointerInfo.moved && dist >= 6) {
+    const player = state.sides.bottom;
+    const charge =
+      toolPointerInfo.tool === 'brush' ? player.brushCharge : player.talismanCharge;
+    if (charge < 1) {
+      cancelToolDrag();
+      return;
+    }
+    toolPointerInfo.moved = true;
+    selected = null;
+    clearActiveTool();
+    const eff = getEffectiveToolDragPoint(pt.x, pt.y, toolPointerInfo.pointerType);
+    toolDragTarget = { x: eff.x, y: eff.y };
+    toolDrag = {
+      tool: toolPointerInfo.tool,
+      originX: toolPointerInfo.originX,
+      originY: toolPointerInfo.originY,
+      x: eff.x,
+      y: eff.y,
+      hover: hitTestLocation(renderer.layout, eff.x, eff.y),
+    };
+    canvas.classList.add('dragging');
+    sfx.playPickup();
+    updateHud();
+  }
+
+  if (toolDrag) {
+    const eff = getEffectiveToolDragPoint(pt.x, pt.y, toolPointerInfo.pointerType);
+    toolDragTarget = { x: eff.x, y: eff.y };
+    toolDrag.hover = hitTestLocation(renderer.layout, eff.x, eff.y);
+  }
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (!toolPointerInfo || e.pointerId !== toolPointerInfo.pointerId) return;
+  finishToolPointer(e.clientX, e.clientY, true);
+});
+
+window.addEventListener('pointercancel', (e) => {
+  if (!toolPointerInfo || e.pointerId !== toolPointerInfo.pointerId) return;
+  finishToolPointer(e.clientX, e.clientY, false);
+});
+
 recruitBtn.addEventListener('click', handleRecruit);
-brushBtn.addEventListener('click', () => toggleTool('brush'));
-talismanBtn.addEventListener('click', () => toggleTool('talisman'));
+bindToolMedallionDrag(brushBtn, 'brush');
+bindToolMedallionDrag(talismanBtn, 'talisman');
 brushPickerCloseBtn.addEventListener('click', () => {
   sfx.unlock();
   clearActiveTool();
@@ -1008,7 +1242,11 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     handleRecruit();
   } else if (e.code === 'Escape') {
-    if (activeTool || brushTargetLoc) {
+    if (toolDrag || toolPointerInfo) {
+      cancelToolDrag();
+      sfx.playUiClick(false);
+      updateHud();
+    } else if (activeTool || brushTargetLoc) {
       clearActiveTool();
       sfx.playUiClick(false);
       updateHud();
@@ -1058,10 +1296,16 @@ function loop(ts: number): void {
     drag.y += (dragTarget.y - drag.y) * smooth;
   }
 
+  if (toolDrag && toolDragTarget) {
+    const smooth = 1 - Math.exp(-36 * rawDt);
+    toolDrag.x += (toolDragTarget.x - toolDrag.x) * smooth;
+    toolDrag.y += (toolDragTarget.y - toolDrag.y) * smooth;
+  }
+
   stepGame(state, rawDt, MAP_HULAOGUAN, runAiStep);
   flushSfx();
 
-  renderer.render(state, drag, selected, MAP_HULAOGUAN, activeTool);
+  renderer.render(state, drag, selected, MAP_HULAOGUAN, activeTool, toolDrag);
   updateHud();
   requestAnimationFrame(loop);
 }

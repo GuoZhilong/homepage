@@ -89,6 +89,15 @@ export interface SelectedBoardUnit {
 
 export type ActiveToolMode = 'brush' | 'talisman' | null;
 
+export interface ToolDragVisualState {
+  tool: 'brush' | 'talisman';
+  originX: number;
+  originY: number;
+  x: number;
+  y: number;
+  hover: DragLocation | null;
+}
+
 export interface UnitInspectInfo {
   kind: 'soldier' | 'heroChar' | 'hero';
   portraitText: string;
@@ -337,9 +346,11 @@ export class GameRenderer {
     selected: SelectedBoardUnit | null,
     map: MapDef = MAP_HULAOGUAN,
     activeTool: ActiveToolMode = null,
+    toolDrag: ToolDragVisualState | null = null,
   ): void {
     const ctx = this.ctx;
     const L = this.layout;
+    const effectiveTool: ActiveToolMode = toolDrag ? toolDrag.tool : activeTool;
 
     ctx.save();
     if (state.screenShake > 0) {
@@ -360,8 +371,8 @@ export class GameRenderer {
     this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under');
     this.drawUnitsAndHeroes(ctx, state, drag, selected);
-    if (activeTool && !drag) {
-      this.drawToolTargetHighlights(ctx, state, activeTool);
+    if (effectiveTool && !drag) {
+      this.drawToolTargetHighlights(ctx, state, effectiveTool);
     }
     this.drawShovelDigOverlays(ctx, state);
     this.drawEnemies(ctx, state, map);
@@ -369,9 +380,10 @@ export class GameRenderer {
     this.drawProjectiles(ctx, state);
     this.drawEffects(ctx, state);
     this.drawRangeIndicator(ctx, state, drag, selected, 'outline');
-    this.drawBench(ctx, state, drag, activeTool);
+    this.drawBench(ctx, state, drag, effectiveTool);
     this.drawRecruitArcs(ctx, state);
     this.drawDragGuides(ctx, state, drag);
+    this.drawToolDragGuides(ctx, state, toolDrag);
     this.drawFloatingTexts(ctx, state);
     this.drawGoalBubbles(ctx, state, map);
 
@@ -2050,6 +2062,130 @@ export class GameRenderer {
     ctx.lineWidth = 3.1;
     ctx.stroke();
     ctx.setLineDash([]);
+
+    ctx.restore();
+  }
+
+  /**
+   * Direct drag tether, 4 crisp corner brackets (including 2×1 hero frames),
+   * and live Lv.X → Lv.(X+1) preview pill when dragging from 笔 or 神兵 medallions.
+   */
+  private drawToolDragGuides(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    toolDrag: ToolDragVisualState | null,
+  ): void {
+    if (!toolDrag) return;
+    const L = this.layout;
+    const cs = L.cellSize;
+
+    let targetPt = { x: toolDrag.x, y: toolDrag.y };
+    let bracketRect: { x: number; y: number; w: number; h: number } | null = null;
+    let previewLevel: number | null = null;
+
+    if (toolDrag.hover) {
+      const hover = toolDrag.hover;
+      const valid =
+        toolDrag.tool === 'talisman'
+          ? canUseDivineTalisman(state, 'bottom', hover)
+          : getBrushOptions(state, 'bottom', hover).length > 0;
+
+      if (valid) {
+        if (hover.zone === 'board') {
+          const cell = getCell(state, hover.c, hover.r);
+          const occ = cell?.occupant;
+          if (occ?.type === 'heroRef') {
+            const h = state.heroes.get(occ.heroId);
+            if (h) {
+              targetPt = {
+                x: L.board.x + (h.c + 1) * cs,
+                y: L.board.y + (h.r + 0.5) * cs,
+              };
+              bracketRect = {
+                x: L.board.x + h.c * cs,
+                y: L.board.y + h.r * cs,
+                w: cs * 2,
+                h: cs,
+              };
+              previewLevel = h.level;
+            }
+          } else {
+            targetPt = locationCenter(L, hover);
+            bracketRect = {
+              x: L.board.x + hover.c * cs,
+              y: L.board.y + hover.r * cs,
+              w: cs,
+              h: cs,
+            };
+            if (occ?.type === 'soldier' || occ?.type === 'heroChar') {
+              previewLevel = occ.level;
+            }
+          }
+        } else {
+          const slot = L.benchSlots[hover.index];
+          if (slot) {
+            targetPt = { x: slot.x + slot.w / 2, y: slot.y + slot.h / 2 };
+            bracketRect = { x: slot.x, y: slot.y, w: slot.w, h: slot.h };
+            const item = state.sides.bottom.bench[hover.index];
+            if (item && (item.type === 'soldier' || item.type === 'heroChar')) {
+              previewLevel = item.level;
+            }
+          }
+        }
+      }
+    }
+
+    ctx.save();
+    // 1. Crisp 4 corner brackets on hovered eligible unit / 2×1 hero / bench slot
+    if (bracketRect) {
+      this.drawCornerBrackets(
+        ctx,
+        bracketRect.x,
+        bracketRect.y,
+        bracketRect.w,
+        bracketRect.h,
+        state.time,
+      );
+    }
+
+    // 2. White-outlined black dashed tether from medallion center to hovered target (or pointer)
+    ctx.lineCap = 'round';
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = -state.time * 22;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6.0;
+    ctx.beginPath();
+    ctx.moveTo(toolDrag.originX, toolDrag.originY);
+    ctx.lineTo(targetPt.x, targetPt.y);
+    ctx.stroke();
+    ctx.strokeStyle = '#181614';
+    ctx.lineWidth = 3.1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 3. Sleek Lv.X → Lv.(X+1) floating preview pill directly above hovered talisman target
+    if (toolDrag.tool === 'talisman' && bracketRect && previewLevel !== null) {
+      const label = `Lv.${previewLevel} → Lv.${previewLevel + 1}`;
+      ctx.font = '800 12.5px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+      const padX = 10;
+      const w = Math.max(82, ctx.measureText(label).width + padX * 2);
+      const h = 23;
+      const px = Math.max(8, Math.min(L.width - w - 8, targetPt.x - w / 2));
+      const py = Math.max(L.board.y + 4, bracketRect.y - h - 7);
+
+      ctx.fillStyle = 'rgba(26, 24, 22, 0.94)';
+      ctx.strokeStyle = '#f5c242';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(px, py, w, h, 11.5);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffe27a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + w / 2, py + h / 2 + 0.5);
+    }
 
     ctx.restore();
   }
