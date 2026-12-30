@@ -1186,11 +1186,11 @@ export class ProceduralSfx {
     });
   }
 
-  /** Distinct procedural SFX for PvP tactical tray abilities (练兵符 / 陷阱 / 擂台) */
+  /** Distinct procedural SFX for PvP tactical tray abilities (练兵符 / 攻速符 / 金铲 / 陷阱 / 砚台) */
   public playTacticalUse(id: TacticalId): void {
     if (!this.canPlay(`tactical_${id}`, 100, 'high')) return;
     if (id === 'drill') {
-      // 练兵符: brisk double war-drum cadence + uplifting pentatonic horn-chime
+      // 练兵符: brisk double war-drum cadence + uplifting pentatonic seal-chime
       for (const delay of [0, 0.085]) {
         this.playTone({
           type: 'sine',
@@ -1198,27 +1198,47 @@ export class ProceduralSfx {
           freqEnd: 46,
           duration: 0.22,
           delay,
-          gain: 0.32,
+          gain: 0.3,
           attack: 0.004,
         });
       }
       this.playTone({
         type: 'triangle',
         freqStart: PENTA.D5,
-        duration: 0.24,
+        duration: 0.22,
         delay: 0.04,
-        gain: 0.18,
+        gain: 0.16,
         attack: 0.005,
         filterFreq: 3600,
+      });
+    } else if (id === 'haste') {
+      // 攻速符: rushing golden wind whoosh + ascending airy pentatonic chime
+      this.playNoise({
+        duration: 0.18,
+        gain: 0.16,
+        filterType: 'bandpass',
+        freqStart: 950,
+        freqEnd: 2900,
+        q: 2.0,
+        attack: 0.006,
       });
       this.playTone({
         type: 'triangle',
         freqStart: PENTA.A5,
-        duration: 0.32,
-        delay: 0.11,
-        gain: 0.22,
-        attack: 0.005,
-        filterFreq: 4200,
+        freqEnd: PENTA.D6,
+        duration: 0.2,
+        delay: 0.02,
+        gain: 0.18,
+        attack: 0.004,
+        filterFreq: 4600,
+      });
+      this.playTone({
+        type: 'sine',
+        freqStart: PENTA.E6,
+        duration: 0.24,
+        delay: 0.075,
+        gain: 0.14,
+        attack: 0.004,
       });
     } else if (id === 'goldShovel') {
       // 金铲: crisp metallic-golden spade ring + earthy thud + ascending golden sparkle
@@ -1292,7 +1312,7 @@ export class ProceduralSfx {
         attack: 0.004,
       });
     } else {
-      // 擂台 (inkSpill): dramatic wet ink-splash low-pass swoosh + ink droplet pops
+      // 砚台 (inkSpill): dramatic wet ink-splash low-pass swoosh + ink droplet pops
       this.playNoise({
         duration: 0.22,
         gain: 0.24,
@@ -1321,6 +1341,224 @@ export class ProceduralSfx {
         attack: 0.004,
       });
     }
+  }
+
+  /** 龙胆亮银枪：天降飞枪破空声 + 清脆银枪落地 */
+  public playFlyingSpear(): void {
+    if (!this.canPlay('fx_flying_spear', 160, 'normal')) return;
+    this.playNoise({
+      duration: 0.11,
+      gain: 0.13,
+      filterType: 'bandpass',
+      freqStart: 3200,
+      freqEnd: 1200,
+      q: 2.2,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: 1960,
+      freqEnd: 880,
+      duration: 0.13,
+      gain: 0.13,
+      attack: 0.003,
+      filterFreq: 4200,
+    });
+    this.playTone({
+      type: 'sine',
+      freqStart: PENTA.E6,
+      freqEnd: PENTA.A5,
+      duration: 0.14,
+      delay: 0.045,
+      gain: 0.09,
+      attack: 0.003,
+    });
+  }
+
+  /** 青龙偃月刀：击杀触发青龙刀气横扫 */
+  public playBladeCleave(): void {
+    if (!this.canPlay('fx_blade_cleave', 150, 'normal')) return;
+    this.playNoise({
+      duration: 0.13,
+      gain: 0.16,
+      filterType: 'bandpass',
+      freqStart: 1650,
+      freqEnd: 520,
+      q: 1.5,
+    });
+    this.playTone({
+      type: 'sawtooth',
+      freqStart: 420,
+      freqEnd: 185,
+      duration: 0.14,
+      gain: 0.11,
+      attack: 0.003,
+      filterFreq: 1800,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: PENTA.A5,
+      freqEnd: PENTA.D5,
+      duration: 0.16,
+      delay: 0.02,
+      gain: 0.1,
+      attack: 0.003,
+    });
+  }
+
+  /** 倚天剑：圣剑金光眩晕震波 */
+  public playHolySwordStun(): void {
+    if (!this.canPlay('fx_holy_sword', 170, 'normal')) return;
+    this.playTone({
+      type: 'sine',
+      freqStart: PENTA.D6,
+      duration: 0.24,
+      gain: 0.13,
+      attack: 0.004,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: PENTA.A5,
+      duration: 0.22,
+      delay: 0.025,
+      gain: 0.12,
+      attack: 0.004,
+      filterFreq: 4200,
+    });
+    this.playTone({
+      type: 'sine',
+      freqStart: 165,
+      freqEnd: 68,
+      duration: 0.14,
+      gain: 0.16,
+      attack: 0.003,
+    });
+  }
+
+  /** 三尖刀气：宽幅白墨月牙波 */
+  public playCrescentWave(): void {
+    if (!this.canPlay('fx_crescent_wave', 170, 'normal')) return;
+    this.playNoise({
+      duration: 0.15,
+      gain: 0.15,
+      filterType: 'bandpass',
+      freqStart: 2200,
+      freqEnd: 680,
+      q: 1.6,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: 680,
+      freqEnd: 290,
+      duration: 0.16,
+      gain: 0.12,
+      attack: 0.004,
+      filterFreq: 3200,
+    });
+  }
+
+  /** 练兵符印章结果：升星成功金声 vs 未成闷印 */
+  public playDrillResult(success: boolean): void {
+    if (!this.canPlay('fx_drill_result', 120, 'high')) return;
+    if (success) {
+      this.playTone({
+        type: 'triangle',
+        freqStart: PENTA.A5,
+        duration: 0.2,
+        gain: 0.18,
+        attack: 0.004,
+        filterFreq: 4400,
+      });
+      this.playTone({
+        type: 'sine',
+        freqStart: PENTA.D6,
+        duration: 0.28,
+        delay: 0.075,
+        gain: 0.17,
+        attack: 0.004,
+      });
+    } else {
+      this.playTone({
+        type: 'triangle',
+        freqStart: 240,
+        freqEnd: 155,
+        duration: 0.16,
+        gain: 0.17,
+        attack: 0.005,
+        filterFreq: 900,
+      });
+    }
+  }
+
+  /** 张角妖术加速波：诡异青金符箓波动 */
+  public playMysticHaste(): void {
+    if (!this.canPlay('fx_mystic_haste', 240, 'normal')) return;
+    this.playTone({
+      type: 'sine',
+      freqStart: 520,
+      freqEnd: 780,
+      duration: 0.22,
+      gain: 0.11,
+      attack: 0.015,
+    });
+    this.playNoise({
+      duration: 0.16,
+      gain: 0.09,
+      filterType: 'bandpass',
+      freqStart: 1400,
+      freqEnd: 2600,
+      q: 2.8,
+    });
+  }
+
+  /** 遣散单位返包子：干脆收兵 + 清脆包子进账 */
+  public playSellUnit(): void {
+    if (!this.canPlay('fx_sell_unit', 80, 'high')) return;
+    this.playNoise({
+      duration: 0.06,
+      gain: 0.14,
+      filterType: 'bandpass',
+      freqStart: 1200,
+      freqEnd: 520,
+      q: 1.4,
+    });
+    this.playTone({
+      type: 'sine',
+      freqStart: PENTA.A5,
+      duration: 0.13,
+      delay: 0.02,
+      gain: 0.16,
+      attack: 0.003,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: PENTA.D6,
+      duration: 0.18,
+      delay: 0.075,
+      gain: 0.14,
+      attack: 0.003,
+      filterFreq: 4200,
+    });
+  }
+
+  /** 丈八蛇矛灵蛇噬咬（轻声节流，避免多蛇狂暴刷屏） */
+  public playSnakeBite(enraged: boolean): void {
+    if (!this.canPlay('fx_snake_bite', 210, 'low')) return;
+    this.playNoise({
+      duration: 0.065,
+      gain: enraged ? 0.1 : 0.075,
+      filterType: 'bandpass',
+      freqStart: enraged ? 3200 : 2500,
+      freqEnd: 1100,
+      q: 2.6,
+    });
+    this.playTone({
+      type: 'triangle',
+      freqStart: enraged ? 620 : 460,
+      freqEnd: 220,
+      duration: 0.075,
+      gain: enraged ? 0.09 : 0.07,
+      attack: 0.002,
+    });
   }
 
   /** Dispatch a single simulation SfxEvent (filters out opponent UI/combat clutter cleanly) */

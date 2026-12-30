@@ -40,14 +40,15 @@ export function createDesktopSidebarsController(): DesktopSidebarsController {
       rows.push({ kbd: 'E', desc: '神兵符（直升1级）' });
     }
     if (stageDef.features.tacticals.length > 0) {
-      const hasAll4 = stageDef.features.tacticals.length >= 4;
+      const hasAll5 = stageDef.features.tacticals.length >= 5;
       rows.push({
-        kbd: hasAll4 ? '1-4' : '1-2',
-        desc: hasAll4 ? '练兵 / 金铲 / 陷阱 / 擂台' : '练兵 / 金铲',
+        kbd: hasAll5 ? '1-5' : '1/2/5',
+        desc: hasAll5 ? '练兵 / 金铲 / 陷阱 / 砚台 / 攻速' : '练兵 / 金铲 / 攻速',
       });
     }
 
     rows.push(
+      { kbd: '点将', desc: '详情卡内可「遣散」返包子' },
       { kbd: 'F', desc: '切换 1× / 2× 倍速' },
       { kbd: 'P / M', desc: '暂停战局 / 音效开关' },
     );
@@ -93,7 +94,7 @@ export function createDesktopSidebarsController(): DesktopSidebarsController {
       if (eqWeapon) {
         const wGlyph = document.createElement('span');
         wGlyph.className = 'sr-weapon-glyph';
-        wGlyph.title = `已佩：${eqWeapon.name}`;
+        wGlyph.title = `已佩：${eqWeapon.name} — ${eqWeapon.passiveSummary}`;
         wGlyph.textContent = eqWeapon.glyph;
         right.appendChild(wGlyph);
       }

@@ -11,6 +11,7 @@ import {
   ENEMY_SPAWN_DIST,
   getBrushOptions,
   getCell,
+  getSellValue,
   previewDrop,
 } from '../core/engine';
 import { countRoadCoverage, getPath, MAP_HULAOGUAN, samplePath, type MapDef } from '../core/maps';
@@ -35,7 +36,7 @@ import {
   soldierAspd,
   soldierDamage,
 } from '../core/units';
-import { getWeaponAtk, getWeaponById, isWeaponPreferredFor } from '../meta/index';
+import { getWeaponAtk, getWeaponById, hasRelic, isWeaponPreferredFor } from '../meta/index';
 import { cellToScreen, computeLayout, locationCenter, type BoardLayout } from './layout';
 import {
   drawAdouGoal,
@@ -93,7 +94,7 @@ export type SelectedUnit =
 
 export type SelectedBoardUnit = SelectedUnit;
 
-export type ActiveToolMode = 'brush' | 'talisman' | null;
+export type ActiveToolMode = 'brush' | 'talisman' | 'drill' | 'haste' | null;
 
 export interface ToolDragVisualState {
   tool: 'brush' | 'talisman';
@@ -112,6 +113,7 @@ export interface UnitInspectInfo {
   maxLabel: string;
   statLine: string;
   subNote?: string;
+  sellValue?: number;
   xp?: {
     current: number;
     max: number | null;
@@ -580,6 +582,7 @@ export class GameRenderer {
     this.drawCenterDivider(ctx, L);
     this.drawRangeIndicator(ctx, state, drag, selected, 'under', map);
     this.drawUnitsAndHeroes(ctx, state, drag, selected, mergeSource);
+    this.drawSpiritSnakes(ctx, state);
     this.drawInkSpillOverlay(ctx, state);
     if (effectiveTool && !drag) {
       this.drawToolTargetHighlights(ctx, state, effectiveTool);
@@ -1016,7 +1019,7 @@ export class GameRenderer {
     }
   }
 
-  /** Dramatic translucent black ink-wash splatters clinging to an ink-slowed half (擂台 5s debuff) */
+  /** Dramatic translucent black ink-wash splatters clinging to an ink-slowed half (砚台 5s debuff) */
   private drawInkSpillOverlay(ctx: CanvasRenderingContext2D, state: GameState): void {
     const L = this.layout;
     const cs = L.cellSize;
@@ -1605,7 +1608,11 @@ export class GameRenderer {
             Boolean(occ.hasTarget),
           );
           const sideState = state.sides[cell.owner];
-          if (sideState.hasteTimer > 0) {
+          const unitHasteT = occ.unitHasteTimer ?? 0;
+          if (unitHasteT > 0) {
+            this.drawUnitHasteRing(ctx, x, y, cs, cs, state.time, unitHasteT);
+          }
+          if (sideState.hasteTimer > 0 || unitHasteT > 0) {
             this.drawHasteWindWisps(
               ctx,
               x,
@@ -1613,8 +1620,8 @@ export class GameRenderer {
               cs,
               cs,
               state.time,
-              sideState.hasteTimer,
-              sideState.hasteMult,
+              Math.max(sideState.hasteTimer, unitHasteT),
+              Math.max(sideState.hasteMult, occ.unitHasteMult ?? 1),
               r * 11 + c * 3,
             );
           }
@@ -1642,7 +1649,11 @@ export class GameRenderer {
             state.time,
           );
           const sideState = state.sides[cell.owner];
-          if (sideState.hasteTimer > 0) {
+          const unitHasteT = occ.unitHasteTimer ?? 0;
+          if (unitHasteT > 0) {
+            this.drawUnitHasteRing(ctx, x, y, cs, cs, state.time, unitHasteT);
+          }
+          if (sideState.hasteTimer > 0 || unitHasteT > 0) {
             this.drawHasteWindWisps(
               ctx,
               x,
@@ -1650,8 +1661,8 @@ export class GameRenderer {
               cs,
               cs,
               state.time,
-              sideState.hasteTimer,
-              sideState.hasteMult,
+              Math.max(sideState.hasteTimer, unitHasteT),
+              Math.max(sideState.hasteMult, occ.unitHasteMult ?? 1),
               r * 13 + c * 5,
             );
           }
@@ -1717,7 +1728,7 @@ export class GameRenderer {
     }
   }
 
-  /** Crisp warm golden target highlight/shimmer on eligible player board units while 笔 or 神兵 is armed */
+  /** Crisp warm golden target highlight/shimmer on eligible player board units while 笔 / 神兵 / 练兵 / 攻速 is armed */
   private drawToolTargetHighlights(
     ctx: CanvasRenderingContext2D,
     state: GameState,
@@ -1726,14 +1737,19 @@ export class GameRenderer {
     const L = this.layout;
     const cs = L.cellSize;
     const pulse = 0.5 + 0.5 * Math.sin(state.time * 8.5);
+    const isHaste = activeTool === 'haste';
 
     const drawBox = (x: number, y: number, w: number, h: number) => {
       ctx.save();
-      ctx.fillStyle = `rgba(255, 224, 102, ${(0.18 + pulse * 0.14).toFixed(3)})`;
+      ctx.fillStyle = isHaste
+        ? `rgba(250, 204, 21, ${(0.2 + pulse * 0.14).toFixed(3)})`
+        : `rgba(255, 224, 102, ${(0.18 + pulse * 0.14).toFixed(3)})`;
       ctx.fillRect(x + 2, y + 2, w - 4, h - 4);
-      ctx.strokeStyle = `rgba(245, 194, 54, ${(0.78 + pulse * 0.22).toFixed(3)})`;
+      ctx.strokeStyle = isHaste
+        ? `rgba(245, 158, 11, ${(0.82 + pulse * 0.18).toFixed(3)})`
+        : `rgba(245, 194, 54, ${(0.78 + pulse * 0.22).toFixed(3)})`;
       ctx.lineWidth = 2.5;
-      ctx.shadowColor = 'rgba(255, 214, 72, 0.78)';
+      ctx.shadowColor = isHaste ? 'rgba(251, 191, 36, 0.85)' : 'rgba(255, 214, 72, 0.78)';
       ctx.shadowBlur = 7 + pulse * 4;
       ctx.strokeRect(x + 2.5, y + 2.5, w - 5, h - 5);
       ctx.restore();
@@ -1743,22 +1759,38 @@ export class GameRenderer {
       for (let c = 0; c < BOARD_COLS; c++) {
         const cell = state.cells[r][c];
         if (cell.owner !== 'bottom' || cell.kind !== 'unlocked' || !cell.occupant) continue;
-        if (cell.occupant.type === 'heroRef') continue;
+        const occ = cell.occupant;
+        if (occ.type === 'heroRef') continue;
         const loc: DragLocation = { zone: 'board', c, r };
-        const eligible =
-          activeTool === 'brush'
-            ? getBrushOptions(state, 'bottom', loc).length > 0
-            : canUseDivineTalisman(state, 'bottom', loc);
+        let eligible = false;
+        if (activeTool === 'brush') {
+          eligible = getBrushOptions(state, 'bottom', loc).length > 0;
+        } else if (activeTool === 'talisman') {
+          eligible = canUseDivineTalisman(state, 'bottom', loc);
+        } else if (activeTool === 'drill') {
+          eligible =
+            (occ.type === 'soldier' && occ.level < MAX_SOLDIER_LEVEL) ||
+            (occ.type === 'peasant' && occ.level < MAX_PEASANT_LEVEL) ||
+            (occ.type === 'heroChar' && occ.level < MAX_HERO_LEVEL);
+        } else if (activeTool === 'haste') {
+          eligible = occ.type === 'soldier' || occ.type === 'peasant';
+        }
         if (eligible) {
           drawBox(L.board.x + c * cs, L.board.y + r * cs, cs, cs);
         }
       }
     }
 
-    if (activeTool === 'talisman') {
+    if (activeTool === 'talisman' || activeTool === 'drill' || activeTool === 'haste') {
       for (const h of state.heroes.values()) {
         if (h.side !== 'bottom') continue;
-        if (canUseDivineTalisman(state, 'bottom', { zone: 'board', c: h.c, r: h.r })) {
+        const eligible =
+          activeTool === 'haste'
+            ? true
+            : activeTool === 'drill'
+              ? h.level < MAX_HERO_LEVEL
+              : canUseDivineTalisman(state, 'bottom', { zone: 'board', c: h.c, r: h.r });
+        if (eligible) {
           drawBox(L.board.x + h.c * cs, L.board.y + h.r * cs, cs * 2, cs);
         }
       }
@@ -1893,7 +1925,19 @@ export class GameRenderer {
     drawLevelBadge(ctx, x + cs - 2, y - 1, cs, h.level, '#181614');
 
     const sideState = state.sides[h.side];
-    if (sideState.hasteTimer > 0) {
+    const unitHasteT = h.unitHasteTimer ?? 0;
+    if (unitHasteT > 0) {
+      this.drawUnitHasteRing(
+        ctx,
+        L.board.x + h.c * cs,
+        L.board.y + h.r * cs,
+        cs * 2,
+        cs,
+        state.time,
+        unitHasteT,
+      );
+    }
+    if (sideState.hasteTimer > 0 || unitHasteT > 0) {
       this.drawHasteWindWisps(
         ctx,
         L.board.x + h.c * cs,
@@ -1901,8 +1945,8 @@ export class GameRenderer {
         cs * 2,
         cs,
         state.time,
-        sideState.hasteTimer,
-        sideState.hasteMult,
+        Math.max(sideState.hasteTimer, unitHasteT),
+        Math.max(sideState.hasteMult, h.unitHasteMult ?? 1),
         h.id * 7,
       );
     }
@@ -1911,6 +1955,175 @@ export class GameRenderer {
       this.drawCornerBrackets(ctx, L.board.x + h.c * cs, L.board.y + h.r * cs, cs * 2, cs, state.time);
     }
     ctx.restore();
+  }
+
+  /** Subtle golden speed ring hugging a single unit while 攻速符 (unitHasteTimer > 0) is active */
+  private drawUnitHasteRing(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    time: number,
+    timer: number,
+  ): void {
+    const fade = Math.min(1, timer / 0.55);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 11);
+    const cx = x + w * 0.5;
+    const cy = y + h * 0.5;
+    const rx = w * 0.46;
+    const ry = h * 0.44;
+    ctx.save();
+    ctx.globalAlpha = fade * (0.58 + pulse * 0.28);
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 2.0;
+    ctx.shadowColor = 'rgba(250, 204, 21, 0.78)';
+    ctx.shadowBlur = 7;
+    ctx.setLineDash([7, 5]);
+    ctx.lineDashOffset = -time * 34;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  /** 丈八蛇矛 ink-wash Spirit Snakes patrolling near Zhang Fei (amber/crimson enraged glow during Ult 2× speed) */
+  private drawSpiritSnakes(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.spiritSnakes.length === 0) return;
+    const L = this.layout;
+    const cs = L.cellSize;
+
+    for (const sn of state.spiritSnakes) {
+      const slitherRate = sn.enraged ? 14.5 : 6.8;
+      const orbitPhase = state.time * (sn.enraged ? 3.2 : 1.45) + sn.id * 1.9;
+      const orbitOx = Math.cos(orbitPhase) * cs * 0.08;
+      const orbitOy = Math.sin(orbitPhase * 1.3) * cs * 0.06;
+      const lungePx = sn.biteFlash * cs * 0.28;
+      const baseSp = cellToScreen(L, sn.x, sn.y);
+      const sx = baseSp.x + orbitOx + Math.cos(sn.aimAngle) * lungePx;
+      const sy = baseSp.y + orbitOy + Math.sin(sn.aimAngle) * lungePx;
+
+      ctx.save();
+      ctx.translate(sx, sy);
+
+      // Soft ink-wash ground aura (amber/crimson when enraged, dark ink-violet normally)
+      const auraR = cs * (sn.enraged ? 0.34 : 0.26);
+      const auraGrad = ctx.createRadialGradient(0, 0, auraR * 0.15, 0, 0, auraR);
+      if (sn.enraged) {
+        auraGrad.addColorStop(0, 'rgba(245, 158, 11, 0.45)');
+        auraGrad.addColorStop(0.6, 'rgba(220, 38, 38, 0.26)');
+        auraGrad.addColorStop(1, 'rgba(220, 38, 38, 0)');
+      } else {
+        auraGrad.addColorStop(0, 'rgba(88, 28, 135, 0.26)');
+        auraGrad.addColorStop(1, 'rgba(24, 22, 20, 0)');
+      }
+      ctx.fillStyle = auraGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.rotate(sn.aimAngle);
+
+      // Undulating sinuous ink serpent body from tail (-x) to head (+x)
+      const segs = 9;
+      const bodyLen = cs * 0.48;
+      const waveAmp = cs * (sn.enraged ? 0.095 : 0.072);
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs; // 0 = tail, 1 = head
+        const px = -bodyLen * 0.62 + u * bodyLen;
+        const taper = Math.sin(u * Math.PI);
+        const py = Math.sin(state.time * slitherRate - u * 5.2 + sn.id * 1.7) * waveAmp * (0.3 + 0.7 * taper);
+        pts.push({ x: px, y: py });
+      }
+
+      // Enraged outer amber-crimson flame glow along body
+      if (sn.enraged) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.78)';
+        ctx.lineWidth = Math.max(4.5, cs * 0.14);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.shadowColor = '#ef4444';
+        ctx.shadowBlur = 9;
+        ctx.beginPath();
+        pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Core ink-wash serpent body (tapered multi-pass)
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = sn.enraged ? '#45120d' : '#1b1924';
+      ctx.lineWidth = Math.max(3.6, cs * 0.105);
+      ctx.beginPath();
+      pts.forEach((p, idx) => (idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+      ctx.stroke();
+
+      // Inner spirit-ink highlight stripe
+      ctx.strokeStyle = sn.enraged ? '#fbbf24' : '#a855f7';
+      ctx.lineWidth = Math.max(1.3, cs * 0.036);
+      ctx.beginPath();
+      for (let i = 2; i <= segs; i++) {
+        const p = pts[i];
+        if (i === 2) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+
+      // Serpent head + forked tongue + glowing eyes
+      const head = pts[segs];
+      const headR = Math.max(3.4, cs * 0.092);
+
+      // Forked tongue flick
+      const tongueLen = cs * (sn.biteFlash > 0.1 ? 0.18 : 0.1 + 0.04 * Math.sin(state.time * slitherRate * 1.4));
+      ctx.strokeStyle = sn.enraged ? '#fef08a' : '#dc2626';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(head.x + headR * 0.7, head.y);
+      ctx.lineTo(head.x + headR * 0.7 + tongueLen * 0.65, head.y);
+      ctx.moveTo(head.x + headR * 0.7 + tongueLen * 0.65, head.y);
+      ctx.lineTo(head.x + headR * 0.7 + tongueLen, head.y - 2.2);
+      ctx.moveTo(head.x + headR * 0.7 + tongueLen * 0.65, head.y);
+      ctx.lineTo(head.x + headR * 0.7 + tongueLen, head.y + 2.2);
+      ctx.stroke();
+
+      // Diamond ink serpent head
+      ctx.fillStyle = sn.biteFlash > 0.25 ? '#fff7d6' : sn.enraged ? '#7f1d1d' : '#18161e';
+      ctx.strokeStyle = sn.enraged ? '#f59e0b' : '#e9d5ff';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(head.x + headR * 1.3, head.y);
+      ctx.lineTo(head.x - headR * 0.2, head.y - headR * 0.9);
+      ctx.lineTo(head.x - headR * 0.8, head.y);
+      ctx.lineTo(head.x - headR * 0.2, head.y + headR * 0.9);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Eyes
+      ctx.fillStyle = sn.enraged ? '#fde047' : '#d8b4fe';
+      ctx.beginPath();
+      ctx.arc(head.x + headR * 0.25, head.y - headR * 0.34, 1.3, 0, Math.PI * 2);
+      ctx.arc(head.x + headR * 0.25, head.y + headR * 0.34, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Bite flash fangs + shock arc
+      if (sn.biteFlash > 0.05) {
+        const bf = sn.biteFlash;
+        ctx.strokeStyle = sn.enraged
+          ? `rgba(253, 224, 71, ${bf.toFixed(2)})`
+          : `rgba(233, 213, 255, ${bf.toFixed(2)})`;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(head.x + headR * 1.1, head.y, cs * (0.1 + (1 - bf) * 0.14), -0.95, 0.95);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
   }
 
   /** Tasteful hand-inked rising warm golden-jade speed wisps on haste-buffed combat units */
@@ -2095,6 +2308,31 @@ export class GameRenderer {
         ctx.restore();
       }
 
+      // Subtle pale-jade/gold speed trail while Zhang Jiao's mystic minion haste is active
+      if ((e.minionHasteTimer ?? 0) > 0 && tlen > 1e-4) {
+        const ux = tdx / tlen;
+        const uy = tdy / tlen;
+        const px = -uy;
+        const py = ux;
+        const fade = Math.min(1, (e.minionHasteTimer ?? 0) / 0.5);
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let i = -1; i <= 1; i++) {
+          const phase = (state.time * 4.5 + e.id * 0.3 + i * 0.25) % 1;
+          const off = i * cs * 0.12;
+          const startD = cs * (0.16 + phase * 0.12);
+          const endD = startD + cs * 0.22;
+          ctx.globalAlpha = emergeAlpha * fade * (0.55 - phase * 0.35);
+          ctx.strokeStyle = i === 0 ? '#fde68a' : '#86efac';
+          ctx.lineWidth = i === 0 ? 1.8 : 1.3;
+          ctx.beginPath();
+          ctx.moveTo(-ux * startD + px * off, -uy * startD + py * off - bob * 0.4);
+          ctx.lineTo(-ux * endD + px * off, -uy * endD + py * off - bob * 0.4);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // Subtle contact shadow
       ctx.fillStyle = e.isBoss ? 'rgba(120, 24, 20, 0.24)' : 'rgba(26, 26, 24, 0.14)';
       ctx.beginPath();
@@ -2188,7 +2426,41 @@ export class GameRenderer {
         ctx.restore();
       }
 
-      // Status cues (frost / burn / stun)
+      // Status cues (frost / burn / stun / armor shred)
+      if ((e.armorShredTimer ?? 0) > 0) {
+        // Subtle cracked-armor ink shield badge (Ma Chao +20% damage taken)
+        const shredFade = Math.min(1, (e.armorShredTimer ?? 0) / 0.45);
+        const ax = cs * (e.isBoss ? 0.34 : 0.25);
+        const ay = -bob - cs * (e.isBoss ? 0.2 : 0.16);
+        const sz = Math.max(4.5, cs * (e.isBoss ? 0.14 : 0.11));
+        ctx.save();
+        ctx.globalAlpha = emergeAlpha * shredFade;
+        ctx.translate(ax, ay);
+        ctx.fillStyle = '#fef3c7';
+        ctx.strokeStyle = '#991b1b';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(0, -sz);
+        ctx.lineTo(sz * 0.85, -sz * 0.48);
+        ctx.lineTo(sz * 0.68, sz * 0.42);
+        ctx.lineTo(0, sz);
+        ctx.lineTo(-sz * 0.68, sz * 0.42);
+        ctx.lineTo(-sz * 0.85, -sz * 0.48);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Jagged crack down the shield
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(sz * 0.15, -sz * 0.78);
+        ctx.lineTo(-sz * 0.18, -sz * 0.1);
+        ctx.lineTo(sz * 0.2, sz * 0.18);
+        ctx.lineTo(-sz * 0.12, sz * 0.75);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (e.slowTimer > 0) {
         ctx.save();
         ctx.fillStyle = 'rgba(147, 197, 253, 0.9)';
@@ -2396,26 +2668,26 @@ export class GameRenderer {
         }
         ctx.restore();
 
-        // Tapered crescent blade polygon with crisp dark ink outline + luminous fill
+        // Tapered crescent blade polygon with crisp dark ink outline + bold white-ink fill (matching 02:46 video feel)
         ctx.save();
         ctx.shadowColor = pr.color;
-        ctx.shadowBlur = 8;
+        ctx.shadowBlur = 9;
         ctx.beginPath();
-        ctx.arc(-cs * 0.08, 0, rad, -Math.PI * 0.48, Math.PI * 0.48);
-        ctx.arc(-cs * 0.2, 0, rad * 0.86, Math.PI * 0.43, -Math.PI * 0.43, true);
+        ctx.arc(-cs * 0.06, 0, rad * 1.12, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.arc(-cs * 0.2, 0, rad * 0.92, Math.PI * 0.45, -Math.PI * 0.45, true);
         ctx.closePath();
-        ctx.fillStyle = pr.color;
+        ctx.fillStyle = '#fcfbf7';
         ctx.fill();
         ctx.shadowBlur = 0;
         ctx.strokeStyle = '#181614';
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 2.0;
         ctx.stroke();
 
-        // Razor-sharp pure white inner leading edge
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
-        ctx.lineWidth = 1.7;
+        // Subtle luminous accent rim inside crescent
+        ctx.strokeStyle = pr.color;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(-cs * 0.07, 0, rad - 1.6, -Math.PI * 0.38, Math.PI * 0.38);
+        ctx.arc(-cs * 0.1, 0, rad * 0.97, -Math.PI * 0.4, Math.PI * 0.4);
         ctx.stroke();
         ctx.restore();
       }
@@ -2719,6 +2991,316 @@ export class GameRenderer {
           ctx.lineTo(sp2.x, sp2.y);
           ctx.stroke();
         }
+      } else if (fx.kind === 'flying_spear') {
+        // 龙胆亮银枪：银白飞枪自天斜贯敌阵 + 落点银芒冲击环
+        const tp =
+          fx.x2 !== undefined && fx.y2 !== undefined ? cellToScreen(L, fx.x2, fx.y2) : sp;
+        const fallT = Math.min(1, t * 2.15);
+        const startX = tp.x + cs * 0.72 * (fx.id % 2 === 0 ? 1 : -0.85);
+        const startY = tp.y - cs * 1.95;
+        const curX = startX + (tp.x - startX) * fallT;
+        const curY = startY + (tp.y - startY) * fallT;
+        const ang = Math.atan2(tp.y - startY, tp.x - startX);
+
+        if (fallT < 0.98) {
+          const tailLen = cs * 0.95;
+          ctx.save();
+          ctx.lineCap = 'round';
+          // Outer silver-cyan ink trail
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.85)';
+          ctx.lineWidth = 4.2;
+          ctx.beginPath();
+          ctx.moveTo(curX - Math.cos(ang) * tailLen, curY - Math.sin(ang) * tailLen);
+          ctx.lineTo(curX, curY);
+          ctx.stroke();
+
+          // Pure white core streak
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(curX - Math.cos(ang) * tailLen * 0.7, curY - Math.sin(ang) * tailLen * 0.7);
+          ctx.lineTo(curX, curY);
+          ctx.stroke();
+
+          // Crisp ink-outlined silver spearhead
+          ctx.translate(curX, curY);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#f8fafc';
+          ctx.strokeStyle = '#181614';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(cs * 0.24, 0);
+          ctx.lineTo(-cs * 0.08, -cs * 0.075);
+          ctx.lineTo(-cs * 0.02, 0);
+          ctx.lineTo(-cs * 0.08, cs * 0.075);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        if (t > 0.34) {
+          const bt = (t - 0.34) / 0.66;
+          const impR = cs * (0.18 + bt * 0.52);
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - bt);
+          ctx.strokeStyle = '#e0f2fe';
+          ctx.lineWidth = 2.8 * (1 - bt * 0.5);
+          ctx.beginPath();
+          ctx.arc(tp.x, tp.y, impR, 0, Math.PI * 2);
+          ctx.stroke();
+          drawHitStarburst(ctx, tp.x, tp.y, cs * 0.34, bt, fx.id);
+          ctx.restore();
+        }
+      } else if (fx.kind === 'blade_cleave') {
+        // 青龙偃月刀：斩杀触发翡翠碧玉宽幅青龙刀气环
+        const maxR = (fx.radius || 1.8) * cs;
+        const curR = maxR * (0.34 + t * 0.66);
+        const startAng = (fx.angle || 0) - Math.PI * 0.85 + t * 1.4;
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        // Translucent jade-ink wash fill
+        ctx.fillStyle = `rgba(16, 185, 129, ${(0.22 * alpha).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, curR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sweeping emerald-jade outer blade crescent
+        ctx.strokeStyle = '#059669';
+        ctx.lineWidth = Math.max(2.6, cs * 0.14 * alpha);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, curR, startAng, startAng + Math.PI * 1.45);
+        ctx.stroke();
+
+        // Ink outline + bright white-jade inner cutting edge
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = Math.max(1.2, 2.2 * alpha);
+        ctx.beginPath();
+        ctx.arc(0, 0, curR + 1.5, startAng + 0.1, startAng + Math.PI * 1.35);
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(236, 253, 245, ${(0.9 * alpha).toFixed(2)})`;
+        ctx.lineWidth = Math.max(1.2, cs * 0.055 * alpha);
+        ctx.beginPath();
+        ctx.arc(0, 0, curR - 1.5, startAng + 0.15, startAng + Math.PI * 1.3);
+        ctx.stroke();
+        ctx.restore();
+      } else if (fx.kind === 'holy_sword_stun') {
+        // 倚天剑：圣剑金光柱 + 扩张金色眩晕震波 + 四角金星
+        const maxR = (fx.radius || 1.6) * cs;
+        const curR = maxR * (0.22 + t * 0.78);
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        // Brief descending golden sword-light pillar
+        if (t < 0.45) {
+          const pt = 1 - t / 0.45;
+          const pillarW = cs * 0.34 * pt;
+          const grad = ctx.createLinearGradient(0, -cs * 1.45, 0, 0);
+          grad.addColorStop(0, 'rgba(254, 240, 138, 0)');
+          grad.addColorStop(0.5, `rgba(250, 204, 21, ${(0.62 * pt).toFixed(2)})`);
+          grad.addColorStop(1, `rgba(255, 251, 235, ${(0.9 * pt).toFixed(2)})`);
+          ctx.fillStyle = grad;
+          ctx.fillRect(-pillarW / 2, -cs * 1.45, pillarW, cs * 1.5);
+        }
+        // Golden shockwave fill + double ring
+        ctx.fillStyle = `rgba(250, 204, 21, ${(0.2 * alpha).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, curR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#eab308';
+        ctx.lineWidth = Math.max(2, 3.6 * alpha);
+        ctx.beginPath();
+        ctx.arc(0, 0, curR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fffbeb';
+        ctx.lineWidth = Math.max(1.1, 1.8 * alpha);
+        ctx.beginPath();
+        ctx.arc(0, 0, curR * 0.74, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 4 crisp golden stun stars bursting outward
+        for (let i = 0; i < 4; i++) {
+          const a = (Math.PI * 0.5) * i + t * 2.2 + fx.id * 0.5;
+          const sx = Math.cos(a) * curR * 0.88;
+          const sy = Math.sin(a) * curR * 0.88;
+          const sr = Math.max(2.6, cs * 0.1 * alpha);
+          ctx.fillStyle = '#fef08a';
+          ctx.strokeStyle = '#92400e';
+          ctx.lineWidth = 1.0;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy - sr);
+          ctx.lineTo(sx + sr * 0.35, sy - sr * 0.35);
+          ctx.lineTo(sx + sr, sy);
+          ctx.lineTo(sx + sr * 0.35, sy + sr * 0.35);
+          ctx.lineTo(sx, sy + sr);
+          ctx.lineTo(sx - sr * 0.35, sy + sr * 0.35);
+          ctx.lineTo(sx - sr, sy);
+          ctx.lineTo(sx - sr * 0.35, sy - sr * 0.35);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (fx.kind === 'crescent_wave') {
+        // 三尖刀气：宽幅白墨月牙波横扫道路（对齐实机视频 02:46 手感）
+        const ang = fx.angle || 0;
+        const reach = (fx.radius || 1.35) * cs * (0.42 + t * 1.15);
+        const arcR = (fx.radius || 1.35) * cs * (0.62 + t * 0.25);
+        const thick = Math.max(4, cs * 0.24 * (0.55 + 0.45 * alpha));
+        ctx.save();
+        ctx.translate(sp.x + Math.cos(ang) * reach * 0.55, sp.y + Math.sin(ang) * reach * 0.55);
+        ctx.rotate(ang);
+
+        // Bold dark-charcoal ink-wash outer crescent
+        ctx.beginPath();
+        ctx.arc(-arcR * 0.35, 0, arcR, -Math.PI * 0.46, Math.PI * 0.46);
+        ctx.arc(-arcR * 0.35 - thick, 0, arcR * 0.88, Math.PI * 0.42, -Math.PI * 0.42, true);
+        ctx.closePath();
+        ctx.fillStyle = '#fcfbf7';
+        ctx.shadowColor = 'rgba(255, 255, 255, 0.9)';
+        ctx.shadowBlur = 10;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = 2.4 * Math.max(0.45, alpha);
+        ctx.stroke();
+
+        // Trailing ink-wash wind ribbons
+        ctx.strokeStyle = `rgba(24, 22, 20, ${(0.34 * alpha).toFixed(2)})`;
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        for (const wy of [-arcR * 0.45, 0, arcR * 0.45]) {
+          ctx.beginPath();
+          ctx.moveTo(-arcR * 0.12 - cs * 0.38, wy * 0.85);
+          ctx.lineTo(arcR * 0.12, wy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (fx.kind === 'sell_bun') {
+        // 遣散返包子：柔和墨尘环 + 跃起白色肉包图标
+        const riseY = sp.y - t * cs * 0.45;
+        const ringR = (fx.radius || 0.95) * cs * (0.28 + t * 0.62);
+        ctx.save();
+        ctx.strokeStyle = `rgba(245, 184, 46, ${(0.72 * alpha).toFixed(2)})`;
+        ctx.lineWidth = 2.2 * alpha;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, ringR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const bunScale = 0.82 + Math.sin(Math.min(1, t * 2.2) * Math.PI) * 0.25;
+        ctx.globalAlpha = Math.min(1, alpha * 1.35);
+        drawBunIcon(ctx, sp.x, riseY, cs * 0.21 * bunScale);
+        ctx.restore();
+      } else if (fx.kind === 'drill_result') {
+        // 练兵符印章特效：成功金色「升星!」印章 vs 失败素墨「未成」印章
+        const isSuccess = fx.skillId === 'success';
+        const stampT = Math.min(1, t / 0.24);
+        const stampScale = 1.42 - 0.42 * stampT + (stampT >= 1 ? Math.sin((t - 0.24) * 14) * 0.04 : 0);
+        const boxW = cs * 1.24;
+        const boxH = cs * 0.56;
+        const yOff = -cs * 0.18 - Math.max(0, t - 0.35) * cs * 0.36;
+
+        ctx.save();
+        ctx.translate(sp.x, sp.y + yOff);
+        if (isSuccess) {
+          // Golden burst ring on success
+          ctx.strokeStyle = `rgba(245, 184, 46, ${(0.82 * alpha).toFixed(2)})`;
+          ctx.lineWidth = 2.6 * alpha;
+          ctx.beginPath();
+          ctx.arc(0, 0, cs * (0.35 + t * 0.85), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.scale(stampScale, stampScale);
+        ctx.rotate(isSuccess ? -0.08 : 0.07);
+        ctx.globalAlpha = Math.min(1, alpha * 1.45);
+
+        ctx.fillStyle = isSuccess ? 'rgba(180, 46, 26, 0.94)' : 'rgba(66, 68, 70, 0.88)';
+        ctx.strokeStyle = isSuccess ? '#ffd86b' : '#cbd5e1';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#181614';
+        ctx.lineWidth = 1.0;
+        ctx.strokeRect(-boxW / 2 - 1, -boxH / 2 - 1, boxW + 2, boxH + 2);
+
+        ctx.font = `900 ${Math.max(11, Math.round(cs * 0.31))}px ${CALLIGRAPHY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = isSuccess ? '#fff3c4' : '#e2e8f0';
+        ctx.fillText(isSuccess ? '升星!' : '未成', 0, 1);
+        ctx.restore();
+      } else if (fx.kind === 'haste_aura') {
+        // 攻速符：金色疾风旋涡 + 上升风纹
+        const maxR = (fx.radius || 1.35) * cs;
+        const curR = maxR * (0.28 + t * 0.72);
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        // Swirling golden speed arcs
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          const baseA = (Math.PI * 2 * i) / 3 + t * 5.2;
+          ctx.strokeStyle = i % 2 === 0 ? '#facc15' : '#fef08a';
+          ctx.lineWidth = Math.max(1.8, 3.6 * alpha);
+          ctx.beginPath();
+          ctx.arc(0, 0, curR * (0.65 + i * 0.14), baseA, baseA + Math.PI * 0.65);
+          ctx.stroke();
+        }
+        // Upward golden speed streaks
+        for (let i = 0; i < 4; i++) {
+          const ox = (i - 1.5) * cs * 0.28;
+          const sy = cs * 0.25 - t * cs * 0.85 - (i % 2) * cs * 0.14;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.0 * alpha;
+          ctx.beginPath();
+          ctx.moveTo(ox, sy + cs * 0.24);
+          ctx.lineTo(ox, sy);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (fx.kind === 'mystic_haste') {
+        // 张角妖术加速波：诡异青金符箓双环 + 符文微粒
+        const maxR = (fx.radius || 2.6) * cs;
+        const curR = maxR * (0.18 + t * 0.82);
+        ctx.save();
+        ctx.translate(sp.x, sp.y);
+        ctx.fillStyle = `rgba(134, 239, 172, ${(0.12 * alpha).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, curR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#86efac';
+        ctx.lineWidth = Math.max(1.8, 3.4 * alpha);
+        ctx.setLineDash([9, 6]);
+        ctx.lineDashOffset = -t * 38;
+        ctx.beginPath();
+        ctx.arc(0, 0, curR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = Math.max(1.3, 2.2 * alpha);
+        ctx.setLineDash([5, 7]);
+        ctx.lineDashOffset = t * 28;
+        ctx.beginPath();
+        ctx.arc(0, 0, curR * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Floating occult jade-gold talisman sparks
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI * 2 * i) / 6 + t * 1.9;
+          const sx = Math.cos(a) * curR * 0.86;
+          const sy = Math.sin(a) * curR * 0.86;
+          ctx.fillStyle = i % 2 === 0 ? '#fde68a' : '#86efac';
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(1.5, 3.0 * alpha), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       } else if (fx.kind === 'dust' || fx.kind === 'mergeBurst') {
         const count = fx.kind === 'mergeBurst' ? 8 : 6;
         if (fx.kind === 'mergeBurst') {
@@ -2762,13 +3344,16 @@ export class GameRenderer {
     let radiusCells = 0;
     let dragHoverRow: number | null = null;
 
+    const hasFarSight = hasRelic(state.sides.bottom.activeRelics, 'far_sight');
+
     if (drag && drag.hover?.zone === 'board') {
       const p = previewDrop(state, 'bottom', drag.from, drag.hover);
       if (p.valid) {
         if (drag.item.type === 'soldier') {
           centerCellX = drag.hover.c + 0.5;
           centerCellY = drag.hover.r + 0.5;
-          radiusCells = SOLDIER_STATS[drag.item.kind].range;
+          const baseR = SOLDIER_STATS[drag.item.kind].range;
+          radiusCells = drag.item.kind === '弓' && hasFarSight ? baseR * 1.5 : baseR;
           dragHoverRow = drag.hover.r;
         } else if (drag.item.type === 'heroChar' && p.fuseName) {
           const recipe = getHeroRecipe(p.fuseName);
@@ -2783,9 +3368,11 @@ export class GameRenderer {
             );
             const eqSpec = state.sides.bottom.heroWeapons?.[recipe.name];
             const eqDef = eqSpec ? getWeaponById(eqSpec.weaponId) : undefined;
+            const isRangedHero = recipe.skillId === 'huangzhong' || recipe.skillId === 'huangzu';
             centerCellX = partner ? partner.minC + 1 : drag.hover.c + 0.5;
             centerCellY = drag.hover.r + 0.5;
-            radiusCells = recipe.range + (eqDef?.rangeBonus ?? 0);
+            radiusCells =
+              (recipe.range + (eqDef?.rangeBonus ?? 0)) * (isRangedHero && hasFarSight ? 1.5 : 1);
             dragHoverRow = drag.hover.r;
           }
         }
@@ -2796,16 +3383,21 @@ export class GameRenderer {
       if (occ?.type === 'soldier') {
         centerCellX = selected.c + 0.5;
         centerCellY = selected.r + 0.5;
-        radiusCells = SOLDIER_STATS[occ.kind].range;
+        const baseR = SOLDIER_STATS[occ.kind].range;
+        radiusCells =
+          occ.kind === '弓' && cell?.owner === 'bottom' && hasFarSight ? baseR * 1.5 : baseR;
       } else if (occ?.type === 'heroRef') {
         const h = state.heroes.get(occ.heroId);
         const recipe = h ? getHeroRecipe(h.name) : undefined;
         if (h && recipe) {
           const eqSpec = h.side === 'bottom' ? state.sides.bottom.heroWeapons?.[h.name] : undefined;
           const eqDef = eqSpec ? getWeaponById(eqSpec.weaponId) : undefined;
+          const isRangedHero = recipe.skillId === 'huangzhong' || recipe.skillId === 'huangzu';
           centerCellX = h.c + 1;
           centerCellY = h.r + 0.5;
-          radiusCells = recipe.range + (eqDef?.rangeBonus ?? 0);
+          radiusCells =
+            (recipe.range + (eqDef?.rangeBonus ?? 0)) *
+            (isRangedHero && h.side === 'bottom' && hasFarSight ? 1.5 : 1);
         }
       }
     }
@@ -3273,7 +3865,7 @@ export class GameRenderer {
       ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
 
       const item = bench[i];
-      if (!drag && activeTool && item) {
+      if (!drag && (activeTool === 'brush' || activeTool === 'talisman') && item) {
         const loc: DragLocation = { zone: 'bench', index: i };
         const eligible =
           activeTool === 'brush'
@@ -3575,21 +4167,27 @@ export function getUnitInspectInfo(
 ): UnitInspectInfo | null {
   if (!selected) return null;
 
+  const bottomRelics = state.sides.bottom.activeRelics;
+  const hasJade = hasRelic(bottomRelics, 'imperial_jade');
+  const hasFarSight = hasRelic(bottomRelics, 'far_sight');
+  const hasThrottle = hasRelic(bottomRelics, 'full_throttle');
+
   if (selected.zone === 'bench') {
     const item = state.sides.bottom.bench[selected.index];
     if (!item) return null;
 
     if (item.type === 'soldier') {
       const stat = SOLDIER_STATS[item.kind];
-      const atk = soldierDamage(item.kind, item.level).toFixed(2);
-      const aspd = soldierAspd(item.kind, item.level).toFixed(2);
+      const atk = (soldierDamage(item.kind, item.level) * (hasJade ? 1.15 : 1)).toFixed(2);
+      const aspd = (soldierAspd(item.kind, item.level) * (hasThrottle ? 1.5 : 1)).toFixed(2);
+      const range = (item.kind === '弓' && hasFarSight ? stat.range * 1.5 : stat.range).toFixed(1);
       return {
         kind: 'soldier',
         portraitText: item.kind,
         portraitColor: '#181614',
         title: `${item.kind}Lv.${item.level}(${stat.modeLabel})`,
         maxLabel: `满级${MAX_SOLDIER_LEVEL}级`,
-        statLine: `攻击力: ${atk}　攻速: ${aspd}`,
+        statLine: `攻 ${atk} · 速 ${aspd} · 程 ${range}`,
         accent: '#c2b396',
       };
     }
@@ -3618,7 +4216,7 @@ export function getUnitInspectInfo(
         title: `农Lv.${item.level}(产粮)`,
         maxLabel: `满级${MAX_PEASANT_LEVEL}级`,
         statLine: `产速: 每 ${interval}s +1包子`,
-        subNote: '放置后排持续产包子，可用神兵升级',
+        subNote: '放置后排持续产包子，可用练兵/神兵升级',
         accent: '#4b6b3a',
       };
     }
@@ -3637,19 +4235,33 @@ export function getUnitInspectInfo(
 
   const cell = getCell(state, selected.c, selected.r);
   const occ = cell?.occupant;
-  if (!occ) return null;
+  if (!cell || !occ) return null;
+
+  const isPlayerBoard = cell.owner === 'bottom';
+  const sellValue = isPlayerBoard ? getSellValue(state, cell) : 0;
+  const dmgMult = isPlayerBoard && hasJade ? 1.15 : 1;
+  const throttleMult = isPlayerBoard && hasThrottle ? 1.5 : 1;
 
   if (occ.type === 'soldier') {
     const stat = SOLDIER_STATS[occ.kind];
-    const atk = soldierDamage(occ.kind, occ.level).toFixed(2);
-    const aspd = soldierAspd(occ.kind, occ.level).toFixed(2);
+    const unitHasteMult = (occ.unitHasteTimer ?? 0) > 0 ? (occ.unitHasteMult ?? 1.5) : 1;
+    const atk = (soldierDamage(occ.kind, occ.level) * dmgMult).toFixed(2);
+    const aspd = (soldierAspd(occ.kind, occ.level) * throttleMult * unitHasteMult).toFixed(2);
+    const range = (
+      occ.kind === '弓' && isPlayerBoard && hasFarSight ? stat.range * 1.5 : stat.range
+    ).toFixed(1);
     return {
       kind: 'soldier',
       portraitText: occ.kind,
       portraitColor: '#181614',
       title: `${occ.kind}Lv.${occ.level}(${stat.modeLabel})`,
       maxLabel: `满级${MAX_SOLDIER_LEVEL}级`,
-      statLine: `攻击力: ${atk}　攻速: ${aspd}`,
+      statLine: `攻 ${atk} · 速 ${aspd} · 程 ${range}`,
+      subNote:
+        (occ.unitHasteTimer ?? 0) > 0
+          ? `攻速符加持中 +50% (${(occ.unitHasteTimer ?? 0).toFixed(1)}s)`
+          : undefined,
+      sellValue,
       accent: '#c2b396',
     };
   }
@@ -3665,12 +4277,14 @@ export function getUnitInspectInfo(
       maxLabel: '无法攻击',
       statLine: '需横向拼出武将名激活',
       subNote: `可合成：${names}`,
+      sellValue,
       accent: '#f2b824',
     };
   }
 
   if (occ.type === 'peasant') {
     const interval = peasantInterval(occ.level).toFixed(1);
+    const unitHasteT = occ.unitHasteTimer ?? 0;
     return {
       kind: 'peasant',
       portraitText: '农',
@@ -3678,7 +4292,11 @@ export function getUnitInspectInfo(
       title: `农Lv.${occ.level}(产粮)`,
       maxLabel: `满级${MAX_PEASANT_LEVEL}级`,
       statLine: `产速: 每 ${interval}s +1包子`,
-      subNote: '放置后排持续产包子，可用神兵升级',
+      subNote:
+        unitHasteT > 0
+          ? `攻速符加持中 +50% (${unitHasteT.toFixed(1)}s)`
+          : '放置后排持续产包子，成型后可遣散腾位',
+      sellValue,
       accent: '#4b6b3a',
     };
   }
@@ -3690,22 +4308,45 @@ export function getUnitInspectInfo(
     const baseAtk = heroDamage(recipe.baseDamage, h.level);
     const baseAspd = heroAspd(recipe.baseAspd, h.level);
     const nextXp = heroNextXp(h.level);
+    const isRangedHero = recipe.skillId === 'huangzhong' || recipe.skillId === 'huangzu';
+    const farSightMult = isRangedHero && h.side === 'bottom' && hasFarSight ? 1.5 : 1;
+    const unitHasteMult = (h.unitHasteTimer ?? 0) > 0 ? (h.unitHasteMult ?? 1.5) : 1;
 
     const equippedSpec = h.side === 'bottom' ? state.sides.bottom.heroWeapons?.[h.name] : undefined;
     const equippedDef = equippedSpec ? getWeaponById(equippedSpec.weaponId) : undefined;
 
+    const subNotes: string[] = [];
+    const stacks = h.killStacks ?? 0;
+    if (equippedDef?.killStackBonus && stacks > 0) {
+      const pct = Math.round(stacks * equippedDef.killStackBonus * 100);
+      subNotes.push(`点钢叠层 ${stacks}/${equippedDef.killStackMax ?? 15} (+${pct}% 攻/速)`);
+    }
+    if ((h.unitHasteTimer ?? 0) > 0) {
+      subNotes.push(`攻速符 +50% (${(h.unitHasteTimer ?? 0).toFixed(1)}s)`);
+    }
+
     if (equippedSpec && equippedDef) {
       const bonusAtk = getWeaponAtk(equippedDef, equippedSpec.level, h.name);
       const preferred = isWeaponPreferredFor(equippedDef, h.name);
-      const totalAtk = (baseAtk + bonusAtk).toFixed(2);
-      const effectiveAspd = (baseAspd * (equippedDef.aspdMult ?? 1)).toFixed(2);
+      const stackMult = equippedDef.killStackBonus ? 1 + stacks * equippedDef.killStackBonus : 1;
+      const totalAtk = ((baseAtk + bonusAtk) * dmgMult * stackMult).toFixed(2);
+      const effectiveAspd = (
+        baseAspd *
+        (equippedDef.aspdMult ?? 1) *
+        stackMult *
+        throttleMult *
+        unitHasteMult
+      ).toFixed(2);
+      const effectiveRange = ((recipe.range + (equippedDef.rangeBonus ?? 0)) * farSightMult).toFixed(1);
       return {
         kind: 'hero',
         portraitText: `${h.leftChar} ${h.rightChar}`,
         portraitColor: h.rarity === 'gold' ? '#a97719' : '#967638',
         title: `${h.name}Lv.${h.level}(${recipe.modeLabel})`,
         maxLabel: `满级${MAX_HERO_LEVEL}级`,
-        statLine: `攻击力: ${totalAtk}　攻速: ${effectiveAspd}`,
+        statLine: `攻 ${totalAtk} · 速 ${effectiveAspd} · 程 ${effectiveRange}`,
+        subNote: subNotes.length > 0 ? subNotes.join(' · ') : undefined,
+        sellValue,
         xp: {
           current: h.xp,
           max: nextXp,
@@ -3716,21 +4357,24 @@ export function getUnitInspectInfo(
           name: `${equippedDef.name} Lv.${equippedSpec.level}${preferred ? ' · 契合' : ''}`,
           atk: Number(bonusAtk.toFixed(1)),
           atkLabel: `攻击加成: +${bonusAtk.toFixed(1)}${preferred ? ' (契合+15%)' : ''}`,
-          desc: `${equippedDef.passiveSummary} · ${recipe.skillName}`,
+          desc: `${equippedDef.passiveSummary}｜绝技「${recipe.skillName}」：${recipe.weaponDesc}`,
         },
         accent: h.rarity === 'gold' ? '#f2b824' : '#9b51e0',
       };
     }
 
-    const atk = baseAtk.toFixed(2);
-    const aspd = baseAspd.toFixed(2);
+    const atk = (baseAtk * dmgMult).toFixed(2);
+    const aspd = (baseAspd * throttleMult * unitHasteMult).toFixed(2);
+    const range = (recipe.range * farSightMult).toFixed(1);
     return {
       kind: 'hero',
       portraitText: `${h.leftChar} ${h.rightChar}`,
       portraitColor: h.rarity === 'gold' ? '#a97719' : '#967638',
       title: `${h.name}Lv.${h.level}(${recipe.modeLabel})`,
       maxLabel: `满级${MAX_HERO_LEVEL}级`,
-      statLine: `攻击力: ${atk}　攻速: ${aspd}`,
+      statLine: `攻 ${atk} · 速 ${aspd} · 程 ${range}`,
+      subNote: subNotes.length > 0 ? subNotes.join(' · ') : undefined,
+      sellValue,
       xp: {
         current: h.xp,
         max: nextXp,
@@ -3739,7 +4383,7 @@ export function getUnitInspectInfo(
         skillId: recipe.skillId,
         name: recipe.weaponName,
         atk: recipe.weaponAtk,
-        desc: recipe.weaponDesc,
+        desc: `绝技「${recipe.skillName}」：${recipe.weaponDesc}`,
       },
       accent: h.rarity === 'gold' ? '#f2b824' : '#9b51e0',
     };

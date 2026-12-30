@@ -99,6 +99,7 @@ export function createMerchantController(callbacks: MerchantCallbacks): Merchant
       const descEl = document.createElement('div');
       descEl.className = 'merchant-desc';
       descEl.textContent = relic.shortEffect;
+      descEl.title = relic.detail;
 
       info.append(head, descEl);
 

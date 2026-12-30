@@ -11,6 +11,7 @@ import {
   type WeaponDef,
   type WeaponId,
 } from '../meta/index';
+import { renderWeaponSvg } from './weapon-icons';
 
 const WEAPON_RARITY_LABEL: Record<WeaponDef['rarity'], string> = {
   common: '精铁',
@@ -98,11 +99,12 @@ export function createBackpackController(callbacks: BackpackCallbacks): Backpack
       const mainRow = document.createElement('div');
       mainRow.className = 'backpack-card-main';
 
-      // Left circular ink seal
+      // Left circular ink weapon emblem
       const seal = document.createElement('div');
       seal.className = `backpack-seal rarity-${weapon.rarity}`;
       seal.style.borderColor = weapon.accent;
-      seal.textContent = weapon.glyph;
+      seal.title = weapon.name;
+      seal.innerHTML = renderWeaponSvg(weapon.id);
 
       // Middle info block
       const info = document.createElement('div');

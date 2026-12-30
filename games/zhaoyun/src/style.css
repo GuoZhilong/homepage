@@ -632,6 +632,55 @@ body {
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.75);
 }
 
+/* Unit sell / recycle action bar inside inspect card */
+.unit-sell-row {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1.4px solid rgba(20, 18, 18, 0.55);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.unit-sell-btn {
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 5px;
+  border: 1.8px solid #181614;
+  background: linear-gradient(180deg, #b84a39 0%, #8f3224 100%);
+  color: #fff7e6;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 2px 0 #1a1514, inset 0 1px 0 rgba(255, 224, 186, 0.3);
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.unit-sell-btn:active {
+  transform: translateY(1.5px) scale(0.97);
+}
+
+@media (hover: hover) {
+  .unit-sell-btn:hover {
+    filter: brightness(1.08);
+  }
+}
+
+.unit-sell-val {
+  color: #ffe27a;
+  font-family: sans-serif;
+  font-weight: 900;
+}
+
+.unit-sell-unit {
+  font-size: 11px;
+  color: #f4ead6;
+}
+
 /* ---------- Fuse Hint ---------- */
 .fuse-hint {
   position: absolute;
@@ -1075,8 +1124,10 @@ body {
   position: absolute;
   inset: 0;
   width: 0%;
-  background: linear-gradient(180deg, #d59163 0%, #bc7548 76%, #a35e36 100%);
-  box-shadow: inset 0 2px 0 rgba(255, 224, 192, 0.35);
+  background: linear-gradient(180deg, #f3a146 0%, #dc7c28 72%, #bd5d18 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 236, 198, 0.44),
+    inset -2px 0 0 rgba(255, 232, 176, 0.38);
   transition: width 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   pointer-events: none;
 }
@@ -1094,7 +1145,10 @@ body {
 }
 
 .recruit-btn.low-buns .recruit-fill {
-  background: linear-gradient(180deg, #bd8259 0%, #9b6540 100%);
+  background: linear-gradient(180deg, #e5933e 0%, #c86f23 76%, #a65416 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 230, 185, 0.32),
+    2px 0 5px rgba(255, 182, 72, 0.42);
 }
 
 .recruit-btn.shake {
@@ -1138,15 +1192,17 @@ body {
   paint-order: stroke fill;
 }
 
-/* ---------- Bottom Square PvP Tactical Tray (练兵符 / 陷阱 / 擂台, frames 400, 270, 253) ---------- */
+/* ---------- Bottom Square PvP Tactical Tray (练兵符 / 攻速符 / 金铲 / 陷阱 / 砚台) ---------- */
 .tactical-bar {
   position: absolute;
   left: 0;
   right: 0;
+  padding: 0 8px;
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   pointer-events: none;
   z-index: 6;
 }
@@ -1155,6 +1211,7 @@ body {
   position: relative;
   width: 38px;
   height: 38px;
+  flex-shrink: 0;
   border-radius: 7px;
   overflow: hidden;
   pointer-events: auto;
@@ -1182,6 +1239,15 @@ body {
     0 2.5px 0 #1e1c1a,
     0 0 0 1.5px #f5c242,
     0 0 10px rgba(255, 214, 72, 0.62);
+}
+
+.tac-btn.armed {
+  background: linear-gradient(180deg, #b88a36 0%, #7d591e 100%);
+  box-shadow:
+    0 2.5px 0 #1e1c1a,
+    0 0 0 2.2px #fff2a6,
+    0 0 14px rgba(255, 214, 72, 0.92);
+  transform: translateY(-1.5px) scale(1.05);
 }
 
 .tac-btn.ready-pulse {
@@ -2509,6 +2575,12 @@ body {
   justify-content: center;
   flex-shrink: 0;
   box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.08);
+}
+
+.backpack-seal svg {
+  width: 26px;
+  height: 26px;
+  display: block;
 }
 
 .backpack-seal.rarity-rare {
@@ -4022,7 +4094,8 @@ body {
   }
 
   .tactical-bar {
-    gap: 8px;
+    gap: 6px;
+    padding: 0 6px;
   }
 
   .tac-btn {

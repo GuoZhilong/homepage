@@ -1,10 +1,10 @@
 import { HERO_RECIPES } from '../core/units';
+import { ALL_TACTICAL_CODEX } from '../meta/codex';
 import {
   BOSS_CODEX,
   getCodexProgress,
   getWeaponById,
   SOLDIER_CODEX,
-  TACTICAL_CODEX,
   type PlayerProfile,
 } from '../meta/index';
 
@@ -122,7 +122,7 @@ export function createCodexController(callbacks: CodexCallbacks): CodexControlle
         if (eqWeapon && eqLevel >= 1) {
           const weaponLine = document.createElement('div');
           weaponLine.className = 'codex-hero-weapon';
-          weaponLine.textContent = `当前佩兵：${eqWeapon.name} Lv.${eqLevel}`;
+          weaponLine.textContent = `当前佩兵：${eqWeapon.name} Lv.${eqLevel} · ${eqWeapon.passiveSummary}`;
           card.appendChild(weaponLine);
         }
 
@@ -230,10 +230,10 @@ export function createCodexController(callbacks: CodexCallbacks): CodexControlle
   }
 
   function renderTacticals(): void {
-    summaryMainEl.textContent = `妙计与战术锦囊 · 共 ${TACTICAL_CODEX.length} 式`;
+    summaryMainEl.textContent = `妙计与战术锦囊 · 共 ${ALL_TACTICAL_CODEX.length} 式`;
     summarySubEl.textContent = '点击或拖出施放';
 
-    for (const t of TACTICAL_CODEX) {
+    for (const t of ALL_TACTICAL_CODEX) {
       const card = document.createElement('div');
       card.className = `codex-card codex-tac-card cat-${t.category}`;
       card.dataset.tacticalId = t.id;

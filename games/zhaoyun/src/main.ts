@@ -1,7 +1,13 @@
 import './style.css';
 import { sfx } from './audio/sfx';
 import { runAiStep } from './core/ai';
-import { BOARD_COLS, BOARD_ROWS } from './core/constants';
+import {
+  BOARD_COLS,
+  BOARD_ROWS,
+  MAX_HERO_LEVEL,
+  MAX_PEASANT_LEVEL,
+  MAX_SOLDIER_LEVEL,
+} from './core/constants';
 import {
   applyBrushRewrite,
   applyDivineTalisman,
@@ -18,6 +24,7 @@ import {
   peekDraggedItem,
   previewDrop,
   recruit,
+  sellCell,
   setSpeedMult,
   stepGame,
   toggleSpeedMult,
@@ -72,6 +79,7 @@ import { createCodexController } from './ui/codex';
 import { createDesktopSidebarsController } from './ui/desktop-sidebars';
 import { createLobbyController } from './ui/lobby';
 import { createMerchantController } from './ui/merchant';
+import { renderWeaponSvg } from './ui/weapon-icons';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const bunPillEl = document.getElementById('bun-pill') as HTMLElement;
@@ -84,7 +92,7 @@ const waveBossSealEl = document.getElementById('wave-boss-seal') as HTMLElement;
 const waveProgressBarEl = document.getElementById('wave-progress-bar') as HTMLElement;
 const footerBarEl = document.getElementById('footer-bar') as HTMLElement;
 const tacticalBarEl = document.getElementById('tactical-bar') as HTMLElement;
-const TACTICAL_ORDER: readonly TacticalId[] = ['drill', 'goldShovel', 'trap', 'inkSpill'];
+const TACTICAL_ORDER: readonly TacticalId[] = ['drill', 'goldShovel', 'trap', 'inkSpill', 'haste'];
 const tacBtns: Record<TacticalId, HTMLButtonElement> = {
   drill: document.getElementById('tac-drill') as HTMLButtonElement,
   goldShovel: document.getElementById('tac-shovel') as HTMLButtonElement,
@@ -114,6 +122,9 @@ const unitWeaponPortraitEl = document.getElementById('unit-weapon-portrait') as 
 const unitWeaponNameEl = document.getElementById('unit-weapon-name') as HTMLElement;
 const unitWeaponAtkEl = document.getElementById('unit-weapon-atk') as HTMLElement;
 const unitWeaponDescEl = document.getElementById('unit-weapon-desc') as HTMLElement;
+const unitSellRowEl = document.getElementById('unit-sell-row') as HTMLElement;
+const unitSellBtn = document.getElementById('unit-sell-btn') as HTMLButtonElement;
+const unitSellBunsEl = document.getElementById('unit-sell-buns') as HTMLElement;
 const fuseHintEl = document.getElementById('fuse-hint') as HTMLElement;
 const opponentNoticeEl = document.getElementById('opponent-notice') as HTMLElement;
 const toolModePillEl = document.getElementById('tool-mode-pill') as HTMLElement;
@@ -296,6 +307,7 @@ let lastFuseHintText = '';
 let lastOverlayKey = '';
 let lastPanelKey = '';
 let lastPanelPlacement: 'top' | 'bottom' | '' = '';
+let lastFxSfxId = 0;
 let recruitPressTimer: number | null = null;
 let recruitShakeTimer: number | null = null;
 let recruitPulseTimer: number | null = null;
@@ -344,109 +356,6 @@ const SHOVEL_PORTRAIT_SVG = `<svg viewBox="0 0 64 64" aria-hidden="true">
   </g>
 </svg>`;
 
-/** Hand-drawn ink SVG icons for all 12 generals' weapons & 8 backpack weapons */
-function renderWeaponSvg(skillId: string): string {
-  switch (skillId) {
-    case 'guanping':
-      // 三尖刀 (frame 241 exact silhouette: 3-pronged white blade + tan collar + blue-grey shaft)
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="29.5" y="34" width="5" height="23" rx="1.5" fill="#6b7888" stroke="#181614" stroke-width="2.2"/>
-        <rect x="28" y="54" width="8" height="4" rx="1.2" fill="#d3a356" stroke="#181614" stroke-width="2"/>
-        <rect x="27" y="30" width="10" height="5" rx="1" fill="#d3a356" stroke="#181614" stroke-width="2"/>
-        <path d="M27 30 L22 10 L28 15 L32 6 L36 15 L42 10 L37 30 Z" fill="#faf9f4" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
-      </svg>`;
-    case 'zhaoyun':
-    case 'machao':
-    case 'liangyin_spear':
-      // 亮银枪 / 虎头湛金枪
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="30" y="26" width="4" height="31" rx="1.5" fill="${skillId === 'machao' ? '#b88b3a' : '#7b8794'}" stroke="#181614" stroke-width="2"/>
-        <rect x="28" y="23" width="8" height="4" rx="1" fill="#d9a646" stroke="#181614" stroke-width="1.8"/>
-        <path d="M32 5 L39 21 L32 25 L25 21 Z" fill="#ffffff" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
-      </svg>`;
-    case 'guanyu':
-    case 'guanxing':
-    case 'zhangyi':
-    case 'qinglong_blade':
-      // 青龙偃月刀 / 冷艳锯 / 斩马刀
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="30" y="32" width="4.5" height="25" rx="1.5" fill="#7c5638" stroke="#181614" stroke-width="2"/>
-        <path d="M29 33 Q24 16 33 6 Q42 13 38 28 L34 33 Z" fill="${skillId === 'guanyu' || skillId === 'qinglong_blade' ? '#dcfce7' : '#faf9f4'}" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
-      </svg>`;
-    case 'zhangfei':
-    case 'zhangbao':
-    case 'zhangba_spear':
-      // 丈八蛇矛 / 丈八点钢矛
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="30" y="32" width="4" height="25" rx="1.5" fill="#4f4d4b" stroke="#181614" stroke-width="2"/>
-        <path d="M32 32 C26 26 38 21 29 14 L32 6 L35 14 C27 20 38 26 32 32 Z" fill="#faf9f4" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
-      </svg>`;
-    case 'huangzhong':
-    case 'huangzu':
-    case 'baodiao_bow':
-      // 宝雕弓 / 雕翎弓
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M22 10 Q46 32 22 54" fill="none" stroke="#181614" stroke-width="6" stroke-linecap="round"/>
-        <path d="M22 10 Q46 32 22 54" fill="none" stroke="${skillId === 'huangzu' ? '#7b589c' : '#c88228'}" stroke-width="2.6" stroke-linecap="round"/>
-        <line x1="22" y1="10" x2="22" y2="54" stroke="#181614" stroke-width="1.8"/>
-        <line x1="16" y1="32" x2="48" y2="32" stroke="#181614" stroke-width="2.2"/>
-        <path d="M51 32 L43 27 L45 32 L43 37 Z" fill="#181614"/>
-      </svg>`;
-    case 'liubei':
-    case 'shuanggu_sword':
-      // 双股剑
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <g transform="rotate(-16 32 36)">
-          <path d="M26 10 L30 16 L30 42 L22 42 L22 16 Z" fill="#fef9e7" stroke="#181614" stroke-width="2"/>
-          <rect x="20" y="42" width="12" height="3.5" fill="#d4a348" stroke="#181614" stroke-width="1.6"/>
-          <rect x="24" y="45.5" width="4" height="9" fill="#5c422c" stroke="#181614" stroke-width="1.6"/>
-        </g>
-        <g transform="rotate(16 32 36)">
-          <path d="M38 10 L42 16 L42 42 L34 42 L34 16 Z" fill="#fef9e7" stroke="#181614" stroke-width="2"/>
-          <rect x="32" y="42" width="12" height="3.5" fill="#d4a348" stroke="#181614" stroke-width="1.6"/>
-          <rect x="36" y="45.5" width="4" height="9" fill="#5c422c" stroke="#181614" stroke-width="1.6"/>
-        </g>
-      </svg>`;
-    case 'qixing_blade':
-      // 七星宝刀
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M32 7 L39 17 L36 40 L28 40 L25 17 Z" fill="#fff7d6" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
-        <circle cx="32" cy="18" r="1.5" fill="#c83e2b"/>
-        <circle cx="32" cy="24" r="1.5" fill="#c83e2b"/>
-        <circle cx="32" cy="30" r="1.5" fill="#c83e2b"/>
-        <rect x="23" y="40" width="18" height="4.5" rx="1.2" fill="#e0a938" stroke="#181614" stroke-width="2"/>
-        <rect x="29.5" y="44.5" width="5" height="12" rx="1.5" fill="#6b3a24" stroke="#181614" stroke-width="2"/>
-      </svg>`;
-    case 'feather_fan':
-      // 鹅毛羽扇
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <path d="M32 42 C16 36 12 20 20 12 C25 15 28 10 32 9 C36 10 39 15 44 12 C52 20 48 36 32 42 Z" fill="#fbfaf4" stroke="#181614" stroke-width="2.2" stroke-linejoin="round"/>
-        <line x1="32" y1="42" x2="32" y2="15" stroke="#8a7e6e" stroke-width="1.5"/>
-        <line x1="32" y1="42" x2="22" y2="21" stroke="#8a7e6e" stroke-width="1.3"/>
-        <line x1="32" y1="42" x2="42" y2="21" stroke="#8a7e6e" stroke-width="1.3"/>
-        <rect x="30" y="42" width="4" height="15" rx="1.5" fill="#a8743c" stroke="#181614" stroke-width="2"/>
-      </svg>`;
-    case 'fangtian_halberd':
-      // 方天画戟
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="30" y="23" width="4" height="34" rx="1.5" fill="#7c281c" stroke="#181614" stroke-width="2"/>
-        <path d="M32 6 L36 22 L32 25 L28 22 Z" fill="#fff7e2" stroke="#181614" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M29 20 C19 17 15 24 19 32 C22 27 25 27 29 28 Z" fill="#f7e3a6" stroke="#181614" stroke-width="2" stroke-linejoin="round"/>
-        <path d="M35 20 C45 17 49 24 45 32 C42 27 39 27 35 28 Z" fill="#f7e3a6" stroke="#181614" stroke-width="2" stroke-linejoin="round"/>
-      </svg>`;
-    default:
-      // 黄盖 铁鞭
-      return `<svg viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="29" y="10" width="6" height="32" rx="2" fill="#6b7075" stroke="#181614" stroke-width="2.2"/>
-        <line x1="29" y1="18" x2="35" y2="18" stroke="#181614" stroke-width="1.8"/>
-        <line x1="29" y1="26" x2="35" y2="26" stroke="#181614" stroke-width="1.8"/>
-        <line x1="29" y1="34" x2="35" y2="34" stroke="#181614" stroke-width="1.8"/>
-        <rect x="26" y="42" width="12" height="3.5" fill="#c8923e" stroke="#181614" stroke-width="1.8"/>
-        <rect x="30" y="45.5" width="4" height="11" fill="#6e4b2e" stroke="#181614" stroke-width="1.8"/>
-      </svg>`;
-  }
-}
-
 function sameLocation(a: DragLocation, b: DragLocation): boolean {
   if (a.zone !== b.zone) return false;
   if (a.zone === 'bench' && b.zone === 'bench') return a.index === b.index;
@@ -458,6 +367,31 @@ function flushSfx(): void {
   const events = drainSfxEvents(state);
   if (events.length > 0) {
     sfx.playEvents(events);
+  }
+  for (const fx of state.effects) {
+    if (fx.id <= lastFxSfxId) continue;
+    lastFxSfxId = fx.id;
+    const isBottomHalf = fx.y >= BOARD_ROWS / 2;
+    if (fx.kind === 'flying_spear' && isBottomHalf) {
+      sfx.playFlyingSpear();
+    } else if (fx.kind === 'blade_cleave' && isBottomHalf) {
+      sfx.playBladeCleave();
+    } else if (fx.kind === 'holy_sword_stun' && isBottomHalf) {
+      sfx.playHolySwordStun();
+    } else if (fx.kind === 'crescent_wave' && isBottomHalf) {
+      sfx.playCrescentWave();
+    } else if (fx.kind === 'drill_result' && isBottomHalf) {
+      sfx.playDrillResult(fx.skillId === 'success');
+    } else if (fx.kind === 'mystic_haste' && isBottomHalf) {
+      sfx.playMysticHaste();
+    } else if (
+      fx.kind === 'spearLunge' &&
+      isBottomHalf &&
+      fx.skillId === 'zhangfei' &&
+      (fx.color === '#f59e0b' || fx.color === '#a855f7')
+    ) {
+      sfx.playSnakeBite(fx.color === '#f59e0b');
+    }
   }
 }
 
@@ -501,7 +435,7 @@ function buildPauseControlsHint(): string {
   if (state.features.brush) extras.push('Q改字');
   if (state.features.talisman) extras.push('E神兵');
   if (state.features.tacticals.length > 0) {
-    extras.push(state.features.tacticals.length >= 4 ? '1-4锦囊' : '1-2锦囊');
+    extras.push(state.features.tacticals.length >= 5 ? '1-5锦囊' : '1/2/5锦囊');
   }
   return extras.length > 0 ? `${line1}<br />${extras.join(' · ')}` : line1;
 }
@@ -677,7 +611,7 @@ function triggerTacReadyPulse(id: TacticalId): void {
   }, 360);
 }
 
-function handleUseTactical(id: TacticalId): void {
+function handleUseTactical(id: TacticalId, autoTarget = false): void {
   sfx.unlock();
   if (state.paused || state.winner) return;
   if (!isTacticalEnabled(state, id)) return;
@@ -686,6 +620,21 @@ function handleUseTactical(id: TacticalId): void {
     triggerTacShake(id);
     return;
   }
+
+  // Targeted tacticals (练兵 / 攻速): tap once to enter unit-select highlight mode;
+  // tap same button again or press hotkey to auto-target the best unit seamlessly.
+  if ((id === 'drill' || id === 'haste') && !autoTarget && activeTool !== id) {
+    cancelActiveDrag();
+    selected = null;
+    brushTargetLoc = null;
+    brushPickerEl.classList.add('hidden');
+    activeTool = id;
+    sfx.playUiClick(true);
+    updateHud();
+    return;
+  }
+
+  clearActiveTool();
   const ok = useTactical(state, 'bottom', id, currentMap);
   flushSfx();
   if (!ok) {
@@ -966,7 +915,12 @@ function updateHud(): void {
   lastBrushReady = brushReady;
   lastTalismanReady = talismanReady;
 
-  if ((activeTool === 'brush' && !brushReady) || (activeTool === 'talisman' && !talismanReady)) {
+  if (
+    (activeTool === 'brush' && !brushReady) ||
+    (activeTool === 'talisman' && !talismanReady) ||
+    (activeTool === 'drill' && !canUseTactical(state, 'bottom', 'drill')) ||
+    (activeTool === 'haste' && !canUseTactical(state, 'bottom', 'haste'))
+  ) {
     clearActiveTool();
   }
   if ((toolDrag?.tool === 'brush' && !brushReady) || (toolDrag?.tool === 'talisman' && !talismanReady)) {
@@ -995,7 +949,7 @@ function updateHud(): void {
   talismanBtn.classList.toggle('armed', talismanArmed);
   talismanBtn.setAttribute('aria-pressed', String(talismanArmed));
 
-  // Bottom 4-slot PvP tactical tray (练兵 / 金铲 / 陷阱 / 擂台)
+  // Bottom 5-slot PvP tactical tray (练兵 / 攻速 / 金铲 / 陷阱 / 砚台)
   let hasLockedBottom = false;
   for (let r = 0; r < BOARD_ROWS && !hasLockedBottom; r++) {
     for (let c = 0; c < BOARD_COLS; c++) {
@@ -1019,7 +973,12 @@ function updateHud(): void {
 
     const btn = tacBtns[id];
     const cdEl = tacCdEls[id];
+    const armed = activeTool === id;
     btn.classList.toggle('ready', ready);
+    btn.classList.toggle('armed', armed);
+    if (id === 'drill' || id === 'haste') {
+      btn.setAttribute('aria-pressed', String(armed));
+    }
     btn.classList.toggle('exhausted', exhausted);
     const cdText = exhausted ? '满' : cd > 0.05 ? String(Math.ceil(cd)) : '';
     if (cdText !== lastTacCdText[id]) {
@@ -1032,7 +991,7 @@ function updateHud(): void {
       }
     }
 
-    // Opponent top-right mini tactical readiness chips (铲 / 练 / 陷 / 擂, frames 241 & 319)
+    // Opponent top-right mini tactical readiness chips (练 / 速 / 铲 / 陷 / 砚)
     const oppReady = canUseTactical(state, 'top', id);
     if (oppReady !== lastOppTacReady[id]) {
       lastOppTacReady[id] = oppReady;
@@ -1081,7 +1040,11 @@ function updateHud(): void {
           ? '改字笔：点击单字或兵种 · Esc取消'
           : activeTool === 'talisman'
             ? '神兵符：点击单位升1级 · Esc取消'
-            : '';
+            : activeTool === 'drill'
+              ? '练兵符：点选单位75%升1级 · 再按自动选优'
+              : activeTool === 'haste'
+                ? '攻速符：点选单位攻速+50%(6s) · 再按自动选优'
+                : '';
   if (pillText !== lastToolPillText) {
     lastToolPillText = pillText;
     if (pillText) {
@@ -1130,7 +1093,12 @@ function updateHud(): void {
         ? 'max'
         : `${info.xp.current.toFixed(1)}/${info.xp.max}`
       : '';
-    const key = `${info.kind}|${info.title}|${info.statLine}|${info.subNote ?? ''}|${xpStr}|${info.weapon?.name ?? ''}|${info.weapon?.atkLabel ?? ''}|${info.weapon?.desc ?? ''}`;
+    const canSell =
+      Boolean(info.sellValue && info.sellValue > 0) &&
+      selected?.zone === 'board' &&
+      !state.paused &&
+      !state.winner;
+    const key = `${info.kind}|${info.title}|${info.statLine}|${info.subNote ?? ''}|${xpStr}|${info.weapon?.name ?? ''}|${info.weapon?.atkLabel ?? ''}|${info.weapon?.desc ?? ''}|sell:${canSell ? info.sellValue : 0}`;
     if (key !== lastPanelKey) {
       lastPanelKey = key;
       unitPortraitEl.classList.toggle('is-hero', info.kind === 'hero');
@@ -1173,6 +1141,13 @@ function updateHud(): void {
         unitWeaponRowEl.classList.remove('hidden');
       } else {
         unitWeaponRowEl.classList.add('hidden');
+      }
+
+      if (canSell && info.sellValue) {
+        unitSellBunsEl.textContent = String(info.sellValue);
+        unitSellRowEl.classList.remove('hidden');
+      } else {
+        unitSellRowEl.classList.add('hidden');
       }
     }
     unitPanelEl.classList.remove('hidden');
@@ -1856,6 +1831,7 @@ function resetGame(silent = false): void {
   lastOverlayKey = '';
   lastPanelKey = '';
   lastPanelPlacement = '';
+  lastFxSfxId = 0;
   syncUtilityButtons();
   updateHud();
 }
@@ -1868,12 +1844,50 @@ canvas.addEventListener('pointerdown', (e) => {
   const pt = toCanvasCoords(e.clientX, e.clientY);
   const loc = hitTestLocation(renderer.layout, pt.x, pt.y);
 
-  // Active tactical tool mode (改字笔 / 神兵符) intercepts board & bench taps
+  // Active tactical tool mode (改字笔 / 神兵符 / 练兵符 / 攻速符) intercepts board & bench taps
   if (activeTool) {
     e.preventDefault();
     if (!loc) {
       clearActiveTool();
       sfx.playUiClick(false);
+      updateHud();
+      return;
+    }
+
+    if (activeTool === 'drill' || activeTool === 'haste') {
+      if (loc.zone !== 'board') {
+        clearActiveTool();
+        sfx.playUiClick(false);
+        updateHud();
+        return;
+      }
+      const cell = getCell(state, loc.c, loc.r);
+      const occ = cell?.occupant;
+      let eligible = false;
+      if (cell && cell.owner === 'bottom' && cell.kind === 'unlocked' && occ) {
+        if (activeTool === 'drill') {
+          if (occ.type === 'heroRef') {
+            const h = state.heroes.get(occ.heroId);
+            eligible = Boolean(h && h.level < MAX_HERO_LEVEL);
+          } else if (occ.type === 'soldier') {
+            eligible = occ.level < MAX_SOLDIER_LEVEL;
+          } else if (occ.type === 'peasant') {
+            eligible = occ.level < MAX_PEASANT_LEVEL;
+          } else if (occ.type === 'heroChar') {
+            eligible = occ.level < MAX_HERO_LEVEL;
+          }
+        } else {
+          eligible = occ.type === 'soldier' || occ.type === 'peasant' || occ.type === 'heroRef';
+        }
+      }
+      if (eligible) {
+        const ok = useTactical(state, 'bottom', activeTool, currentMap, { c: loc.c, r: loc.r });
+        flushSfx();
+        if (!ok) sfx.playInvalid();
+      } else {
+        sfx.playInvalid();
+      }
+      clearActiveTool();
       updateHud();
       return;
     }
@@ -2228,10 +2242,29 @@ window.addEventListener('pointercancel', (e) => {
 recruitBtn.addEventListener('click', handleRecruit);
 bindToolMedallionDrag(brushBtn, 'brush');
 bindToolMedallionDrag(talismanBtn, 'talisman');
-tacBtns.drill.addEventListener('click', () => handleUseTactical('drill'));
-tacBtns.goldShovel.addEventListener('click', () => handleUseTactical('goldShovel'));
-tacBtns.trap.addEventListener('click', () => handleUseTactical('trap'));
-tacBtns.inkSpill.addEventListener('click', () => handleUseTactical('inkSpill'));
+tacBtns.drill.addEventListener('click', () => handleUseTactical('drill', false));
+tacBtns.haste.addEventListener('click', () => handleUseTactical('haste', false));
+tacBtns.goldShovel.addEventListener('click', () => handleUseTactical('goldShovel', true));
+tacBtns.trap.addEventListener('click', () => handleUseTactical('trap', true));
+tacBtns.inkSpill.addEventListener('click', () => handleUseTactical('inkSpill', true));
+unitSellBtn.addEventListener('pointerdown', (ev) => {
+  ev.stopPropagation();
+});
+unitSellBtn.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  sfx.unlock();
+  if (state.paused || state.winner || !selected || selected.zone !== 'board') return;
+  const res = sellCell(state, selected.r, selected.c, 'bottom');
+  flushSfx();
+  if (res.ok) {
+    sfx.playSellUnit();
+    selected = null;
+    lastPanelKey = '';
+  } else {
+    sfx.playInvalid();
+  }
+  updateHud();
+});
 brushPickerCloseBtn.addEventListener('click', () => {
   sfx.unlock();
   clearActiveTool();
@@ -2412,13 +2445,15 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyE') {
     toggleTool('talisman');
   } else if (e.code === 'Digit1') {
-    handleUseTactical('drill');
+    handleUseTactical('drill', true);
   } else if (e.code === 'Digit2') {
-    handleUseTactical('goldShovel');
+    handleUseTactical('goldShovel', true);
   } else if (e.code === 'Digit3') {
-    handleUseTactical('trap');
+    handleUseTactical('trap', true);
   } else if (e.code === 'Digit4') {
-    handleUseTactical('inkSpill');
+    handleUseTactical('inkSpill', true);
+  } else if (e.code === 'Digit5') {
+    handleUseTactical('haste', true);
   } else if (e.code === 'KeyP') {
     if (!state.winner) {
       state.paused = !state.paused;
