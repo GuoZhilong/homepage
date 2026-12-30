@@ -313,13 +313,14 @@ body {
   line-height: 1;
 }
 
-/* Red-ink 虎牢关 directly behind/above bold white-outlined 第1波 (frame 241) */
+/* Red-ink 第1关 · 虎牢关 directly behind/above bold white-outlined 第1波 */
 .map-name {
-  font-size: 21px;
+  font-size: 16.5px;
   font-weight: 900;
-  color: rgba(168, 52, 40, 0.78);
-  letter-spacing: 2px;
-  line-height: 1;
+  color: rgba(168, 52, 40, 0.82);
+  letter-spacing: 0.8px;
+  line-height: 1.08;
+  white-space: nowrap;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 
@@ -1428,13 +1429,27 @@ body {
 
 .modal-actions.is-settlement {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
   gap: 7px;
 }
 
+.modal-actions.is-settlement.has-two-meta {
+  grid-template-columns: 1fr 1fr;
+}
+
 .modal-actions.is-settlement .modal-btn {
-  padding: 7px 8px;
+  padding: 8px 8px;
   font-size: 13.5px;
+}
+
+.modal-actions.is-settlement .modal-btn.primary {
+  grid-column: 1 / -1;
+  padding: 10px 12px;
+  font-size: 16px;
+}
+
+.modal-actions.is-settlement .lobby-return-btn {
+  grid-column: 1 / -1;
 }
 
 .modal-btn {
@@ -1503,8 +1518,8 @@ body {
 
 .settlement-rewards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
   margin-bottom: 8px;
 }
 
@@ -1512,27 +1527,91 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  padding: 4px 6px;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 4.5px 4px;
   border-radius: 6px;
-  border: 1.4px solid rgba(30, 28, 26, 0.35);
+  border: 1.4px solid rgba(30, 28, 26, 0.32);
   background: #fbfaf4;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 900;
   color: #1e1c1a;
 }
 
 .settlement-unit {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   color: #6b6154;
 }
 
 .settlement-gold-bonus {
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 800;
   color: #9e5608;
   white-space: nowrap;
+}
+
+.settlement-unlocks {
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1.6px solid #c83e2b;
+  border-left: 4px solid #c83e2b;
+  background: linear-gradient(180deg, #fff9ee 0%, #f8ebd0 100%);
+  text-align: left;
+}
+
+.settlement-unlocks-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.settlement-unlocks-seal {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #c83e2b;
+  border: 1px solid #1e1c1a;
+  color: #fff6e0;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+}
+
+.settlement-unlocks-sub {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7c351e;
+}
+
+.settlement-unlocks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settlement-unlock-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3.5px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(30, 28, 26, 0.14);
+}
+
+.settlement-unlock-label {
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #181614;
+}
+
+.settlement-unlock-desc {
+  font-size: 10px;
+  font-weight: 600;
+  color: #544b40;
+  line-height: 1.3;
 }
 
 .settlement-loot {
@@ -1571,6 +1650,7 @@ body {
 }
 
 .coin-dot,
+.iron-dot,
 .merit-dot {
   width: 17px;
   height: 17px;
@@ -1590,12 +1670,18 @@ body {
   color: #3a2304;
 }
 
+.iron-dot {
+  background: linear-gradient(180deg, #b6c4d1 0%, #5c6e7d 100%);
+  color: #f8fafc;
+}
+
 .merit-dot {
   background: linear-gradient(180deg, #d8644c 0%, #a63022 100%);
   color: #fff6e0;
 }
 
 .coin-dot.sm,
+.iron-dot.sm,
 .merit-dot.sm {
   width: 15px;
   height: 15px;
@@ -1642,7 +1728,7 @@ body {
   white-space: nowrap;
 }
 
-/* ---------- Ink-Wash Title / Lobby Screen (出征大厅) ---------- */
+/* ---------- Museum-Grade Minimalist Ink-Wash Opening Screen (出征大厅) ---------- */
 .lobby-screen {
   position: absolute;
   inset: 0;
@@ -1652,7 +1738,7 @@ body {
   justify-content: center;
   padding: 14px 14px 16px;
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(246, 243, 233, 0.96) 0%, rgba(226, 230, 221, 0.97) 58%, rgba(190, 198, 187, 0.98) 100%);
+    radial-gradient(ellipse at 50% 8%, rgba(249, 246, 238, 0.98) 0%, rgba(235, 234, 224, 0.98) 54%, rgba(204, 210, 200, 0.99) 100%);
   overflow-y: auto;
 }
 
@@ -1661,38 +1747,101 @@ body {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 14px 14px;
+  gap: 16px;
+  padding: 16px 18px 20px;
   border-radius: 10px;
-  border: 2.6px solid #1e1c1a;
+  border: 2.2px solid rgba(30, 28, 26, 0.86);
   background:
-    radial-gradient(circle at 82% 14%, rgba(200, 62, 43, 0.06), transparent 46%),
-    linear-gradient(180deg, #f6f3e9 0%, #ebe7da 100%);
+    radial-gradient(circle at 84% 16%, rgba(200, 62, 43, 0.05), transparent 44%),
+    radial-gradient(circle at 14% 82%, rgba(86, 102, 92, 0.07), transparent 48%),
+    linear-gradient(180deg, #f8f5ec 0%, #efece0 100%);
   box-shadow:
-    inset 0 0 0 2px rgba(255, 255, 255, 0.55),
-    0 8px 26px rgba(24, 28, 24, 0.24);
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.62),
+    0 10px 28px rgba(24, 28, 24, 0.22);
 }
 
-.lobby-header {
+/* 1. Single-row thin top bar */
+.lobby-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(30, 28, 26, 0.12);
+}
+
+.lobby-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 4px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(30, 28, 26, 0.72);
+  background: rgba(250, 248, 241, 0.88);
+}
+
+.lobby-rank-seal {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1.2px solid #1e1c1a;
+  background: #6b7280;
+  color: #fffaf0;
+  font-size: 10.5px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lobby-rank-title {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1;
+}
+
+.lobby-res-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lobby-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 8px 2.5px 4px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(30, 28, 26, 0.72);
+  background: #faf8f1;
+  font-family: sans-serif;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #1e1c1a;
+}
+
+/* 2. Centerpiece Calligraphic Title */
+.lobby-hero-head {
   text-align: center;
-  padding: 6px 0 4px;
-  border-bottom: 1.5px solid rgba(30, 28, 26, 0.16);
+  padding: 18px 0 8px;
 }
 
 .lobby-title-row {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
 }
 
 .lobby-title {
-  font-size: 34px;
+  font-size: 38px;
   font-weight: 900;
-  letter-spacing: 3px;
+  letter-spacing: 4px;
   line-height: 1.05;
   color: #181614;
-  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.72);
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.78);
 }
 
 .lobby-seal {
@@ -1702,274 +1851,304 @@ body {
   width: 24px;
   padding: 3px 2px;
   border-radius: 3px;
-  border: 1.5px solid #8a1f16;
+  border: 1.4px solid #8a1f16;
   background: #c83e2b;
   color: #fff6e0;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 900;
   line-height: 1.08;
   writing-mode: vertical-rl;
   text-orientation: upright;
   letter-spacing: 0.5px;
-  box-shadow: 0 1px 3px rgba(138, 31, 22, 0.32);
+  box-shadow: 0 1px 3px rgba(138, 31, 22, 0.28);
 }
 
-.lobby-subtitle {
-  margin-top: 6px;
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 1.2px;
-  color: #5c5347;
+/* 3. Single Centerpiece Stage Card */
+.lobby-stage-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin: auto 0;
 }
 
-.lobby-status-bar {
+.lobby-stage-card {
+  padding: 16px 15px 15px;
+  border-radius: 10px;
+  border: 2px solid #1e1c1a;
+  background: linear-gradient(180deg, #fcfaf4 0%, #f1ede0 100%);
+  box-shadow:
+    0 3px 0 #1e1c1a,
+    0 8px 20px rgba(24, 24, 20, 0.1),
+    inset 0 2px 0 rgba(255, 255, 255, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.lobby-stage-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 11px;
-  border-radius: 8px;
-  border: 2px solid #1e1c1a;
-  background: linear-gradient(180deg, #e5e0d0 0%, #dbd6c6 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  gap: 8px;
 }
 
-.lobby-rank-block {
+.lobby-stage-arrow {
+  touch-action: manipulation;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.6px solid #1e1c1a;
+  background: #ede8d8;
+  color: #1e1c1a;
+  font-family: sans-serif;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 1.5px 0 #1e1c1a;
+  transition: transform 0.08s ease, opacity 0.14s ease;
+}
+
+.lobby-stage-arrow:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.lobby-stage-arrow:disabled {
+  opacity: 0.28;
+  cursor: default;
+  box-shadow: none;
+}
+
+.lobby-stage-head-center {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 5px;
 }
 
-.lobby-rank-top {
-  display: flex;
+.lobby-stage-title {
+  font-size: 21px;
+  font-weight: 900;
+  color: #181614;
+  letter-spacing: 1px;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.lobby-stage-badges {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.lobby-rank-seal {
-  width: 18px;
-  height: 18px;
+.lobby-stage-diff {
+  padding: 1.5px 8px;
+  border-radius: 10px;
+  border: 1.2px solid rgba(30, 28, 26, 0.45);
+  background: #e6dfd0;
+  color: #4b4236;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.lobby-stage-diff[data-stage="4"],
+.lobby-stage-diff[data-stage="5"] {
+  background: rgba(200, 62, 43, 0.14);
+  border-color: rgba(200, 62, 43, 0.65);
+  color: #9e2214;
+}
+
+.lobby-stage-diff[data-stage="6"] {
+  background: linear-gradient(180deg, #ffe799 0%, #e5a418 100%);
+  border-color: #8a5600;
+  color: #4a2a02;
+}
+
+.lobby-stage-cleared {
+  padding: 1.5px 7px;
+  border-radius: 4px;
+  border: 1.2px solid #2f5e39;
+  background: rgba(47, 94, 57, 0.12);
+  color: #24512e;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 900;
+}
+
+.lobby-stage-divider {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(30, 28, 26, 0.18) 18%,
+    rgba(30, 28, 26, 0.18) 82%,
+    transparent 100%
+  );
+}
+
+.lobby-stage-info-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.lobby-stage-info-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.stage-meta-label {
+  padding: 1.5px 6px;
+  border-radius: 4px;
+  background: rgba(30, 28, 26, 0.08);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6b6154;
+  flex-shrink: 0;
+}
+
+.stage-rival-name {
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", "Songti SC", serif;
+  font-size: 16.5px;
+  font-weight: 900;
+  color: #181614;
+}
+
+.stage-rival-tag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6f6558;
+  white-space: nowrap;
+}
+
+.stage-drops-text {
+  font-size: 12px;
+  font-weight: 800;
+  color: #3f372d;
+}
+
+.lobby-stage-unlock {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1.3px solid rgba(200, 62, 43, 0.42);
+  background: rgba(200, 62, 43, 0.07);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+
+.stage-unlock-seal {
+  padding: 1px 5.5px;
   border-radius: 3.5px;
-  border: 1.4px solid #1e1c1a;
-  background: #6b7280;
-  color: #fffaf0;
+  background: #c83e2b;
+  color: #fff6e0;
+  font-size: 9.5px;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.stage-unlock-text {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #8f2314;
+  line-height: 1.25;
+}
+
+/* Compact 1-line inline relic badge (only when relics unlocked & equipped) */
+.lobby-relic-inline {
+  align-self: center;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(30, 28, 26, 0.52);
+  background: rgba(252, 250, 244, 0.85);
+  cursor: pointer;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  transition: transform 0.08s ease;
+}
+
+.lobby-relic-inline:active {
+  transform: scale(0.96);
+}
+
+.lobby-relic-inline-label {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #6b6154;
+}
+
+.lobby-relic-inline-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inline-relic-seal {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid #1e1c1a;
+  background: #f6f4eb;
+  color: #181614;
+  font-family: "Kaiti SC", "STKaiti", "KaiTi", serif;
   font-size: 11px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
 }
 
-.lobby-rank-title {
-  font-size: 16px;
-  font-weight: 900;
-  color: #181614;
-  line-height: 1;
+.inline-relic-seal.rarity-rare {
+  background: #efe6fc;
+  color: #5a2ca0;
 }
 
-.lobby-rank-track {
-  height: 6px;
-  border-radius: 3px;
-  background: rgba(30, 28, 26, 0.16);
-  border: 1.2px solid #1e1c1a;
-  overflow: hidden;
+.inline-relic-seal.rarity-epic {
+  background: #fce6a2;
+  color: #8f2314;
 }
 
-.lobby-rank-fill {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(90deg, #c83e2b 0%, #e5a418 100%);
-  transition: width 0.25s ease;
-}
-
-.lobby-rank-text {
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #5a5247;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lobby-currency-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  flex-shrink: 0;
-}
-
-.lobby-stat-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2.5px 9px 2.5px 5px;
-  border-radius: 12px;
-  border: 1.6px solid #1e1c1a;
-  background: #f6f4eb;
-  font-family: sans-serif;
-  font-size: 13px;
-  font-weight: 900;
-  color: #1e1c1a;
-}
-
-.lobby-stat-chip.wins {
-  padding: 2px 9px;
-  background: #d8ddd4;
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 11.5px;
-  color: #354138;
-}
-
-.lobby-section {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.lobby-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.lobby-section-title {
-  font-size: 16px;
-  font-weight: 900;
-  color: #1e1c1a;
-}
-
-.lobby-section-tip {
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 11px;
-  font-weight: 700;
-  color: #6b6458;
-}
-
-.lobby-map-cards {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.lobby-map-card {
-  width: 100%;
-  touch-action: manipulation;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 2px solid #1e1c1a;
-  background: linear-gradient(180deg, #faf8f1 0%, #ede9db 100%);
-  box-shadow: 0 2.5px 0 #1e1c1a;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  text-align: left;
-  font-family: inherit;
-  transition: transform 0.08s ease, box-shadow 0.12s ease, background 0.14s ease;
-}
-
-.lobby-map-card:active {
-  transform: translateY(1.5px) scale(0.99);
-}
-
-.lobby-map-card.active {
-  border-color: #1e1c1a;
-  background: linear-gradient(180deg, #fff8e2 0%, #f3dfb0 100%);
-  box-shadow:
-    0 2.5px 0 #1e1c1a,
-    inset 0 0 0 2px #d98d2b;
-}
-
-.lobby-map-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.lobby-map-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.lobby-map-name {
-  font-size: 19px;
-  font-weight: 900;
-  color: #181614;
-  line-height: 1.05;
-}
-
-.lobby-map-seal {
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: #c83e2b;
-  border: 1px solid #1e1c1a;
-  color: #fff6e0;
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 9.5px;
-  font-weight: 900;
-}
-
-.lobby-map-hint {
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 11.5px;
-  font-weight: 700;
-  color: #5c5448;
-}
-
-.lobby-map-rec {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  flex-shrink: 0;
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-}
-
-.lobby-map-wave {
-  font-size: 11.5px;
-  font-weight: 800;
-  color: #3a3228;
-}
-
-.lobby-map-wins {
+.lobby-relic-inline-action {
   font-size: 10.5px;
   font-weight: 800;
-  color: #a85226;
+  color: #8f4722;
 }
 
-.lobby-map-fresh {
-  font-size: 11px;
-  font-weight: 700;
-  color: #82796a;
-}
-
-.lobby-actions {
+/* 4. Primary CTA + Minimal Unlocked Dock */
+.lobby-bottom {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding-top: 2px;
+  gap: 12px;
+  padding-top: 6px;
 }
 
 .lobby-play-btn {
   width: 100%;
   touch-action: manipulation;
-  padding: 12px 16px;
-  border-radius: 9px;
+  padding: 13px 16px;
+  border-radius: 10px;
   border: 2.6px solid #1e1c1a;
   background: linear-gradient(180deg, #d59163 0%, #bc7548 68%, #a35e36 100%);
   box-shadow:
     0 4px 0 #26221e,
-    0 6px 14px rgba(150, 82, 42, 0.32),
-    inset 0 2px 0 rgba(255, 226, 194, 0.38);
+    0 7px 16px rgba(150, 82, 42, 0.3),
+    inset 0 2px 0 rgba(255, 226, 194, 0.4);
   cursor: pointer;
   font-family: inherit;
   transition: transform 0.08s ease, filter 0.14s ease;
@@ -1987,53 +2166,59 @@ body {
 }
 
 .lobby-play-title {
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 900;
-  letter-spacing: 5px;
+  letter-spacing: 3px;
   color: #ffffff;
-  -webkit-text-stroke: 3px #181614;
+  -webkit-text-stroke: 2.8px #181614;
   paint-order: stroke fill;
 }
 
-.lobby-util-row {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 7px;
+.lobby-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
-.lobby-util-btn {
+.lobby-dock-btn {
   position: relative;
   touch-action: manipulation;
-  padding: 8px 8px;
-  border-radius: 7px;
-  border: 2px solid #1e1c1a;
-  background: linear-gradient(180deg, #e7e2d3 0%, #d5d9cf 100%);
-  box-shadow: 0 2.5px 0 #1e1c1a;
+  flex: 1 1 0;
+  max-width: 136px;
+  padding: 8px 6px;
+  border-radius: 8px;
+  border: 1.8px solid rgba(30, 28, 26, 0.78);
+  background: linear-gradient(180deg, #f3efe3 0%, #e4e2d5 100%);
+  box-shadow: 0 2px 0 rgba(30, 28, 26, 0.82);
   color: #1e1c1a;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 900;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
   transition: transform 0.08s ease, filter 0.12s ease;
 }
 
-.lobby-util-count {
-  padding: 0.5px 5px;
-  border-radius: 8px;
-  background: rgba(30, 28, 26, 0.11);
-  font-family: sans-serif;
-  font-size: 10.5px;
-  font-weight: 800;
-  color: #5c4932;
+.lobby-dock-btn:active {
+  transform: translateY(1.5px) scale(0.97);
 }
 
-.lobby-util-btn:active {
-  transform: translateY(1.5px) scale(0.97);
+.dock-new-badge {
+  padding: 0.5px 4px;
+  border-radius: 4px;
+  background: #c83e2b;
+  border: 1px solid #1e1c1a;
+  color: #fff8ea;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.15;
+  flex-shrink: 0;
 }
 
 .merchant-entry {
@@ -2054,93 +2239,10 @@ body {
   flex-shrink: 0;
 }
 
-/* ---------- Lobby Active Relics 3-Slot Bar (随身宝物 0/3) ---------- */
-.lobby-relic-section {
-  display: flex;
-  flex-direction: column;
+.backpack-res-group {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-}
-
-.lobby-relic-count {
-  font-family: sans-serif;
-  font-size: 12.5px;
-  font-weight: 800;
-  color: #7c5634;
-}
-
-.lobby-relic-slots {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
-}
-
-.lobby-relic-slot {
-  touch-action: manipulation;
-  height: 36px;
-  padding: 4px 6px;
-  border-radius: 7px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-family: inherit;
-  transition: transform 0.08s ease, filter 0.12s ease;
-}
-
-.lobby-relic-slot:active {
-  transform: scale(0.96);
-}
-
-.lobby-relic-slot.empty {
-  border: 1.8px dashed rgba(30, 28, 26, 0.42);
-  background: rgba(236, 232, 220, 0.65);
-}
-
-.lobby-relic-empty-text {
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 11px;
-  font-weight: 800;
-  color: #7b7264;
-}
-
-.lobby-relic-slot.filled {
-  border: 1.8px solid #1e1c1a;
-  background: linear-gradient(180deg, #faf8f1 0%, #ebe5d3 100%);
-  box-shadow: 0 2px 0 #1e1c1a;
-}
-
-.lobby-relic-slot.filled.rarity-rare {
-  background: linear-gradient(180deg, #f6f0ff 0%, #e5daf9 100%);
-}
-
-.lobby-relic-slot.filled.rarity-epic {
-  background: linear-gradient(180deg, #fff8e2 0%, #f5dfa8 100%);
-}
-
-.lobby-relic-glyph {
-  width: 21px;
-  height: 21px;
-  border-radius: 50%;
-  border: 1.5px solid #1e1c1a;
-  background: #f6f4eb;
-  color: #181614;
-  font-size: 12px;
-  font-weight: 900;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.lobby-relic-name {
-  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 11px;
-  font-weight: 800;
-  color: #1e1c1a;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ---------- Mysterious Merchant Modal (神秘商人 · 行脚货郎) ---------- */
@@ -2525,17 +2627,18 @@ body {
   flex-direction: column;
   gap: 4px;
   flex-shrink: 0;
-  min-width: 68px;
+  min-width: 82px;
 }
 
 .backpack-btn {
   touch-action: manipulation;
-  padding: 5px 7px;
+  padding: 5px 6px;
   border-radius: 5.5px;
   border: 1.6px solid #1e1c1a;
   font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 900;
+  white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 1.8px 0 #1e1c1a;
   white-space: nowrap;
@@ -3126,6 +3229,70 @@ body {
 }
 
 /* ---------- First-Match Non-Blocking Coach Banner (新手指引) ---------- */
+/* ---------- Stage 2-5 Non-Blocking 1-Line New Mechanic Intro Banner ---------- */
+.stage-intro-banner {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  margin: 0 auto;
+  max-width: 348px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px 6px 9px;
+  border-radius: 8px;
+  border: 1.8px solid #1e1c1a;
+  border-left: 4px solid #c83e2b;
+  background: rgba(248, 244, 232, 0.96);
+  box-shadow: 0 5px 14px rgba(18, 20, 18, 0.28);
+  pointer-events: auto;
+  animation: picker-in 0.16s ease-out;
+}
+
+.stage-intro-seal {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #c83e2b;
+  border: 1.2px solid #1e1c1a;
+  color: #fff6e0;
+  font-size: 10px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stage-intro-text {
+  flex: 1;
+  min-width: 0;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: #2c251d;
+}
+
+.stage-intro-close {
+  touch-action: manipulation;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.2px solid rgba(30, 28, 26, 0.45);
+  background: #e5e0d0;
+  color: #362f26;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .coach-banner {
   position: absolute;
   left: 8px;
@@ -3558,6 +3725,12 @@ body {
     color: #6b6154;
   }
 
+  .desktop-weapon-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
   .scroll-footnote-sep {
     color: #9b9183;
   }
@@ -3745,8 +3918,8 @@ body {
   }
 
   .map-name {
-    font-size: 16px;
-    letter-spacing: 1.5px;
+    font-size: 13.5px;
+    letter-spacing: 0.4px;
   }
 
   .wave-label {
@@ -3872,77 +4045,61 @@ body {
   }
 
   .lobby-screen {
-    padding: 6px 8px 8px;
+    padding: 8px 10px 10px;
   }
 
   .lobby-scroll {
-    padding: 8px 10px 9px;
-    gap: 6px;
+    padding: 11px 13px 13px;
+    gap: 10px;
   }
 
-  .lobby-header {
-    padding: 2px 0 3px;
+  .lobby-topbar {
+    padding-bottom: 7px;
+  }
+
+  .lobby-hero-head {
+    padding: 10px 0 4px;
   }
 
   .lobby-title {
-    font-size: 25px;
-    letter-spacing: 2px;
+    font-size: 31px;
+    letter-spacing: 3px;
   }
 
-  .lobby-subtitle {
-    margin-top: 2px;
-    font-size: 10.5px;
+  .lobby-stage-card {
+    padding: 12px 12px 11px;
+    gap: 8px;
   }
 
-  .lobby-status-bar {
-    padding: 6px 8px;
+  .lobby-stage-title {
+    font-size: 18.5px;
   }
 
-  .lobby-map-cards {
-    gap: 5px;
+  .lobby-stage-arrow {
+    width: 26px;
+    height: 26px;
+    font-size: 17px;
   }
 
-  .lobby-map-card {
-    padding: 6px 9px;
-  }
-
-  .lobby-map-name {
-    font-size: 16px;
-  }
-
-  .lobby-actions {
-    gap: 6px;
+  .lobby-bottom {
+    gap: 9px;
   }
 
   .lobby-play-btn {
-    padding: 8px 14px;
+    padding: 10px 14px;
   }
 
   .lobby-play-title {
     font-size: 20px;
+    letter-spacing: 2.5px;
   }
 
-  .lobby-util-row {
-    gap: 5px;
+  .lobby-dock {
+    gap: 6px;
   }
 
-  .lobby-util-btn {
-    padding: 6px 5px;
-    font-size: 12.5px;
-  }
-
-  .lobby-relic-slot {
-    height: 30px;
-    padding: 3px 4px;
-  }
-
-  .lobby-relic-glyph {
-    width: 17px;
-    height: 17px;
-    font-size: 10px;
-  }
-
-  .lobby-relic-name {
-    font-size: 10px;
+  .lobby-dock-btn {
+    padding: 6.5px 4px;
+    font-size: 12px;
   }
 }

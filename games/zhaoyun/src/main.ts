@@ -13,6 +13,7 @@ import {
   getCell,
   getRecruitCost,
   getWaveProgress,
+  isTacticalEnabled,
   moveItem,
   peekDraggedItem,
   previewDrop,
@@ -22,7 +23,7 @@ import {
   toggleSpeedMult,
   useTactical,
 } from './core/engine';
-import { ALL_MAPS, getMapById, getPath, type MapDef } from './core/maps';
+import { getMapById, getPath, type MapDef } from './core/maps';
 import type { BrushOption, DragLocation, GameState, TacticalId } from './core/types';
 import { HERO_RECIPES } from './core/units';
 import {
@@ -35,18 +36,25 @@ import {
   equipWeaponToHero,
   extractCoachSnapshot,
   forgeWeapon,
+  getMetaUnlocks,
   getRelicById,
+  getStageDef,
   getWeaponById,
+  hasUnseenUnlock,
+  isStageMechanicNew,
   loadProfile,
+  markUnlockSeen,
   recordCodexDiscoveries,
-  setSelectedMap,
+  setSelectedStage,
   settleMatch,
   setTutorialSeen,
+  stageToMatchConfig,
   toggleEquipRelic,
   upgradeWeapon,
   type CoachProgress,
   type MatchSettlement,
   type PlayerProfile,
+  type StageDef,
 } from './meta/index';
 import {
   GameRenderer,
@@ -108,6 +116,7 @@ const fuseHintEl = document.getElementById('fuse-hint') as HTMLElement;
 const opponentNoticeEl = document.getElementById('opponent-notice') as HTMLElement;
 const toolModePillEl = document.getElementById('tool-mode-pill') as HTMLElement;
 const statusPillsEl = document.getElementById('status-pills') as HTMLElement;
+const oppTacticalStripEl = document.getElementById('opp-tactical-strip') as HTMLElement;
 const oppTacChips: Record<TacticalId, HTMLElement> = {
   drill: document.getElementById('opp-tac-drill') as HTMLElement,
   goldShovel: document.getElementById('opp-tac-shovel') as HTMLElement,
@@ -143,14 +152,15 @@ const modalStatsEl = document.getElementById('modal-stats') as HTMLElement;
 const statKillsEl = document.getElementById('stat-kills')!;
 const statHeroesEl = document.getElementById('stat-heroes')!;
 const statBossesEl = document.getElementById('stat-bosses')!;
-const mapSelectorEl = document.getElementById('map-selector') as HTMLElement;
-const mapSelectorPillsEl = document.getElementById('map-selector-pills') as HTMLElement;
 const modalControlsHintEl = document.getElementById('modal-controls-hint') as HTMLElement;
 const modalActionsEl = document.getElementById('modal-actions') as HTMLElement;
 const resumeBtn = document.getElementById('resume-btn') as HTMLButtonElement;
+const nextStageBtn = document.getElementById('next-stage-btn') as HTMLButtonElement;
 const settlementMerchantBtn = document.getElementById('settlement-merchant-btn') as HTMLButtonElement;
+const settlementMerchantNewEl = document.getElementById('settlement-merchant-new') as HTMLElement;
 const settlementMerchantDotEl = document.getElementById('settlement-merchant-dot') as HTMLElement;
 const settlementBackpackBtn = document.getElementById('settlement-backpack-btn') as HTMLButtonElement;
+const settlementBackpackNewEl = document.getElementById('settlement-backpack-new') as HTMLElement;
 const settlementBackpackDotEl = document.getElementById('settlement-backpack-dot') as HTMLElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
 const lobbyReturnBtn = document.getElementById('lobby-return-btn') as HTMLButtonElement;
@@ -160,7 +170,8 @@ let appMode: 'lobby' | 'battle' = 'lobby';
 let recipesOpenedFromLobby = false;
 let matchSettled = false;
 let lastSettlement: MatchSettlement | null = null;
-let activeMatchRelics: string[] = [...profile.equippedRelics];
+let currentStageDef: StageDef = getStageDef(profile.selectedStage);
+let activeMatchRelics: string[] = getMetaUnlocks(profile).merchant ? [...profile.equippedRelics] : [];
 let coachProgress: CoachProgress = createCoachProgress(profile.tutorialSeen);
 let helpPausedMatch = false;
 
@@ -211,10 +222,13 @@ function renderModalRecord(showNewBadge: boolean): void {
 }
 
 const renderer = new GameRenderer(canvas);
-let currentMap: MapDef = getMapById(profile.selectedMapId);
+let currentMap: MapDef = getMapById(currentStageDef.mapId);
+const initialUnlocks = getMetaUnlocks(profile);
 let state: GameState = createGameState(currentMap, {
-  playerRelics: profile.equippedRelics,
-  heroWeapons: buildMatchHeroWeapons(profile),
+  playerRelics: activeMatchRelics,
+  heroWeapons: initialUnlocks.backpack ? buildMatchHeroWeapons(profile) : {},
+  enabledFeatures: currentStageDef.features,
+  stageConfig: stageToMatchConfig(currentStageDef),
 });
 let drag: DragVisualState | null = null;
 let dragTarget: { x: number; y: number } | null = null;
@@ -451,6 +465,39 @@ function syncUtilityButtons(): void {
   speedBtn.setAttribute('aria-pressed', String(isFast));
 }
 
+function syncFeatureVisibility(): void {
+  const feat = state.features;
+  const unlocks = getMetaUnlocks(profile);
+
+  brushBtn.classList.toggle('hidden', !feat.brush);
+  talismanBtn.classList.toggle('hidden', !feat.talisman);
+
+  const hasTacticals = feat.tacticals.length > 0;
+  tacticalBarEl.classList.toggle('hidden', !hasTacticals);
+  oppTacticalStripEl.classList.toggle('hidden', !hasTacticals);
+
+  for (const id of TACTICAL_ORDER) {
+    const enabled = feat.tacticals.includes(id);
+    tacBtns[id].classList.toggle('hidden', !enabled);
+    oppTacChips[id].classList.toggle('hidden', !enabled);
+  }
+
+  renderActiveRelicsStrip(unlocks.merchant ? activeMatchRelics : []);
+  renderer.setShowTacticalBar(hasTacticals);
+  syncLayoutDom();
+}
+
+function buildPauseControlsHint(): string {
+  const line1 = '双击营帐快派/合并 · 空格征兵';
+  const extras: string[] = [];
+  if (state.features.brush) extras.push('Q改字');
+  if (state.features.talisman) extras.push('E神兵');
+  if (state.features.tacticals.length > 0) {
+    extras.push(state.features.tacticals.length >= 4 ? '1-4锦囊' : '1-2锦囊');
+  }
+  return extras.length > 0 ? `${line1}<br />${extras.join(' · ')}` : line1;
+}
+
 function syncLayoutDom(): void {
   const L = renderer.layout;
   footerBarEl.style.top = `${L.recruitTopY}px`;
@@ -625,6 +672,7 @@ function triggerTacReadyPulse(id: TacticalId): void {
 function handleUseTactical(id: TacticalId): void {
   sfx.unlock();
   if (state.paused || state.winner) return;
+  if (!isTacticalEnabled(state, id)) return;
   if (!canUseTactical(state, 'bottom', id)) {
     sfx.playInvalid();
     triggerTacShake(id);
@@ -642,6 +690,8 @@ function handleUseTactical(id: TacticalId): void {
 function toggleTool(tool: 'brush' | 'talisman'): void {
   sfx.unlock();
   if (state.paused || state.winner) return;
+  if (tool === 'brush' && !state.features.brush) return;
+  if (tool === 'talisman' && !state.features.talisman) return;
   cancelActiveDrag();
   selected = null;
 
@@ -837,9 +887,10 @@ function updateHud(): void {
     bunCountEl.textContent = bunText;
   }
 
-  if (state.mapName !== lastMapText) {
-    lastMapText = state.mapName;
-    mapNameEl.textContent = state.mapName;
+  const mapHeaderText = `第${state.stageNumber}关 · ${state.mapName}`;
+  if (mapHeaderText !== lastMapText) {
+    lastMapText = mapHeaderText;
+    mapNameEl.textContent = mapHeaderText;
   }
 
   const waveText =
@@ -893,8 +944,10 @@ function updateHud(): void {
   recruitBtn.classList.toggle('ready', canAfford && !state.paused && !state.winner);
 
   // Flanking 笔 (Brush) & 神兵 (Talisman) circular medallions
-  const brushReady = player.brushCharge >= 1 && !state.paused && !state.winner;
-  const talismanReady = player.talismanCharge >= 1 && !state.paused && !state.winner;
+  const brushReady =
+    state.features.brush && player.brushCharge >= 1 && !state.paused && !state.winner;
+  const talismanReady =
+    state.features.talisman && player.talismanCharge >= 1 && !state.paused && !state.winner;
 
   if (brushReady && !lastBrushReady) {
     triggerMedallionReadyPulse(brushBtn, 'brush');
@@ -947,6 +1000,7 @@ function updateHud(): void {
   }
 
   for (const id of TACTICAL_ORDER) {
+    if (!isTacticalEnabled(state, id)) continue;
     const cd = player.tacticals[id];
     const ready = canUseTactical(state, 'bottom', id);
     const exhausted = id === 'goldShovel' && !hasLockedBottom;
@@ -1120,21 +1174,32 @@ function updateHud(): void {
     if (!drag && selected) selected = null;
   }
 
-  // First-Match Non-Blocking Coach Banner (only in active battle when !profile.tutorialSeen)
-  if (appMode === 'battle' && !state.winner && !state.paused && !profile.tutorialSeen) {
+  const modalsClosed =
+    !lobby.isGuideOpen() &&
+    !codex.isOpen() &&
+    !merchant.isOpen() &&
+    !backpack.isOpen();
+
+  // Stage 2–5 single-line newly unlocked mechanic banner visibility
+  coach.setIntroVisible(
+    appMode === 'battle' && !state.winner && !state.paused && selected === null && modalsClosed,
+  );
+
+  // Stage 1 Ultra-Brief 2-Step Non-Blocking Coach Banner (only on Stage 1 when !profile.tutorialSeen)
+  if (
+    appMode === 'battle' &&
+    state.stageNumber === 1 &&
+    !state.winner &&
+    !state.paused &&
+    !profile.tutorialSeen
+  ) {
     const coachRes = advanceCoachProgress(coachProgress, extractCoachSnapshot(state));
     coachProgress = coachRes.progress;
     if (coachRes.justCompletedAll) {
       profile = setTutorialSeen(profile, true);
-      state.toast = { text: '新手指引完成！祝将军旗开得胜', timer: 2.4 };
+      state.toast = { text: '上手完成！祝将军旗开得胜', timer: 2.2 };
     }
-    const showCoach =
-      coachRes.activeStep !== null &&
-      selected === null &&
-      !lobby.isGuideOpen() &&
-      !codex.isOpen() &&
-      !merchant.isOpen() &&
-      !backpack.isOpen();
+    const showCoach = coachRes.activeStep !== null && selected === null && modalsClosed;
     coach.render(coachRes.activeStep, showCoach);
   } else {
     coach.render(null, false);
@@ -1166,6 +1231,7 @@ function updateHud(): void {
     } else if (state.winner) {
       cancelActiveDrag();
       clearActiveTool();
+      coach.clearStageIntro();
       showModalMainView();
       const win = state.winner === 'bottom';
       const reachedWave = Math.max(1, state.wave);
@@ -1173,6 +1239,7 @@ function updateHud(): void {
         matchSettled = true;
         lastSettlement = settleMatch(profile, {
           mapId: currentMap.id,
+          stage: currentStageDef.stage,
           won: win,
           wave: reachedWave,
           kills: state.stats.kills.bottom,
@@ -1184,48 +1251,67 @@ function updateHud(): void {
         profile = lastSettlement.profile;
         syncProfileUi();
       }
+      const postUnlocks = getMetaUnlocks(profile);
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.remove('hidden', 'win', 'lose');
       modalBadgeEl.classList.add(win ? 'win' : 'lose');
       modalBadgeEl.textContent = win ? '胜' : '败';
-      modalTitleEl.textContent = win ? '大捷！护住阿斗' : '阿斗失守';
-      modalSubEl.textContent = `战至第 ${reachedWave} 波`;
+      modalTitleEl.textContent = win
+        ? `第 ${currentStageDef.stage} 关大捷`
+        : '阿斗失守';
+      modalSubEl.textContent = win
+        ? `击败 ${currentStageDef.rivalName} · 战至第 ${reachedWave} 波`
+        : `第 ${currentStageDef.stage} 关 · 战至第 ${reachedWave} 波`;
       renderModalRecord(true);
       lobby.renderSettlement(lastSettlement);
       statKillsEl.textContent = String(state.stats.kills.bottom);
       statHeroesEl.textContent = String(state.stats.heroesFused.bottom);
       statBossesEl.textContent = String(state.stats.bossesSlain.bottom);
       modalStatsEl.classList.remove('hidden');
-      mapSelectorEl.classList.add('hidden');
       modalControlsHintEl.classList.add('hidden');
       resumeBtn.classList.add('hidden');
       recipesBtn.classList.add('hidden');
-      settlementMerchantBtn.classList.remove('hidden');
-      settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
-      settlementBackpackBtn.classList.remove('hidden');
-      settlementBackpackDotEl.classList.toggle('hidden', !canForgeOrUpgradeAnyWeapon(profile));
+      settlementMerchantBtn.classList.toggle('hidden', !postUnlocks.merchant);
+      settlementBackpackBtn.classList.toggle('hidden', !postUnlocks.backpack);
+      syncMetaDots();
       modalActionsEl.classList.add('is-settlement');
-      restartBtn.classList.add('primary');
-      restartBtn.textContent = '再来一局';
+      modalActionsEl.classList.toggle(
+        'has-two-meta',
+        postUnlocks.merchant && postUnlocks.backpack,
+      );
+
+      if (win && lastSettlement) {
+        nextStageBtn.textContent = `挑战第 ${lastSettlement.nextStage} 关`;
+        nextStageBtn.classList.remove('hidden');
+        restartBtn.classList.add('hidden');
+        restartBtn.classList.remove('primary');
+      } else {
+        nextStageBtn.classList.add('hidden');
+        restartBtn.classList.remove('hidden');
+        restartBtn.classList.add('primary');
+        restartBtn.textContent = '再战本关';
+      }
     } else if (state.paused && !lobby.isGuideOpen()) {
       cancelActiveDrag();
       clearActiveTool();
       showModalMainView();
       lobby.renderSettlement(null);
+      const unlocks = getMetaUnlocks(profile);
       overlayEl.classList.remove('hidden');
       modalBadgeEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
-      mapSelectorEl.classList.remove('hidden');
+      modalControlsHintEl.innerHTML = buildPauseControlsHint();
       modalControlsHintEl.classList.remove('hidden');
       modalTitleEl.textContent = '已暂停';
-      modalSubEl.textContent = `${state.mapName} · 第 ${Math.max(1, state.wave)} 波`;
+      modalSubEl.textContent = `第 ${state.stageNumber} 关 · ${state.mapName} · 第 ${Math.max(1, state.wave)} 波`;
       renderModalRecord(false);
       resumeBtn.classList.remove('hidden');
-      recipesBtn.classList.remove('hidden');
+      nextStageBtn.classList.add('hidden');
+      recipesBtn.classList.toggle('hidden', !unlocks.codex);
       settlementMerchantBtn.classList.add('hidden');
       settlementBackpackBtn.classList.add('hidden');
       modalActionsEl.classList.remove('is-settlement');
-      restartBtn.classList.remove('primary');
+      restartBtn.classList.remove('hidden', 'primary');
       restartBtn.textContent = '重新开始';
     } else {
       showModalMainView();
@@ -1233,6 +1319,7 @@ function updateHud(): void {
       overlayEl.classList.add('hidden');
       modalRecordEl.classList.add('hidden');
       modalStatsEl.classList.add('hidden');
+      nextStageBtn.classList.add('hidden');
       settlementMerchantBtn.classList.add('hidden');
       settlementBackpackBtn.classList.add('hidden');
       modalActionsEl.classList.remove('is-settlement');
@@ -1416,41 +1503,6 @@ function initRecipesCompendium(): void {
   }
 }
 
-function syncMapSelector(): void {
-  const buttons = mapSelectorPillsEl.querySelectorAll<HTMLButtonElement>('.map-pill');
-  buttons.forEach((btn) => {
-    const isActive = btn.dataset.mapId === currentMap.id;
-    btn.classList.toggle('active', isActive);
-    btn.setAttribute('aria-checked', String(isActive));
-  });
-}
-
-function initMapSelector(): void {
-  mapSelectorPillsEl.innerHTML = '';
-  for (const map of ALL_MAPS) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'map-pill';
-    btn.dataset.mapId = map.id;
-    btn.setAttribute('role', 'radio');
-    btn.textContent = map.name;
-    btn.addEventListener('click', () => {
-      sfx.unlock();
-      if (currentMap.id === map.id) {
-        sfx.playUiClick(false);
-        return;
-      }
-      currentMap = map;
-      profile = setSelectedMap(profile, map.id);
-      syncMapSelector();
-      lobby.sync(profile);
-      resetGame();
-    });
-    mapSelectorPillsEl.appendChild(btn);
-  }
-  syncMapSelector();
-}
-
 function syncLiveCodexDiscoveries(): void {
   const heroes = state.stats.fusedHeroNames;
   const bosses = state.stats.encounteredBossNames;
@@ -1466,6 +1518,7 @@ function enterLobby(): void {
   sfx.unlock();
   sfx.playUiClick(false);
   helpPausedMatch = false;
+  coach.clearStageIntro();
   syncLiveCodexDiscoveries();
   cancelActiveDrag();
   clearActiveTool();
@@ -1486,6 +1539,9 @@ function startBattleFromLobby(): void {
   lobby.hide();
   appMode = 'battle';
   resetGame(true);
+  if (isStageMechanicNew(profile, currentStageDef.stage) && currentStageDef.introTip) {
+    coach.showStageIntro(currentStageDef.introTip);
+  }
   updateHud();
 }
 
@@ -1503,13 +1559,24 @@ const coach = createCoachController({
 
 function syncProfileUi(): void {
   lobby.sync(profile);
-  desktopSidebars.sync(profile);
+  desktopSidebars.sync(profile, currentStageDef);
   syncMetaDots();
 }
 
 function syncMetaDots(): void {
-  settlementMerchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
-  settlementBackpackDotEl.classList.toggle('hidden', !canForgeOrUpgradeAnyWeapon(profile));
+  const unlocks = getMetaUnlocks(profile);
+  const merchantNew = unlocks.merchant && hasUnseenUnlock(profile, 'merchant');
+  const backpackNew = unlocks.backpack && hasUnseenUnlock(profile, 'backpack');
+  settlementMerchantNewEl.classList.toggle('hidden', !merchantNew);
+  settlementMerchantDotEl.classList.toggle(
+    'hidden',
+    !unlocks.merchant || merchantNew || !canAffordAnyUnownedRelic(profile),
+  );
+  settlementBackpackNewEl.classList.toggle('hidden', !backpackNew);
+  settlementBackpackDotEl.classList.toggle(
+    'hidden',
+    !unlocks.backpack || backpackNew || !canForgeOrUpgradeAnyWeapon(profile),
+  );
 }
 
 const merchant = createMerchantController({
@@ -1570,6 +1637,8 @@ const backpack = createBackpackController({
       sfx.playInvalid();
       if (res.reason === 'insufficient_gold') {
         backpack.showNotice('金币不足，征战破敌积攒军饷！', true);
+      } else if (res.reason === 'insufficient_iron') {
+        backpack.showNotice('精铁不足，闯关挑战即可掉落精铁！', true);
       } else {
         backpack.showNotice('无法锻造该武器', true);
       }
@@ -1596,6 +1665,8 @@ const backpack = createBackpackController({
       sfx.playInvalid();
       if (res.reason === 'insufficient_gold') {
         backpack.showNotice('金币不足，无法强化！', true);
+      } else if (res.reason === 'insufficient_iron') {
+        backpack.showNotice('精铁不足，闯关挑战即可掉落精铁！', true);
       } else if (res.reason === 'max_level') {
         backpack.showNotice('该神兵已达满阶 Lv.5', true);
       }
@@ -1649,16 +1720,16 @@ const codex = createCodexController({
 });
 
 const lobby = createLobbyController({
-  onSelectMap(map) {
+  onSelectStage(stage) {
     sfx.unlock();
-    if (currentMap.id === map.id) {
+    if (profile.selectedStage === stage) {
       sfx.playUiClick(false);
       return;
     }
     sfx.playUiClick(true);
-    currentMap = map;
-    profile = setSelectedMap(profile, map.id);
-    syncMapSelector();
+    profile = setSelectedStage(profile, stage);
+    currentStageDef = getStageDef(profile.selectedStage);
+    currentMap = getMapById(currentStageDef.mapId);
     syncProfileUi();
     resetGame(true);
   },
@@ -1668,16 +1739,28 @@ const lobby = createLobbyController({
   onOpenMerchant() {
     sfx.unlock();
     sfx.playUiClick(true);
+    if (hasUnseenUnlock(profile, 'merchant')) {
+      profile = markUnlockSeen(profile, 'merchant');
+      syncProfileUi();
+    }
     merchant.open(profile);
   },
   onOpenBackpack() {
     sfx.unlock();
     sfx.playUiClick(true);
+    if (hasUnseenUnlock(profile, 'backpack')) {
+      profile = markUnlockSeen(profile, 'backpack');
+      syncProfileUi();
+    }
     backpack.open(profile);
   },
   onOpenRecipes() {
     sfx.unlock();
     sfx.playUiClick(true);
+    if (hasUnseenUnlock(profile, 'codex')) {
+      profile = markUnlockSeen(profile, 'codex');
+      syncProfileUi();
+    }
     syncLiveCodexDiscoveries();
     codex.open(profile, 'heroes');
   },
@@ -1712,19 +1795,26 @@ function resetGame(silent = false): void {
   }
   cancelActiveDrag();
   clearActiveTool();
+  coach.clearStageIntro();
   lastBenchTap = null;
   matchSettled = false;
   lastSettlement = null;
   helpPausedMatch = false;
   coachProgress = createCoachProgress(profile.tutorialSeen);
   const prevSpeed = state.speedMult;
-  activeMatchRelics = [...profile.equippedRelics];
+  currentStageDef = getStageDef(profile.selectedStage);
+  currentMap = getMapById(currentStageDef.mapId);
+  const unlocks = getMetaUnlocks(profile);
+  activeMatchRelics = unlocks.merchant ? [...profile.equippedRelics] : [];
   state = createGameState(currentMap, {
     playerRelics: activeMatchRelics,
-    heroWeapons: buildMatchHeroWeapons(profile),
+    heroWeapons: unlocks.backpack ? buildMatchHeroWeapons(profile) : {},
+    enabledFeatures: currentStageDef.features,
+    stageConfig: stageToMatchConfig(currentStageDef),
   });
   setSpeedMult(state, prevSpeed);
-  renderActiveRelicsStrip(activeMatchRelics);
+  syncFeatureVisibility();
+  desktopSidebars.sync(profile, currentStageDef);
   selected = null;
   lastPlayerBuns = state.sides.bottom.buns;
   lastCouldAffordRecruit = state.sides.bottom.buns >= getRecruitCost(state.sides.bottom);
@@ -2180,6 +2270,10 @@ resumeBtn.addEventListener('click', () => {
 recipesBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(true);
+  if (hasUnseenUnlock(profile, 'codex')) {
+    profile = markUnlockSeen(profile, 'codex');
+    syncProfileUi();
+  }
   syncLiveCodexDiscoveries();
   codex.open(profile, 'heroes');
 });
@@ -2196,15 +2290,29 @@ recipesBackBtn.addEventListener('click', () => {
   showModalMainView();
 });
 
+nextStageBtn.addEventListener('click', () => {
+  const targetStage = lastSettlement?.nextStage ?? profile.selectedStage;
+  profile = setSelectedStage(profile, targetStage);
+  startBattleFromLobby();
+});
+
 settlementMerchantBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(true);
+  if (hasUnseenUnlock(profile, 'merchant')) {
+    profile = markUnlockSeen(profile, 'merchant');
+    syncProfileUi();
+  }
   merchant.open(profile);
 });
 
 settlementBackpackBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(true);
+  if (hasUnseenUnlock(profile, 'backpack')) {
+    profile = markUnlockSeen(profile, 'backpack');
+    syncProfileUi();
+  }
   backpack.open(profile);
 });
 
@@ -2212,6 +2320,9 @@ restartBtn.addEventListener('click', () => {
   appMode = 'battle';
   lobby.hide();
   resetGame();
+  if (isStageMechanicNew(profile, currentStageDef.stage) && currentStageDef.introTip) {
+    coach.showStageIntro(currentStageDef.introTip);
+  }
 });
 
 lobbyReturnBtn.addEventListener('click', () => {
@@ -2316,9 +2427,8 @@ window.addEventListener('resize', () => {
   syncLayoutDom();
 });
 
-initMapSelector();
 initRecipesCompendium();
-renderActiveRelicsStrip(activeMatchRelics);
+syncFeatureVisibility();
 syncProfileUi();
 lobby.show();
 syncUtilityButtons();

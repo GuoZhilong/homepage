@@ -22,12 +22,18 @@ export interface BoardLayout {
   headerHeight: number;
 }
 
-export function computeLayout(width: number, height: number): BoardLayout {
+export function computeLayout(
+  width: number,
+  height: number,
+  showTacticalBar = true,
+): BoardLayout {
   // Full-width edge-to-edge 8×10 board matching original 9:16 mobile layout
   const padX = Math.max(1, Math.min(2, Math.floor(width * 0.004)));
   const compact = height <= 700 || width <= 390;
   const minHeader = Math.round(Math.max(58, Math.min(68, height * 0.088)));
-  const minFooter = Math.round(Math.max(168, height * 0.262));
+  const minFooter = showTacticalBar
+    ? Math.round(Math.max(168, height * 0.262))
+    : Math.round(Math.max(122, height * 0.195));
 
   const availW = width - padX * 2;
   const availH = height - minHeader - minFooter;
@@ -37,17 +43,17 @@ export function computeLayout(width: number, height: number): BoardLayout {
   const boardH = cellSize * BOARD_ROWS;
   const boardX = Math.floor((width - boardW) / 2);
   const extraH = Math.max(0, availH - boardH);
-  const boardY = Math.floor(minHeader + extraH * 0.35);
+  const boardY = Math.floor(minHeader + extraH * (showTacticalBar ? 0.35 : 0.42));
 
-  // Bottom grass strip holds 营 hut + 5 large square slots + 笔/征兵/神兵 row + tactical tray
+  // Bottom grass strip holds 营 hut + 5 large square slots + 笔/征兵/神兵 row (+ optional tactical tray)
   const benchGap = Math.max(7, Math.round(cellSize * 0.16));
   const benchY = boardY + boardH + benchGap;
 
   // Match original proportions: 营 hut flush-left, 5 large square slots (~1.12× cellSize),
-  // leaving room cleanly below for both 笔/征兵/神兵 and the 38×38px tactical tray
+  // leaving room cleanly below for 征兵 (and flanking tools / tactical tray when unlocked)
   const maxSlotByW = Math.floor((boardW - 10) / (BENCH_SIZE + 1.05));
   const remainingH = height - benchY;
-  const maxSlotByH = Math.floor(remainingH * 0.31);
+  const maxSlotByH = Math.floor(remainingH * (showTacticalBar ? 0.31 : 0.42));
   const benchSlotSize = Math.max(
     36,
     Math.min(Math.round(cellSize * 1.12), maxSlotByW, maxSlotByH),
@@ -75,9 +81,14 @@ export function computeLayout(width: number, height: number): BoardLayout {
     });
   }
 
-  const recruitGap = Math.max(compact ? 7 : 8, Math.round(cellSize * 0.17));
-  const recruitTopY = benchY + benchSlotSize + recruitGap;
   const recruitRowH = compact ? 52 : 58;
+  const recruitGap = showTacticalBar
+    ? Math.max(compact ? 7 : 8, Math.round(cellSize * 0.17))
+    : Math.max(
+        compact ? 8 : 10,
+        Math.round((height - (benchY + benchSlotSize) - recruitRowH) * 0.45),
+      );
+  const recruitTopY = Math.min(height - recruitRowH - 6, benchY + benchSlotSize + recruitGap);
   const tacticalGap = compact ? 7 : 8;
   const tacHeight = compact ? 38 : 44;
   const tacticalTopY = Math.min(height - tacHeight, recruitTopY + recruitRowH + tacticalGap);

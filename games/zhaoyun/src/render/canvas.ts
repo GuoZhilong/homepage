@@ -134,6 +134,8 @@ export class GameRenderer {
   private bgW = 0;
   private bgH = 0;
   private bgMapId = MAP_HULAOGUAN.id;
+  private showTacticalBar = true;
+  private bgShowTacticalBar = true;
   public layout: BoardLayout;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -141,8 +143,14 @@ export class GameRenderer {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D unavailable');
     this.ctx = ctx;
-    this.layout = computeLayout(360, 640);
+    this.layout = computeLayout(360, 640, this.showTacticalBar);
     this.resize();
+  }
+
+  public setShowTacticalBar(show: boolean): BoardLayout {
+    if (this.showTacticalBar === show) return this.layout;
+    this.showTacticalBar = show;
+    return this.resize();
   }
 
   public resize(): BoardLayout {
@@ -153,10 +161,15 @@ export class GameRenderer {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.layout = computeLayout(w, h);
-    if (this.bgW !== w || this.bgH !== h) {
+    this.layout = computeLayout(w, h, this.showTacticalBar);
+    if (
+      this.bgW !== w ||
+      this.bgH !== h ||
+      this.bgShowTacticalBar !== this.showTacticalBar
+    ) {
       this.bgW = w;
       this.bgH = h;
+      this.bgShowTacticalBar = this.showTacticalBar;
       this.bgCache = this.buildBgCache(w, h, this.bgMapId);
     }
     return this.layout;

@@ -1,24 +1,19 @@
-import { ALL_MAPS, type MapDef } from '../core/maps';
 import {
   canAffordAnyUnownedRelic,
   canForgeOrUpgradeAnyWeapon,
-  getCodexProgress,
+  getMaxUnlockedStage,
+  getMetaUnlocks,
   getRankProgress,
   getRelicById,
-  MAX_EQUIPPED_RELICS,
-  WEAPON_CATALOG,
+  getStageDef,
+  hasUnseenUnlock,
   type MatchSettlement,
   type PlayerProfile,
+  type StageDef,
 } from '../meta/index';
 
-const MAP_TERRAIN_HINTS: Record<string, string> = {
-  hulaoguan: '经典三面凸格 · 易守易攻',
-  changbanpo: '长坂深谷孤岛 · 中心狙击',
-  chibi: '双半岛伏击弯道 · 两侧围剿',
-};
-
 export interface LobbyCallbacks {
-  onSelectMap: (map: MapDef) => void;
+  onSelectStage: (stage: number) => void;
   onStartBattle: () => void;
   onOpenMerchant: () => void;
   onOpenBackpack: () => void;
@@ -40,46 +35,78 @@ export interface LobbyController {
   renderSettlement(settlement: MatchSettlement | null): void;
 }
 
+function getRivalTempoLabel(stageDef: StageDef): string {
+  if (stageDef.aiThinkInterval >= 2.1) return '缓步试阵';
+  if (stageDef.aiThinkInterval >= 1.6) return '稳步压进';
+  if (stageDef.aiThinkInterval >= 1.25) return '步步紧逼';
+  if (stageDef.aiThinkInterval >= 1.0) return '铁骑突进';
+  if (stageDef.aiThinkInterval >= 0.85) return '猛攻破阵';
+  return '无双疾袭';
+}
+
 export function createLobbyController(callbacks: LobbyCallbacks): LobbyController {
   const lobbyEl = document.getElementById('lobby-screen') as HTMLElement;
   const rankTitleEl = document.getElementById('lobby-rank-title') as HTMLElement;
   const rankSealEl = document.getElementById('lobby-rank-seal') as HTMLElement;
-  const rankBarEl = document.getElementById('lobby-rank-bar') as HTMLElement;
-  const rankTextEl = document.getElementById('lobby-rank-text') as HTMLElement;
   const goldEl = document.getElementById('lobby-gold') as HTMLElement;
-  const winsEl = document.getElementById('lobby-wins') as HTMLElement;
-  const mapCardsEl = document.getElementById('lobby-map-cards') as HTMLElement;
-  const relicCountEl = document.getElementById('lobby-relic-count') as HTMLElement;
-  const relicSlotsEl = document.getElementById('lobby-relic-slots') as HTMLElement;
-  const playBtn = document.getElementById('lobby-play-btn') as HTMLButtonElement;
-  const merchantBtn = document.getElementById('lobby-merchant-btn') as HTMLButtonElement;
-  const merchantDotEl = document.getElementById('lobby-merchant-dot') as HTMLElement;
-  const backpackBtn = document.getElementById('lobby-backpack-btn') as HTMLButtonElement;
-  const backpackCountEl = document.getElementById('lobby-backpack-count') as HTMLElement;
-  const backpackDotEl = document.getElementById('lobby-backpack-dot') as HTMLElement;
-  const guideBtn = document.getElementById('lobby-guide-btn') as HTMLButtonElement;
-  const recipesBtn = document.getElementById('lobby-recipes-btn') as HTMLButtonElement;
-  const codexCountEl = document.getElementById('lobby-codex-count') as HTMLElement;
+  const ironEl = document.getElementById('lobby-iron') as HTMLElement;
 
+  const stagePrevBtn = document.getElementById('lobby-stage-prev') as HTMLButtonElement;
+  const stageNextBtn = document.getElementById('lobby-stage-next') as HTMLButtonElement;
+  const stageTitleEl = document.getElementById('lobby-stage-title') as HTMLElement;
+  const stageDiffEl = document.getElementById('lobby-stage-diff') as HTMLElement;
+  const stageClearedEl = document.getElementById('lobby-stage-cleared') as HTMLElement;
+  const stageRivalEl = document.getElementById('lobby-stage-rival') as HTMLElement;
+  const stageRivalTagEl = document.getElementById('lobby-stage-rival-tag') as HTMLElement;
+  const stageDropsEl = document.getElementById('lobby-stage-drops') as HTMLElement;
+  const stageUnlockRowEl = document.getElementById('lobby-stage-unlock-row') as HTMLElement;
+  const stageUnlockTextEl = document.getElementById('lobby-stage-unlock-text') as HTMLElement;
+
+  const relicInlineBtn = document.getElementById('lobby-relic-inline') as HTMLButtonElement;
+  const relicInlineChipsEl = document.getElementById('lobby-relic-inline-chips') as HTMLElement;
+
+  const playBtn = document.getElementById('lobby-play-btn') as HTMLButtonElement;
+  const playTitleEl = document.getElementById('lobby-play-title') as HTMLElement;
+
+  const merchantBtn = document.getElementById('lobby-merchant-btn') as HTMLButtonElement;
+  const merchantNewEl = document.getElementById('lobby-merchant-new') as HTMLElement;
+  const merchantDotEl = document.getElementById('lobby-merchant-dot') as HTMLElement;
+
+  const backpackBtn = document.getElementById('lobby-backpack-btn') as HTMLButtonElement;
+  const backpackNewEl = document.getElementById('lobby-backpack-new') as HTMLElement;
+  const backpackDotEl = document.getElementById('lobby-backpack-dot') as HTMLElement;
+
+  const recipesBtn = document.getElementById('lobby-recipes-btn') as HTMLButtonElement;
+  const codexNewEl = document.getElementById('lobby-codex-new') as HTMLElement;
+
+  const guideBtn = document.getElementById('lobby-guide-btn') as HTMLButtonElement;
   const guideModalEl = document.getElementById('guide-modal') as HTMLElement;
   const guideCloseBtn = document.getElementById('guide-close-btn') as HTMLButtonElement;
   const guideOkBtn = document.getElementById('guide-ok-btn') as HTMLButtonElement;
   const guideReplayCoachBtn = document.getElementById('guide-replay-coach-btn') as HTMLButtonElement;
   const guideToastEl = document.getElementById('guide-toast') as HTMLElement;
+  const guideCardTacticsEl = document.getElementById('guide-card-tactics') as HTMLElement;
+  const guideCardProgEl = document.getElementById('guide-card-progression') as HTMLElement;
 
   const settlementEl = document.getElementById('modal-settlement') as HTMLElement;
   const settlementRankUpEl = document.getElementById('settlement-rankup') as HTMLElement;
   const settlementGoldEl = document.getElementById('settlement-gold') as HTMLElement;
   const settlementGoldBonusEl = document.getElementById('settlement-gold-bonus') as HTMLElement;
+  const settlementIronEl = document.getElementById('settlement-iron') as HTMLElement;
+  const settlementIronBonusEl = document.getElementById('settlement-iron-bonus') as HTMLElement;
   const settlementMeritEl = document.getElementById('settlement-merit') as HTMLElement;
   const settlementLootEl = document.getElementById('settlement-loot') as HTMLElement;
   const settlementLootTextEl = document.getElementById('settlement-loot-text') as HTMLElement;
+  const settlementUnlocksEl = document.getElementById('settlement-unlocks') as HTMLElement;
+  const settlementUnlocksListEl = document.getElementById('settlement-unlocks-list') as HTMLElement;
   const settlementRankBadgeEl = document.getElementById('settlement-rank-badge') as HTMLElement;
   const settlementRankFillEl = document.getElementById('settlement-rank-fill') as HTMLElement;
   const settlementRankTextEl = document.getElementById('settlement-rank-text') as HTMLElement;
 
   let guideOpen = false;
   let guideToastTimer: number | null = null;
+  let currentSelectedStage = 1;
+  let currentMaxStage = 1;
 
   function clearGuideNotice(): void {
     if (guideToastTimer !== null) {
@@ -112,6 +139,22 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     guideModalEl.classList.add('hidden');
     callbacks.onCloseGuide();
   }
+
+  stagePrevBtn.addEventListener('click', () => {
+    if (currentSelectedStage > 1) {
+      callbacks.onSelectStage(currentSelectedStage - 1);
+    }
+  });
+
+  stageNextBtn.addEventListener('click', () => {
+    if (currentSelectedStage < currentMaxStage) {
+      callbacks.onSelectStage(currentSelectedStage + 1);
+    }
+  });
+
+  relicInlineBtn.addEventListener('click', () => {
+    callbacks.onOpenMerchant();
+  });
 
   playBtn.addEventListener('click', () => {
     callbacks.onStartBattle();
@@ -147,116 +190,97 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     const rp = getRankProgress(profile.merit);
     rankTitleEl.textContent = rp.current.title;
     rankSealEl.style.background = rp.current.sealColor;
-    rankBarEl.style.width = `${Math.max(0, Math.min(100, rp.ratio * 100)).toFixed(1)}%`;
-    rankTextEl.textContent = rp.next
-      ? `${rp.meritInTier}/${rp.meritNeeded} 功勋 → ${rp.next.title}`
-      : `${profile.merit} 功勋 · 巅峰`;
 
     goldEl.textContent = String(profile.gold);
-    winsEl.textContent = `${profile.totalWins}胜`;
+    ironEl.textContent = String(profile.iron);
 
-    mapCardsEl.innerHTML = '';
-    for (const map of ALL_MAPS) {
-      const rec = profile.mapRecords[map.id];
-      const active = profile.selectedMapId === map.id;
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = `lobby-map-card${active ? ' active' : ''}`;
-      card.dataset.mapId = map.id;
-      card.setAttribute('role', 'radio');
-      card.setAttribute('aria-checked', String(active));
+    const maxStage = getMaxUnlockedStage(profile);
+    const activeStage = Math.max(1, Math.min(maxStage, profile.selectedStage));
+    currentSelectedStage = activeStage;
+    currentMaxStage = maxStage;
 
-      const left = document.createElement('div');
-      left.className = 'lobby-map-main';
+    const stageDef = getStageDef(activeStage);
+    const isCleared = activeStage <= profile.highestClearedStage;
+    const unlocks = getMetaUnlocks(profile);
 
-      const nameRow = document.createElement('div');
-      nameRow.className = 'lobby-map-name-row';
+    // Stage Card
+    stageTitleEl.textContent = stageDef.title;
+    stageDiffEl.textContent = stageDef.difficultyTag;
+    stageDiffEl.dataset.stage = String(Math.min(6, activeStage));
+    stageClearedEl.classList.toggle('hidden', !isCleared);
 
-      const nameEl = document.createElement('span');
-      nameEl.className = 'lobby-map-name';
-      nameEl.textContent = map.name;
-      nameRow.appendChild(nameEl);
+    const showNavArrows = maxStage > 1;
+    stagePrevBtn.classList.toggle('hidden', !showNavArrows);
+    stageNextBtn.classList.toggle('hidden', !showNavArrows);
+    stagePrevBtn.disabled = activeStage <= 1;
+    stageNextBtn.disabled = activeStage >= maxStage;
 
-      if (active) {
-        const seal = document.createElement('span');
-        seal.className = 'lobby-map-seal';
-        seal.textContent = '出征';
-        nameRow.appendChild(seal);
-      }
+    stageRivalEl.textContent = stageDef.rivalName;
+    stageRivalTagEl.textContent = `${stageDef.aiHearts}心 · ${getRivalTempoLabel(stageDef)}`;
 
-      const hintEl = document.createElement('div');
-      hintEl.className = 'lobby-map-hint';
-      hintEl.textContent = MAP_TERRAIN_HINTS[map.id] ?? '经典对称战场';
+    const ironDropTotal = isCleared
+      ? stageDef.baseIronDrop
+      : stageDef.baseIronDrop + stageDef.firstClearIronBonus;
+    const dropParts = [`金币 ${stageDef.baseGoldDrop}+`, `精铁 +${ironDropTotal}`];
+    if (stageDef.canDropWeapon) {
+      dropParts.push('武器蓝图');
+    }
+    stageDropsEl.textContent = dropParts.join(' · ');
 
-      left.append(nameRow, hintEl);
-
-      const right = document.createElement('div');
-      right.className = 'lobby-map-rec';
-      if (rec && rec.bestWave > 0) {
-        const waveSpan = document.createElement('span');
-        waveSpan.className = 'lobby-map-wave';
-        waveSpan.textContent = `最高 第${rec.bestWave}波`;
-        const winSpan = document.createElement('span');
-        winSpan.className = 'lobby-map-wins';
-        winSpan.textContent = `${rec.wins}胜`;
-        right.append(waveSpan, winSpan);
-      } else {
-        const fresh = document.createElement('span');
-        fresh.className = 'lobby-map-fresh';
-        fresh.textContent = '尚未出征';
-        right.appendChild(fresh);
-      }
-
-      card.append(left, right);
-      card.addEventListener('click', () => {
-        callbacks.onSelectMap(map);
-      });
-      mapCardsEl.appendChild(card);
+    if (!isCleared && stageDef.unlockPreviewText) {
+      stageUnlockTextEl.textContent = stageDef.unlockPreviewText;
+      stageUnlockRowEl.classList.remove('hidden');
+    } else {
+      stageUnlockRowEl.classList.add('hidden');
     }
 
-    // Active Relics 3-slot loadout bar (随身宝物 X/3)
-    relicCountEl.textContent = `${profile.equippedRelics.length}/${MAX_EQUIPPED_RELICS}`;
-    relicSlotsEl.innerHTML = '';
-    for (let i = 0; i < MAX_EQUIPPED_RELICS; i++) {
-      const relicId = profile.equippedRelics[i];
-      const relic = relicId ? getRelicById(relicId) : undefined;
-      const slot = document.createElement('button');
-      slot.type = 'button';
-      slot.className = relic ? `lobby-relic-slot filled rarity-${relic.rarity}` : 'lobby-relic-slot empty';
-      slot.setAttribute('aria-label', relic ? `已装备 ${relic.name}，点击前往神秘商人` : '空宝物槽，点击前往神秘商人');
-
-      if (relic) {
-        const seal = document.createElement('span');
-        seal.className = `lobby-relic-glyph rarity-${relic.rarity}`;
-        seal.style.borderColor = relic.accent;
-        seal.textContent = relic.glyph;
-
-        const name = document.createElement('span');
-        name.className = 'lobby-relic-name';
-        name.textContent = relic.name;
-
-        slot.append(seal, name);
-      } else {
-        const emptyLabel = document.createElement('span');
-        emptyLabel.className = 'lobby-relic-empty-text';
-        emptyLabel.textContent = '+ 宝物';
-        slot.appendChild(emptyLabel);
+    // Compact 1-line inline relic badge (ONLY when merchant unlocked AND at least 1 relic equipped)
+    if (unlocks.merchant && profile.equippedRelics.length > 0) {
+      relicInlineChipsEl.innerHTML = '';
+      for (const relicId of profile.equippedRelics) {
+        const relic = getRelicById(relicId);
+        if (!relic) continue;
+        const chip = document.createElement('span');
+        chip.className = `inline-relic-seal rarity-${relic.rarity}`;
+        chip.style.borderColor = relic.accent;
+        chip.title = `${relic.name}：${relic.shortEffect}`;
+        chip.textContent = relic.glyph;
+        relicInlineChipsEl.appendChild(chip);
       }
-
-      slot.addEventListener('click', () => {
-        callbacks.onOpenMerchant();
-      });
-      relicSlotsEl.appendChild(slot);
+      relicInlineBtn.classList.remove('hidden');
+    } else {
+      relicInlineBtn.classList.add('hidden');
     }
 
-    merchantDotEl.classList.toggle('hidden', !canAffordAnyUnownedRelic(profile));
+    // Primary CTA
+    playTitleEl.textContent = isCleared
+      ? `再战 · 第 ${activeStage} 关`
+      : `出征 · 第 ${activeStage} 关`;
 
-    const ownedWeapons = WEAPON_CATALOG.filter((w) => (profile.weaponInventory[w.id] ?? 0) >= 1).length;
-    backpackCountEl.textContent = `${ownedWeapons}/${WEAPON_CATALOG.length}`;
-    backpackDotEl.classList.toggle('hidden', !canForgeOrUpgradeAnyWeapon(profile));
+    // Bottom Dock: strictly hide ALL locked meta buttons!
+    const merchantNew = unlocks.merchant && hasUnseenUnlock(profile, 'merchant');
+    merchantBtn.classList.toggle('hidden', !unlocks.merchant);
+    merchantNewEl.classList.toggle('hidden', !merchantNew);
+    merchantDotEl.classList.toggle(
+      'hidden',
+      !unlocks.merchant || merchantNew || !canAffordAnyUnownedRelic(profile),
+    );
 
-    const codexProgress = getCodexProgress(profile);
-    codexCountEl.textContent = `${codexProgress.heroesDiscovered}/${codexProgress.heroesTotal}`;
+    const backpackNew = unlocks.backpack && hasUnseenUnlock(profile, 'backpack');
+    backpackBtn.classList.toggle('hidden', !unlocks.backpack);
+    backpackNewEl.classList.toggle('hidden', !backpackNew);
+    backpackDotEl.classList.toggle(
+      'hidden',
+      !unlocks.backpack || backpackNew || !canForgeOrUpgradeAnyWeapon(profile),
+    );
+
+    const codexNew = unlocks.codex && hasUnseenUnlock(profile, 'codex');
+    recipesBtn.classList.toggle('hidden', !unlocks.codex);
+    codexNewEl.classList.toggle('hidden', !codexNew);
+
+    // Guide modal progressive clarity
+    guideCardTacticsEl.classList.toggle('hidden', !unlocks.merchant);
+    guideCardProgEl.classList.toggle('hidden', unlocks.merchant);
   }
 
   function renderSettlement(settlement: MatchSettlement | null): void {
@@ -267,11 +291,20 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
 
     settlementGoldEl.textContent = `+${settlement.goldEarned}`;
     if (settlement.relicGoldBonus && settlement.relicGoldBonus > 0) {
-      settlementGoldBonusEl.textContent = `(含摸金+${settlement.relicGoldBonus})`;
+      settlementGoldBonusEl.textContent = `(摸金+${settlement.relicGoldBonus})`;
       settlementGoldBonusEl.classList.remove('hidden');
     } else {
       settlementGoldBonusEl.classList.add('hidden');
     }
+
+    settlementIronEl.textContent = `+${settlement.ironEarned}`;
+    if (settlement.firstClearIronBonus > 0) {
+      settlementIronBonusEl.textContent = `(首通+${settlement.firstClearIronBonus})`;
+      settlementIronBonusEl.classList.remove('hidden');
+    } else {
+      settlementIronBonusEl.classList.add('hidden');
+    }
+
     settlementMeritEl.textContent = `+${settlement.meritEarned}`;
     settlementRankUpEl.classList.toggle('hidden', !settlement.rankUp);
 
@@ -284,6 +317,28 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
       settlementLootEl.classList.remove('hidden');
     } else {
       settlementLootEl.classList.add('hidden');
+    }
+
+    if (settlement.newlyUnlocked.length > 0) {
+      settlementUnlocksListEl.innerHTML = '';
+      for (const u of settlement.newlyUnlocked) {
+        const row = document.createElement('div');
+        row.className = `settlement-unlock-item cat-${u.category}`;
+
+        const label = document.createElement('span');
+        label.className = 'settlement-unlock-label';
+        label.textContent = u.label;
+
+        const desc = document.createElement('span');
+        desc.className = 'settlement-unlock-desc';
+        desc.textContent = u.desc;
+
+        row.append(label, desc);
+        settlementUnlocksListEl.appendChild(row);
+      }
+      settlementUnlocksEl.classList.remove('hidden');
+    } else {
+      settlementUnlocksEl.classList.add('hidden');
     }
 
     const rp = getRankProgress(settlement.profile.merit);

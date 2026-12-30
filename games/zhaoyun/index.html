@@ -13,23 +13,15 @@
         <span class="scroll-seal" aria-hidden="true">阵</span>
         <h2 class="scroll-title">阵法捷径</h2>
       </div>
-      <div class="scroll-sub">赵云与阿斗 · 键位与宝物</div>
+      <div id="desktop-left-sub" class="scroll-sub">第 1 关 · 键位速查</div>
     </div>
 
     <div class="scroll-section">
       <div class="scroll-section-label">快捷操控</div>
-      <div class="scroll-hotkey-list">
-        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">空格</kbd><span>征兵刷新营帐</span></div>
-        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">双击</kbd><span>营帐快派 / 自动合并</span></div>
-        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">Q</kbd><span>改字笔（改字 / 改农）</span></div>
-        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">E</kbd><span>神兵符（直升1级）</span></div>
-        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">1-4</kbd><span>练兵 / 金铲 / 陷阱 / 擂台</span></div>
-        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">F</kbd><span>切换 1× / 2× 倍速</span></div>
-        <div class="scroll-hotkey-row"><kbd class="scroll-kbd">P / M</kbd><span>暂停战局 / 音效开关</span></div>
-      </div>
+      <div id="desktop-hotkey-list" class="scroll-hotkey-list"></div>
     </div>
 
-    <div class="scroll-section scroll-relics-section">
+    <div id="desktop-relics-section" class="scroll-section scroll-relics-section hidden">
       <div class="scroll-section-label">当前随身宝物</div>
       <div id="desktop-relics-list" class="scroll-relics-list"></div>
     </div>
@@ -98,11 +90,17 @@
 
     <div id="opponent-notice" class="opponent-notice hidden" role="status" aria-live="polite"></div>
 
+    <div id="stage-intro-banner" class="stage-intro-banner hidden" role="status" aria-live="polite">
+      <span class="stage-intro-seal">新</span>
+      <span id="stage-intro-text" class="stage-intro-text"></span>
+      <button id="stage-intro-close" class="stage-intro-close" type="button" aria-label="关闭提示">×</button>
+    </div>
+
     <div id="coach-banner" class="coach-banner hidden" role="status" aria-live="polite">
       <div class="coach-card">
         <div class="coach-head">
-          <span id="coach-step-badge" class="coach-step-badge">1/4</span>
-          <span id="coach-title" class="coach-title">第一步 · 征兵备战</span>
+          <span id="coach-step-badge" class="coach-step-badge">1/2</span>
+          <span id="coach-title" class="coach-title">点「征兵」招兵买马</span>
           <button id="coach-dismiss-btn" class="coach-dismiss-btn" type="button">跳过</button>
         </div>
         <div id="coach-body" class="coach-body"></div>
@@ -338,70 +336,108 @@
 
     <section id="lobby-screen" class="lobby-screen" aria-label="出征大厅">
       <div class="lobby-scroll">
-        <div class="lobby-header">
+        <div class="lobby-topbar" aria-label="将领资历与军资">
+          <div class="lobby-rank-pill">
+            <span id="lobby-rank-seal" class="lobby-rank-seal">官</span>
+            <span id="lobby-rank-title" class="lobby-rank-title">新兵</span>
+          </div>
+          <div class="lobby-res-pills">
+            <div class="lobby-stat-chip gold" aria-label="金币">
+              <span class="coin-dot sm" aria-hidden="true">金</span>
+              <span id="lobby-gold">80</span>
+            </div>
+            <div class="lobby-stat-chip iron" aria-label="精铁">
+              <span class="iron-dot sm" aria-hidden="true">铁</span>
+              <span id="lobby-iron">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-hero-head">
           <div class="lobby-title-row">
             <h1 class="lobby-title">赵云与阿斗</h1>
             <span class="lobby-seal" aria-hidden="true">字战三国</span>
           </div>
-          <p class="lobby-subtitle">组字合将 · 护卫阿斗 · 智斗强敌</p>
         </div>
 
-        <div class="lobby-status-bar" aria-label="将领资历">
-          <div class="lobby-rank-block">
-            <div class="lobby-rank-top">
-              <span id="lobby-rank-seal" class="lobby-rank-seal">官</span>
-              <span id="lobby-rank-title" class="lobby-rank-title">新兵</span>
+        <div class="lobby-stage-wrap">
+          <div id="lobby-stage-card" class="lobby-stage-card" aria-label="当前出征关卡">
+            <div class="lobby-stage-nav">
+              <button
+                id="lobby-stage-prev"
+                class="lobby-stage-arrow hidden"
+                type="button"
+                aria-label="上一关"
+              >‹</button>
+              <div class="lobby-stage-head-center">
+                <div id="lobby-stage-title" class="lobby-stage-title">第 1 关 · 虎牢关</div>
+                <div class="lobby-stage-badges">
+                  <span id="lobby-stage-diff" class="lobby-stage-diff">初阵</span>
+                  <span id="lobby-stage-cleared" class="lobby-stage-cleared hidden">已破</span>
+                </div>
+              </div>
+              <button
+                id="lobby-stage-next"
+                class="lobby-stage-arrow hidden"
+                type="button"
+                aria-label="下一关"
+              >›</button>
             </div>
-            <div class="lobby-rank-track">
-              <div id="lobby-rank-bar" class="lobby-rank-fill"></div>
-            </div>
-            <div id="lobby-rank-text" class="lobby-rank-text">0/60 功勋 → 伍长</div>
-          </div>
-          <div class="lobby-currency-col">
-            <div class="lobby-stat-chip gold" aria-label="金币">
-              <span class="coin-dot" aria-hidden="true">金</span>
-              <span id="lobby-gold">0</span>
-            </div>
-            <div class="lobby-stat-chip wins" aria-label="胜场">
-              <span id="lobby-wins">0胜</span>
-            </div>
-          </div>
-        </div>
 
-        <div class="lobby-section">
-          <div class="lobby-section-head">
-            <span class="lobby-section-title">选择战场</span>
-            <span class="lobby-section-tip">1v1 对称水墨战局</span>
-          </div>
-          <div id="lobby-map-cards" class="lobby-map-cards" role="radiogroup" aria-label="选择出征战场"></div>
-        </div>
+            <div class="lobby-stage-divider" aria-hidden="true"></div>
 
-        <div class="lobby-relic-section" aria-label="随身宝物栏">
-          <div class="lobby-section-head">
-            <span class="lobby-section-title">随身宝物 <span id="lobby-relic-count" class="lobby-relic-count">0/3</span></span>
-            <span class="lobby-section-tip">点击进店选购或换装</span>
-          </div>
-          <div id="lobby-relic-slots" class="lobby-relic-slots"></div>
-        </div>
+            <div class="lobby-stage-info-list">
+              <div class="lobby-stage-info-row">
+                <span class="stage-meta-label">守将</span>
+                <span id="lobby-stage-rival" class="stage-rival-name">黄巾先锋</span>
+                <span id="lobby-stage-rival-tag" class="stage-rival-tag">4心 · 缓步试阵</span>
+              </div>
+              <div class="lobby-stage-info-row">
+                <span class="stage-meta-label">掉落</span>
+                <span id="lobby-stage-drops" class="stage-drops-text">金币 70+ · 精铁 +2</span>
+              </div>
+            </div>
 
-        <div class="lobby-actions">
-          <button id="lobby-play-btn" class="lobby-play-btn" type="button">
-            <span class="lobby-play-title">出征作战</span>
+            <div id="lobby-stage-unlock-row" class="lobby-stage-unlock hidden">
+              <span class="stage-unlock-seal">通关解锁</span>
+              <span id="lobby-stage-unlock-text" class="stage-unlock-text"></span>
+            </div>
+          </div>
+
+          <button
+            id="lobby-relic-inline"
+            class="lobby-relic-inline hidden"
+            type="button"
+            aria-label="随身宝物，点击前往神秘商人换装"
+          >
+            <span class="lobby-relic-inline-label">宝物</span>
+            <span id="lobby-relic-inline-chips" class="lobby-relic-inline-chips"></span>
+            <span class="lobby-relic-inline-action">换装 ›</span>
           </button>
-          <div class="lobby-util-row">
-            <button id="lobby-merchant-btn" class="lobby-util-btn merchant-entry" type="button">
+        </div>
+
+        <div class="lobby-bottom">
+          <button id="lobby-play-btn" class="lobby-play-btn" type="button">
+            <span id="lobby-play-title" class="lobby-play-title">出征 · 第 1 关</span>
+          </button>
+
+          <div id="lobby-dock" class="lobby-dock" aria-label="已解锁功能">
+            <button id="lobby-merchant-btn" class="lobby-dock-btn hidden" type="button">
               <span>神秘商人</span>
+              <span id="lobby-merchant-new" class="dock-new-badge hidden">新</span>
               <span id="lobby-merchant-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
             </button>
-            <button id="lobby-backpack-btn" class="lobby-util-btn merchant-entry" type="button">
+            <button id="lobby-backpack-btn" class="lobby-dock-btn hidden" type="button">
               <span>武器背包</span>
-              <span id="lobby-backpack-count" class="lobby-util-count">0/8</span>
+              <span id="lobby-backpack-new" class="dock-new-badge hidden">新</span>
               <span id="lobby-backpack-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
             </button>
-            <button id="lobby-guide-btn" class="lobby-util-btn" type="button">玩法指南</button>
-            <button id="lobby-recipes-btn" class="lobby-util-btn" type="button">
+            <button id="lobby-recipes-btn" class="lobby-dock-btn hidden" type="button">
               <span>兵书图鉴</span>
-              <span id="lobby-codex-count" class="lobby-util-count">0/12</span>
+              <span id="lobby-codex-new" class="dock-new-badge hidden">新</span>
+            </button>
+            <button id="lobby-guide-btn" class="lobby-dock-btn" type="button">
+              <span>玩法</span>
             </button>
           </div>
         </div>
@@ -439,9 +475,15 @@
           <button id="backpack-close-btn" class="recipes-back-btn" type="button">关闭</button>
         </div>
         <div class="merchant-status-row">
-          <div class="lobby-stat-chip gold">
-            <span class="coin-dot" aria-hidden="true">金</span>
-            <span id="backpack-gold">80</span>
+          <div class="backpack-res-group">
+            <div class="lobby-stat-chip gold">
+              <span class="coin-dot sm" aria-hidden="true">金</span>
+              <span id="backpack-gold">80</span>
+            </div>
+            <div class="lobby-stat-chip iron">
+              <span class="iron-dot sm" aria-hidden="true">铁</span>
+              <span id="backpack-iron">0</span>
+            </div>
           </div>
           <span id="backpack-owned-count" class="merchant-slots-count">已收录 0/8</span>
         </div>
@@ -487,7 +529,7 @@
               <span class="guide-num">贰</span>
               <span class="guide-card-title">征兵布阵 · 合成开垦</span>
             </div>
-            <p class="guide-card-text">消耗包子点击「征兵」刷新 5 格营帐，可得兵种（刀/弓/枪/骑）、金色武将单字、产包子「农」与「铁铲」。拖上白格作战、同级合成升级、铁铲开垦暗格，双击营帐可快派/合并！</p>
+            <p class="guide-card-text">消耗包子点击「征兵」刷新 5 格营帐，可得兵种（刀/弓/枪/骑）、金色武将单字与「铁铲」。拖上白格作战、同级合成升级、铁铲开垦暗格，双击营帐可快派/合并！</p>
           </div>
           <div class="guide-card">
             <div class="guide-card-head">
@@ -496,12 +538,19 @@
             </div>
             <p class="guide-card-text">单个金色武将字（如「赵」「云」）会休眠不攻击。将同名武将两字左右横向相邻摆放，立即合体觉醒 2 格名将（金将/紫将），释放专属神兵绝技！</p>
           </div>
-          <div class="guide-card">
+          <div id="guide-card-tactics" class="guide-card hidden">
             <div class="guide-card-head">
               <span class="guide-num">肆</span>
               <span class="guide-card-title">妙计锦囊 · 逆转战局</span>
             </div>
-            <p class="guide-card-text">击敌积攒左侧「笔」（改写单字/兵种/改农）与右侧「神兵」（单位直升1级，可点击或拖出）；下方 4 大战术「练兵/金铲/陷阱/擂台」冷却就绪即可发动！</p>
+            <p class="guide-card-text">随着关卡推进，将陆续解锁「神兵符」（直升1级）、「改字笔」（改字凑将）、「农」（产包子）以及「练兵/金铲/陷阱/擂台」四大战术锦囊！</p>
+          </div>
+          <div id="guide-card-progression" class="guide-card">
+            <div class="guide-card-head">
+              <span class="guide-num">肆</span>
+              <span class="guide-card-title">逐关破敌 · 渐进解锁</span>
+            </div>
+            <p class="guide-card-text">每击败一关守将皆可获得金币与精铁，并陆续解锁「神秘商人」、「神兵符」、「改字笔」、「武器背包」与更多三国名关！</p>
           </div>
         </div>
         <div id="guide-toast" class="merchant-toast hidden" role="status" aria-live="polite"></div>
@@ -535,25 +584,35 @@
           </div>
           <div id="modal-settlement" class="modal-settlement hidden">
             <div class="settlement-head">
-              <span class="settlement-title">本局结算</span>
+              <span class="settlement-title">战利结算</span>
               <span id="settlement-rankup" class="settlement-rankup hidden">官阶晋升！</span>
             </div>
             <div class="settlement-rewards">
               <div class="settlement-reward-chip gold">
                 <span class="coin-dot sm" aria-hidden="true">金</span>
                 <span id="settlement-gold">+0</span>
-                <span class="settlement-unit">金币</span>
                 <span id="settlement-gold-bonus" class="settlement-gold-bonus hidden"></span>
+              </div>
+              <div class="settlement-reward-chip iron">
+                <span class="iron-dot sm" aria-hidden="true">铁</span>
+                <span id="settlement-iron">+0</span>
+                <span id="settlement-iron-bonus" class="settlement-gold-bonus hidden"></span>
               </div>
               <div class="settlement-reward-chip merit">
                 <span class="merit-dot sm" aria-hidden="true">勋</span>
                 <span id="settlement-merit">+0</span>
-                <span class="settlement-unit">功勋</span>
               </div>
             </div>
             <div id="settlement-loot" class="settlement-loot hidden">
               <span class="settlement-loot-seal" aria-hidden="true">兵</span>
               <span id="settlement-loot-text" class="settlement-loot-text"></span>
+            </div>
+            <div id="settlement-unlocks" class="settlement-unlocks hidden">
+              <div class="settlement-unlocks-head">
+                <span class="settlement-unlocks-seal">新解锁</span>
+                <span class="settlement-unlocks-sub">首通奖励已开启</span>
+              </div>
+              <div id="settlement-unlocks-list" class="settlement-unlocks-list"></div>
             </div>
             <div class="settlement-rank-row">
               <span id="settlement-rank-badge" class="settlement-rank-badge">新兵</span>
@@ -563,28 +622,24 @@
               <span id="settlement-rank-text" class="settlement-rank-text">0/60</span>
             </div>
           </div>
-          <div id="map-selector" class="map-selector" role="radiogroup" aria-label="选择战场">
-            <div class="map-selector-label">切换战场</div>
-            <div id="map-selector-pills" class="map-selector-pills"></div>
-          </div>
           <div id="modal-actions" class="modal-actions">
             <button id="resume-btn" class="modal-btn primary" type="button">继续游戏</button>
+            <button id="next-stage-btn" class="modal-btn primary hidden" type="button">挑战第 2 关</button>
             <button id="recipes-btn" class="modal-btn secondary" type="button">兵书图鉴 (12将)</button>
             <button id="settlement-merchant-btn" class="modal-btn secondary merchant-entry hidden" type="button">
               <span>神秘商人</span>
+              <span id="settlement-merchant-new" class="dock-new-badge hidden">新</span>
               <span id="settlement-merchant-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
             </button>
             <button id="settlement-backpack-btn" class="modal-btn secondary merchant-entry hidden" type="button">
               <span>武器背包</span>
+              <span id="settlement-backpack-new" class="dock-new-badge hidden">新</span>
               <span id="settlement-backpack-dot" class="merchant-badge-dot hidden" aria-hidden="true"></span>
             </button>
             <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
             <button id="lobby-return-btn" class="modal-btn lobby-return-btn" type="button">返回大厅</button>
           </div>
-          <div id="modal-controls-hint" class="modal-controls-hint hidden">
-            双击营帐快派/合并 · 空格征兵<br />
-            Q改字 · E神兵 · 1-4锦囊
-          </div>
+          <div id="modal-controls-hint" class="modal-controls-hint hidden"></div>
         </div>
 
         <div id="modal-recipes-view" class="modal-recipes-view hidden">
@@ -620,8 +675,10 @@
 
     <div class="scroll-footnote">
       <span class="sr-disc-dot inline"></span><span>已合体收录</span>
-      <span class="scroll-footnote-sep">·</span>
-      <span class="sr-weapon-glyph inline">枪</span><span>已佩背包神兵</span>
+      <span id="desktop-weapon-legend" class="desktop-weapon-legend hidden">
+        <span class="scroll-footnote-sep">·</span>
+        <span class="sr-weapon-glyph inline">枪</span><span>已佩背包神兵</span>
+      </span>
     </div>
   </aside>
 

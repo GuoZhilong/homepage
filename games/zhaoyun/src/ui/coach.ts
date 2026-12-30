@@ -6,6 +6,9 @@ export interface CoachCallbacks {
 
 export interface CoachController {
   render(step: CoachStepDef | null, visible: boolean): void;
+  showStageIntro(text: string): void;
+  clearStageIntro(): void;
+  setIntroVisible(visible: boolean): void;
   setTop(topPx: number): void;
 }
 
@@ -17,12 +20,54 @@ export function createCoachController(callbacks: CoachCallbacks): CoachControlle
   const dismissBtn = document.getElementById('coach-dismiss-btn') as HTMLButtonElement;
   const recruitBtn = document.getElementById('recruit-btn') as HTMLButtonElement;
 
+  const introBannerEl = document.getElementById('stage-intro-banner') as HTMLElement;
+  const introTextEl = document.getElementById('stage-intro-text') as HTMLElement;
+  const introCloseBtn = document.getElementById('stage-intro-close') as HTMLButtonElement;
+
   let lastKey = '';
   let lastRecruitPulse = false;
+  let introActiveText: string | null = null;
+  let introAllowed = true;
+  let introTimer: number | null = null;
+
+  function syncIntroBanner(): void {
+    const show = introActiveText !== null && introAllowed;
+    introBannerEl.classList.toggle('hidden', !show);
+  }
+
+  function clearStageIntro(): void {
+    introActiveText = null;
+    if (introTimer !== null) {
+      window.clearTimeout(introTimer);
+      introTimer = null;
+    }
+    syncIntroBanner();
+  }
+
+  function showStageIntro(text: string): void {
+    introActiveText = text;
+    introTextEl.textContent = text;
+    if (introTimer !== null) window.clearTimeout(introTimer);
+    introTimer = window.setTimeout(() => {
+      clearStageIntro();
+    }, 6200);
+    syncIntroBanner();
+  }
+
+  function setIntroVisible(visible: boolean): void {
+    if (introAllowed === visible) return;
+    introAllowed = visible;
+    syncIntroBanner();
+  }
 
   dismissBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     callbacks.onDismiss();
+  });
+
+  introCloseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearStageIntro();
   });
 
   function render(step: CoachStepDef | null, visible: boolean): void {
@@ -51,11 +96,16 @@ export function createCoachController(callbacks: CoachCallbacks): CoachControlle
   }
 
   function setTop(topPx: number): void {
-    bannerEl.style.top = `${Math.round(topPx)}px`;
+    const px = `${Math.round(topPx)}px`;
+    bannerEl.style.top = px;
+    introBannerEl.style.top = px;
   }
 
   return {
     render,
+    showStageIntro,
+    clearStageIntro,
+    setIntroVisible,
     setTop,
   };
 }

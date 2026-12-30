@@ -3,6 +3,7 @@ import {
   getWeaponAtk,
   getWeaponHolder,
   getWeaponUpgradeCost,
+  getWeaponUpgradeIronCost,
   isWeaponPreferredFor,
   MAX_WEAPON_LEVEL,
   WEAPON_CATALOG,
@@ -36,6 +37,7 @@ export function createBackpackController(callbacks: BackpackCallbacks): Backpack
   const modalEl = document.getElementById('backpack-modal') as HTMLElement;
   const closeBtn = document.getElementById('backpack-close-btn') as HTMLButtonElement;
   const goldEl = document.getElementById('backpack-gold') as HTMLElement;
+  const ironEl = document.getElementById('backpack-iron') as HTMLElement;
   const ownedCountEl = document.getElementById('backpack-owned-count') as HTMLElement;
   const toastEl = document.getElementById('backpack-toast') as HTMLElement;
   const listEl = document.getElementById('backpack-list') as HTMLElement;
@@ -67,6 +69,7 @@ export function createBackpackController(callbacks: BackpackCallbacks): Backpack
   function sync(profile: PlayerProfile): void {
     latestProfile = profile;
     goldEl.textContent = String(profile.gold);
+    ironEl.textContent = String(profile.iron);
 
     const ownedCount = WEAPON_CATALOG.filter((w) => (profile.weaponInventory[w.id] ?? 0) >= 1).length;
     ownedCountEl.textContent = `已收录 ${ownedCount}/${WEAPON_CATALOG.length}`;
@@ -84,6 +87,7 @@ export function createBackpackController(callbacks: BackpackCallbacks): Backpack
       const computedAtk = getWeaponAtk(weapon, effectiveLevel, holder ?? undefined);
       const isAffinityActive = Boolean(holder && isWeaponPreferredFor(weapon, holder));
       const upgradeCost = owned ? getWeaponUpgradeCost(level) : null;
+      const upgradeIronCost = owned ? getWeaponUpgradeIronCost(level) : null;
       const isExpanded = owned && expandedWeaponId === weapon.id;
 
       const card = document.createElement('div');
@@ -153,8 +157,10 @@ export function createBackpackController(callbacks: BackpackCallbacks): Backpack
       if (!owned) {
         const forgeBtn = document.createElement('button');
         forgeBtn.type = 'button';
-        forgeBtn.className = `backpack-btn forge${profile.gold < weapon.forgeCost ? ' insufficient' : ''}`;
-        forgeBtn.textContent = `锻造 ${weapon.forgeCost}金`;
+        const canAffordForge =
+          profile.gold >= weapon.forgeCost && profile.iron >= weapon.forgeIron;
+        forgeBtn.className = `backpack-btn forge${canAffordForge ? '' : ' insufficient'}`;
+        forgeBtn.textContent = `锻造 ${weapon.forgeCost}金 ${weapon.forgeIron}铁`;
         forgeBtn.addEventListener('click', () => {
           callbacks.onForge(weapon.id);
         });
@@ -162,13 +168,15 @@ export function createBackpackController(callbacks: BackpackCallbacks): Backpack
       } else {
         const upgBtn = document.createElement('button');
         upgBtn.type = 'button';
-        if (upgradeCost === null || level >= MAX_WEAPON_LEVEL) {
+        if (upgradeCost === null || upgradeIronCost === null || level >= MAX_WEAPON_LEVEL) {
           upgBtn.className = 'backpack-btn maxed';
           upgBtn.textContent = '已满阶';
           upgBtn.disabled = true;
         } else {
-          upgBtn.className = `backpack-btn upgrade${profile.gold < upgradeCost ? ' insufficient' : ''}`;
-          upgBtn.textContent = `强化 ${upgradeCost}金`;
+          const canAffordUpgrade =
+            profile.gold >= upgradeCost && profile.iron >= upgradeIronCost;
+          upgBtn.className = `backpack-btn upgrade${canAffordUpgrade ? '' : ' insufficient'}`;
+          upgBtn.textContent = `强化 ${upgradeCost}金 ${upgradeIronCost}铁`;
           upgBtn.addEventListener('click', () => {
             callbacks.onUpgrade(weapon.id);
           });
