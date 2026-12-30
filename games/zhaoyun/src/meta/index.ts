@@ -1,4 +1,19 @@
-export type { EquippedWeaponSpec } from '../core/types';
+export type { EquippedWeaponSpec, MatchFeatureFlags, StageMatchConfig } from '../core/types';
+
+export {
+  CAMPAIGN_STAGES,
+  getMaxUnlockedStage,
+  getMetaUnlocks,
+  getStageDef,
+  getUnlockDisplayInfo,
+  isStageMechanicNew,
+  stageToMatchConfig,
+  type MetaSystemId,
+  type MetaUnlocks,
+  type StageDef,
+  type UnlockDisplayInfo,
+  type UnlockFeatureId,
+} from './stages';
 
 export {
   getNextRank,
@@ -22,10 +37,12 @@ export {
   getWeaponAtk,
   getWeaponById,
   getWeaponUpgradeCost,
+  getWeaponUpgradeIronCost,
   isWeaponPreferredFor,
   MAX_WEAPON_LEVEL,
   WEAPON_CATALOG,
   WEAPON_UPGRADE_COSTS,
+  WEAPON_UPGRADE_IRON_COSTS,
   type WeaponDef,
   type WeaponId,
 } from './weapons';
@@ -61,14 +78,18 @@ export {
   forgeWeapon,
   getCodexProgress,
   getWeaponHolder,
+  hasUnseenUnlock,
   INITIAL_GOLD,
+  INITIAL_IRON,
   LEGACY_RECORDS_STORAGE_KEY,
   loadProfile,
   markTutorialSeen,
+  markUnlockSeen,
   META_STORAGE_KEY,
   recordCodexDiscoveries,
   saveProfile,
   setSelectedMap,
+  setSelectedStage,
   settleMatch,
   setTutorialSeen,
   toggleEquipRelic,

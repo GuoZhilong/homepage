@@ -13,12 +13,16 @@ export const MAX_WEAPON_LEVEL = 5;
 /** 强化耗金（Lv1->2: 50, Lv2->3: 85, Lv3->4: 130, Lv4->5: 190） */
 export const WEAPON_UPGRADE_COSTS: readonly number[] = [50, 85, 130, 190];
 
+/** 强化耗精铁（Lv1->2: 2, Lv2->3: 3, Lv3->4: 5, Lv4->5: 8） */
+export const WEAPON_UPGRADE_IRON_COSTS: readonly number[] = [2, 3, 5, 8];
+
 export interface WeaponDef {
   id: WeaponId;
   name: string;
   glyph: string;
   rarity: 'common' | 'rare' | 'epic';
   forgeCost: number;
+  forgeIron: number;
   baseAtk: number;
   atkPerLevel: number;
   preferredHeroes: readonly string[];
@@ -42,6 +46,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '枪',
     rarity: 'common',
     forgeCost: 70,
+    forgeIron: 2,
     baseAtk: 2.0,
     atkPerLevel: 0.8,
     preferredHeroes: ['赵云', '马超'],
@@ -55,6 +60,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '剑',
     rarity: 'common',
     forgeCost: 80,
+    forgeIron: 2,
     baseAtk: 1.8,
     atkPerLevel: 0.7,
     preferredHeroes: ['刘备'],
@@ -68,6 +74,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '弓',
     rarity: 'rare',
     forgeCost: 100,
+    forgeIron: 4,
     baseAtk: 2.2,
     atkPerLevel: 0.9,
     preferredHeroes: ['黄忠', '黄祖'],
@@ -81,6 +88,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '刀',
     rarity: 'rare',
     forgeCost: 110,
+    forgeIron: 4,
     baseAtk: 2.8,
     atkPerLevel: 1.0,
     preferredHeroes: ['关羽', '关平', '关兴'],
@@ -94,6 +102,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '矛',
     rarity: 'rare',
     forgeCost: 110,
+    forgeIron: 4,
     baseAtk: 2.4,
     atkPerLevel: 0.9,
     preferredHeroes: ['张飞', '张苞', '张翼'],
@@ -107,6 +116,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '匕',
     rarity: 'epic',
     forgeCost: 170,
+    forgeIron: 6,
     baseAtk: 3.2,
     atkPerLevel: 1.1,
     preferredHeroes: [],
@@ -120,6 +130,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '扇',
     rarity: 'epic',
     forgeCost: 190,
+    forgeIron: 6,
     baseAtk: 2.6,
     atkPerLevel: 1.0,
     preferredHeroes: [],
@@ -133,6 +144,7 @@ export const WEAPON_CATALOG: readonly WeaponDef[] = [
     glyph: '戟',
     rarity: 'epic',
     forgeCost: 210,
+    forgeIron: 6,
     baseAtk: 3.8,
     atkPerLevel: 1.3,
     preferredHeroes: [],
@@ -164,4 +176,10 @@ export function getWeaponUpgradeCost(level: number): number | null {
   const lv = Math.floor(level);
   if (lv < 1 || lv >= MAX_WEAPON_LEVEL) return null;
   return WEAPON_UPGRADE_COSTS[lv - 1] ?? null;
+}
+
+export function getWeaponUpgradeIronCost(level: number): number | null {
+  const lv = Math.floor(level);
+  if (lv < 1 || lv >= MAX_WEAPON_LEVEL) return null;
+  return WEAPON_UPGRADE_IRON_COSTS[lv - 1] ?? null;
 }

@@ -298,9 +298,28 @@ export interface GameBanner {
   gy?: number;
 }
 
+export interface MatchFeatureFlags {
+  talisman: boolean;
+  brush: boolean;
+  peasant: boolean;
+  tacticals: TacticalId[];
+}
+
+export interface StageMatchConfig {
+  stageNumber: number;
+  rivalName: string;
+  aiHearts: number;
+  aiStartBuns: number;
+  aiThinkInterval: number;
+}
+
 export interface GameState {
   mapId: string;
   mapName: string;
+  features: MatchFeatureFlags;
+  stageNumber: number;
+  rivalName: string;
+  aiThinkInterval: number;
   phase: GamePhase;
   time: number;
   wave: number;

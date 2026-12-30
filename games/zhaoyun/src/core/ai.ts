@@ -185,7 +185,7 @@ export function runAiStep(
   }
 
   // 2.5 主动道具：神兵符（优先升级未满级合体武将，其次最高级兵种）与改字笔（相邻睡觉单字无法合将时改写凑对）
-  if (s.talismanCharge >= 1) {
+  if (state.features.talisman && s.talismanCharge >= 1) {
     let bestHeroLoc: { c: number; r: number; score: number } | null = null;
     for (const h of state.heroes.values()) {
       if (h.side !== side || h.level >= MAX_HERO_LEVEL) continue;
@@ -218,7 +218,7 @@ export function runAiStep(
     }
   }
 
-  if (s.brushCharge >= 1 && sleepingChars.length >= 2) {
+  if (state.features.brush && s.brushCharge >= 1 && sleepingChars.length >= 2) {
     let bestRewrite: { pos: GridPos; value: string; score: number } | null = null;
     for (const pos of sleepingChars) {
       const leftNb = getCell(state, pos.c - 1, pos.r);

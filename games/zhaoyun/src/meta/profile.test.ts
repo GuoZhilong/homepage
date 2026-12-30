@@ -7,6 +7,7 @@ import {
   buildMatchHeroWeapons,
   buyRelic,
   calculateRewards,
+  CAMPAIGN_STAGES,
   canAffordAnyUnownedRelic,
   canForgeOrUpgradeAnyWeapon,
   COACH_STEPS,
@@ -16,20 +17,29 @@ import {
   extractCoachSnapshot,
   forgeWeapon,
   getCodexProgress,
+  getMaxUnlockedStage,
+  getMetaUnlocks,
   getNextRank,
   getRankForMerit,
   getRankProgress,
   getRelicById,
+  getStageDef,
+  getUnlockDisplayInfo,
   getWeaponAtk,
   getWeaponById,
   getWeaponHolder,
   getWeaponUpgradeCost,
+  getWeaponUpgradeIronCost,
   hasRelic,
+  hasUnseenUnlock,
   INITIAL_GOLD,
+  INITIAL_IRON,
+  isStageMechanicNew,
   isWeaponPreferredFor,
   LEGACY_RECORDS_STORAGE_KEY,
   loadProfile,
   markTutorialSeen,
+  markUnlockSeen,
   MAX_EQUIPPED_RELICS,
   MAX_WEAPON_LEVEL,
   META_STORAGE_KEY,
@@ -38,14 +48,17 @@ import {
   RELIC_CATALOG,
   saveProfile,
   setSelectedMap,
+  setSelectedStage,
   settleMatch,
   setTutorialSeen,
   SOLDIER_CODEX,
+  stageToMatchConfig,
   TACTICAL_CODEX,
   toggleEquipRelic,
   upgradeWeapon,
   WEAPON_CATALOG,
   WEAPON_UPGRADE_COSTS,
+  WEAPON_UPGRADE_IRON_COSTS,
 } from './index';
 
 function createMemoryStorage(initial: Record<string, string> = {}): Storage {
@@ -117,10 +130,14 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
     expect(def).toEqual({
       version: 1,
       gold: INITIAL_GOLD,
+      iron: INITIAL_IRON,
       merit: 0,
       totalWins: 0,
       totalMatches: 0,
       selectedMapId: 'hulaoguan',
+      highestClearedStage: 0,
+      selectedStage: 1,
+      seenUnlocks: [],
       tutorialSeen: false,
       mapRecords: {},
       ownedRelics: [],
@@ -131,6 +148,7 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
       discoveredBosses: [],
     });
     expect(INITIAL_GOLD).toBe(80);
+    expect(INITIAL_IRON).toBe(0);
 
     const corruptStorage = createMemoryStorage({
       [META_STORAGE_KEY]: '{not-valid-json',
@@ -374,8 +392,12 @@ describe('Permanent Weapon Backpack (src/meta/weapons.ts & profile.ts)', () => {
     expect(WEAPON_CATALOG.length).toBe(8);
     expect(MAX_WEAPON_LEVEL).toBe(5);
     expect(WEAPON_UPGRADE_COSTS).toEqual([50, 85, 130, 190]);
+    expect(WEAPON_UPGRADE_IRON_COSTS).toEqual([2, 3, 5, 8]);
 
     const spear = getWeaponById('liangyin_spear')!;
+    expect(spear.forgeIron).toBe(2);
+    expect(getWeaponById('qinglong_blade')?.forgeIron).toBe(4);
+    expect(getWeaponById('fangtian_halberd')?.forgeIron).toBe(6);
     expect(isWeaponPreferredFor(spear, '赵云')).toBe(true);
     expect(isWeaponPreferredFor(spear, '关羽')).toBe(false);
     expect(getWeaponAtk(spear, 1)).toBe(2.0);
@@ -384,6 +406,11 @@ describe('Permanent Weapon Backpack (src/meta/weapons.ts & profile.ts)', () => {
     expect(getWeaponUpgradeCost(1)).toBe(50);
     expect(getWeaponUpgradeCost(4)).toBe(190);
     expect(getWeaponUpgradeCost(5)).toBeNull();
+    expect(getWeaponUpgradeIronCost(1)).toBe(2);
+    expect(getWeaponUpgradeIronCost(2)).toBe(3);
+    expect(getWeaponUpgradeIronCost(3)).toBe(5);
+    expect(getWeaponUpgradeIronCost(4)).toBe(8);
+    expect(getWeaponUpgradeIronCost(5)).toBeNull();
 
     // 旧版 zhaoyun_meta_v1（不含 equippedWeapons 字段）无缝兼容
     const legacyV1Store = createMemoryStorage({
@@ -406,38 +433,52 @@ describe('Permanent Weapon Backpack (src/meta/weapons.ts & profile.ts)', () => {
     expect(loaded.gold).toBe(120);
   });
 
-  it('forges, auto-equips preferred hero, upgrades to Lv.5, reassigns/unequips cleanly, and awards Boss/Victory loot drops', () => {
+  it('forges, auto-equips preferred hero, upgrades to Lv.5 with gold+iron, reassigns/unequips cleanly, and awards Boss/Victory loot drops', () => {
     const store = createMemoryStorage();
     let profile = loadProfile(store);
     expect(profile.gold).toBe(80);
-    expect(canForgeOrUpgradeAnyWeapon(profile)).toBe(true);
+    expect(profile.iron).toBe(0);
+    // 初始 0 精铁不可锻造，返回 insufficient_iron
+    expect(canForgeOrUpgradeAnyWeapon(profile)).toBe(false);
+    expect(forgeWeapon(profile, 'liangyin_spear', store)).toMatchObject({
+      ok: false,
+      reason: 'insufficient_iron',
+    });
 
-    // 新兵 80 金可直接锻造亮银枪 (70 金)，并自动授兵给首位契合武将「赵云」
+    // 拥有 2 精铁 + 80 金后可锻造亮银枪 (70 金 + 2 铁)，并自动授兵给首位契合武将「赵云」
+    profile = { ...profile, iron: 2 };
+    expect(canForgeOrUpgradeAnyWeapon(profile)).toBe(true);
     const forged = forgeWeapon(profile, 'liangyin_spear', store);
     expect(forged.ok).toBe(true);
     profile = forged.profile;
     expect(profile.gold).toBe(10);
+    expect(profile.iron).toBe(0);
     expect(profile.weaponInventory.liangyin_spear).toBe(1);
     expect(getWeaponHolder(profile, 'liangyin_spear')).toBe('赵云');
     expect(buildMatchHeroWeapons(profile)).toEqual({
       赵云: { weaponId: 'liangyin_spear', level: 1 },
     });
 
-    // 重复锻造或金币不足时拒绝
+    // 重复锻造、金币不足、精铁不足分别精准拒绝
     expect(forgeWeapon(profile, 'liangyin_spear', store)).toMatchObject({ ok: false, reason: 'owned' });
     expect(upgradeWeapon(profile, 'liangyin_spear', store)).toMatchObject({
       ok: false,
       reason: 'insufficient_gold',
     });
+    expect(upgradeWeapon({ ...profile, gold: 500, iron: 1 }, 'liangyin_spear', store)).toMatchObject({
+      ok: false,
+      reason: 'insufficient_iron',
+    });
 
-    // 强化至 Lv.5，满级后拒绝继续强化
-    profile = { ...profile, gold: 1000 };
+    // 强化至 Lv.5（共耗精铁 2+3+5+8 = 18），满级后拒绝继续强化
+    profile = { ...profile, gold: 1000, iron: 20 };
     for (let lv = 2; lv <= MAX_WEAPON_LEVEL; lv++) {
       const up = upgradeWeapon(profile, 'liangyin_spear', store);
       expect(up.ok).toBe(true);
       expect(up.newLevel).toBe(lv);
       profile = up.profile;
     }
+    expect(profile.iron).toBe(2); // 20 - (2 + 3 + 5 + 8)
     expect(upgradeWeapon(profile, 'liangyin_spear', store)).toMatchObject({
       ok: false,
       reason: 'max_level',
@@ -598,14 +639,10 @@ describe('4-Tab Encyclopedia Codex & persistent discovery tracking (src/meta/cod
 });
 
 describe('First-Match Hands-On Coach & setTutorialSeen (src/meta/coach.ts & profile.ts)', () => {
-  it('advances progressively through steps 1->2->3->4 from real GameState snapshots and suppresses when tutorialSeen=true', () => {
-    expect(COACH_STEPS.map((s) => s.id)).toEqual([
-      'recruit',
-      'deploy',
-      'upgrade_or_dig',
-      'hero_fuse',
-    ]);
+  it('advances progressively through ultra-brief 2-step Stage 1 coach (recruit -> deploy) and suppresses when tutorialSeen=true', () => {
+    expect(COACH_STEPS.map((s) => s.id)).toEqual(['recruit', 'deploy']);
     expect(COACH_STEPS[0].highlightTarget).toBe('recruit');
+    expect(COACH_STEPS[0].totalSteps).toBe(2);
 
     // 已看过引导的老玩家直接抑制
     const seenProg = createCoachProgress(true);
@@ -625,30 +662,22 @@ describe('First-Match Hands-On Coach & setTutorialSeen (src/meta/coach.ts & prof
     expect(res.activeStep?.id).toBe('deploy');
     prog = res.progress;
 
-    // 完成 Step 2：布阵上场 -> 推进至 Step 3 (upgrade_or_dig)
-    moveItem(freshState, 'bottom', { zone: 'bench', index: 0 }, { zone: 'board', c: 2, r: 6 });
-    res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
-    expect(res.activeStep?.id).toBe('upgrade_or_dig');
-    prog = res.progress;
-
     // 校验带洛阳铲开局不会误判已开垦
     const luoyangState = createGameState(MAP_HULAOGUAN, { playerRelics: ['luoyang_shovel'] });
     expect(extractCoachSnapshot(luoyangState).hasUpgradedOrDug).toBe(false);
 
-    // 完成 Step 3：开垦 1 格暗格 -> 推进至 Step 4 (hero_fuse)
-    freshState.cells[8][4].kind = 'unlocked';
-    res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
-    expect(res.activeStep?.id).toBe('hero_fuse');
-    prog = res.progress;
-
-    // 完成 Step 4：合体武将 -> 全部完成 (justCompletedAll=true, activeStep=null)
-    freshState.cells[7][2].occupant = { id: freshState.nextId++, type: 'heroChar', char: '赵', level: 1 };
-    freshState.cells[7][3].occupant = { id: freshState.nextId++, type: 'heroChar', char: '云', level: 1 };
-    reconcileHeroFusions(freshState, 'bottom');
+    // 完成 Step 2：布阵上场 -> 2步新手引导全部完成 (justCompletedAll=true, activeStep=null)
+    moveItem(freshState, 'bottom', { zone: 'bench', index: 0 }, { zone: 'board', c: 2, r: 6 });
     res = advanceCoachProgress(prog, extractCoachSnapshot(freshState));
     expect(res.activeStep).toBeNull();
     expect(res.justCompletedAll).toBe(true);
     expect(res.progress.dismissed).toBe(true);
+
+    // 确认合将统计仍被 extractCoachSnapshot 正确采集
+    freshState.cells[7][2].occupant = { id: freshState.nextId++, type: 'heroChar', char: '赵', level: 1 };
+    freshState.cells[7][3].occupant = { id: freshState.nextId++, type: 'heroChar', char: '云', level: 1 };
+    reconcileHeroFusions(freshState, 'bottom');
+    expect(extractCoachSnapshot(freshState).heroesFused).toBe(1);
   });
 
   it('toggles and persists tutorialSeen via setTutorialSeen', () => {
@@ -662,5 +691,265 @@ describe('First-Match Hands-On Coach & setTutorialSeen (src/meta/coach.ts & prof
     // 重开实战指引：重新置为 false 并持久化
     profile = setTutorialSeen(profile, false, store);
     expect(loadProfile(store).tutorialSeen).toBe(false);
+  });
+});
+
+describe('Stage-by-Stage Campaign Ladder, Progressive Unlocks & Iron Material Economy (src/meta/stages.ts & profile.ts)', () => {
+  it('defines progressive Stages 1..5 and escalating endless Stage 6+ definitions', () => {
+    expect(CAMPAIGN_STAGES.length).toBe(5);
+
+    const s1 = getStageDef(1);
+    expect(s1.mapId).toBe('hulaoguan');
+    expect(s1.rivalName).toBe('黄巾先锋');
+    expect(s1.difficultyTag).toBe('初阵');
+    expect(s1.aiHearts).toBe(4);
+    expect(s1.aiStartBuns).toBe(14);
+    expect(s1.aiThinkInterval).toBe(2.4);
+    expect(s1.canDropWeapon).toBe(false);
+    expect(s1.features).toEqual({
+      talisman: false,
+      brush: false,
+      peasant: false,
+      tacticals: [],
+    });
+    expect(s1.firstClearUnlocks).toEqual(['merchant', 'talisman']);
+    expect(stageToMatchConfig(s1)).toEqual({
+      stageNumber: 1,
+      rivalName: '黄巾先锋',
+      aiHearts: 4,
+      aiStartBuns: 14,
+      aiThinkInterval: 2.4,
+    });
+
+    const s2 = getStageDef(2);
+    expect(s2.features).toEqual({
+      talisman: true,
+      brush: false,
+      peasant: false,
+      tacticals: [],
+    });
+    expect(s2.introTip).toContain('神兵符');
+
+    const s3 = getStageDef(3);
+    expect(s3.mapId).toBe('changbanpo');
+    expect(s3.features).toEqual({
+      talisman: true,
+      brush: true,
+      peasant: true,
+      tacticals: [],
+    });
+
+    const s4 = getStageDef(4);
+    expect(s4.canDropWeapon).toBe(true);
+    expect(s4.features.tacticals).toEqual(['drill', 'goldShovel']);
+
+    const s5 = getStageDef(5);
+    expect(s5.mapId).toBe('chibi');
+    expect(s5.features.tacticals).toEqual(['drill', 'goldShovel', 'trap', 'inkSpill']);
+    expect(s5.firstClearUnlocks).toEqual(['endless']);
+
+    // Stage 6+ 无双无限递增
+    const s6 = getStageDef(6);
+    expect(s6.stage).toBe(6);
+    expect(s6.rivalName).toBe('吕布无双');
+    expect(s6.mapId).toBe('chibi');
+    expect(s6.aiHearts).toBe(6);
+    expect(s6.aiStartBuns).toBe(22);
+    expect(s6.aiThinkInterval).toBe(0.85);
+    expect(s6.baseGoldDrop).toBe(145);
+    expect(s6.baseIronDrop).toBe(7);
+
+    const s7 = getStageDef(7);
+    expect(s7.rivalName).toBe('曹操');
+    expect(s7.mapId).toBe('hulaoguan');
+    expect(s7.aiHearts).toBe(7);
+    expect(s7.aiStartBuns).toBe(24);
+    expect(s7.aiThinkInterval).toBe(0.8);
+    expect(s7.baseGoldDrop).toBe(160);
+    expect(s7.baseIronDrop).toBe(8);
+
+    const s15 = getStageDef(15);
+    expect(s15.aiHearts).toBe(9); // 上限 9 心
+    expect(s15.aiStartBuns).toBe(34); // 上限 34 包
+    expect(s15.aiThinkInterval).toBe(0.55); // 下限 0.55s
+    expect(s15.defeatIronDrop).toBe(5); // 败北保底铁上限 5
+  });
+
+  it('progresses stages 1->5 with first-clear unlocks, iron drops, weapon drop gating, and unseen unlock badges', () => {
+    const store = createMemoryStorage();
+    let profile = loadProfile(store);
+    expect(getMaxUnlockedStage(profile)).toBe(1);
+    expect(getMetaUnlocks(profile)).toEqual({
+      merchant: false,
+      codex: false,
+      backpack: false,
+      changbanpo: false,
+      chibi: false,
+      endless: false,
+    });
+    expect(isStageMechanicNew(profile, 1)).toBe(false);
+    expect(isStageMechanicNew(profile, 2)).toBe(true);
+
+    // 第 1 关败北：获保底 1 精铁，不推进关卡，不掉武器
+    const s1Loss = settleMatch(
+      profile,
+      { mapId: 'hulaoguan', stage: 1, won: false, wave: 2, kills: 12, heroesFused: 0, bossesSlain: 0 },
+      store,
+      () => 0,
+    );
+    expect(s1Loss.stage).toBe(1);
+    expect(s1Loss.isFirstClear).toBe(false);
+    expect(s1Loss.ironEarned).toBe(1);
+    expect(s1Loss.firstClearIronBonus).toBe(0);
+    expect(s1Loss.newlyUnlocked).toEqual([]);
+    expect(s1Loss.nextStage).toBe(1);
+    expect(s1Loss.lootDrop).toBeUndefined();
+    expect(s1Loss.profile.highestClearedStage).toBe(0);
+    profile = s1Loss.profile;
+
+    // 第 1 关首通：得 2+2 = 4 精铁，解锁神秘商人 & 神兵符，自动推进至第 2 关，不掉武器
+    const s1Win = settleMatch(
+      profile,
+      { mapId: 'hulaoguan', stage: 1, won: true, wave: 3, kills: 25, heroesFused: 1, bossesSlain: 0 },
+      store,
+      () => 0,
+    );
+    expect(s1Win.isFirstClear).toBe(true);
+    expect(s1Win.ironEarned).toBe(4);
+    expect(s1Win.firstClearIronBonus).toBe(2);
+    expect(s1Win.goldEarned).toBeGreaterThanOrEqual(110);
+    expect(s1Win.newlyUnlocked.map((u) => u.id)).toEqual(['merchant', 'talisman']);
+    expect(s1Win.nextStage).toBe(2);
+    expect(s1Win.lootDrop).toBeUndefined();
+    profile = s1Win.profile;
+    expect(profile.highestClearedStage).toBe(1);
+    expect(profile.selectedStage).toBe(2);
+    expect(getMaxUnlockedStage(profile)).toBe(2);
+    expect(getMetaUnlocks(profile).merchant).toBe(true);
+    expect(getMetaUnlocks(profile).codex).toBe(false);
+    expect(hasUnseenUnlock(profile, 'merchant')).toBe(true);
+
+    // 打开神秘商人后清除「新」角标并持久化
+    profile = markUnlockSeen(profile, 'merchant', store);
+    expect(hasUnseenUnlock(profile, 'merchant')).toBe(false);
+    expect(loadProfile(store).seenUnlocks).toContain('merchant');
+
+    // 重打第 1 关获胜：不再给首通奖励、不再触发新解锁、不倒退 selectedStage
+    const s1Replay = settleMatch(
+      profile,
+      { mapId: 'hulaoguan', stage: 1, won: true, wave: 3, kills: 20, heroesFused: 0, bossesSlain: 0 },
+      store,
+      () => 0,
+    );
+    expect(s1Replay.isFirstClear).toBe(false);
+    expect(s1Replay.firstClearIronBonus).toBe(0);
+    expect(s1Replay.ironEarned).toBe(2);
+    expect(s1Replay.newlyUnlocked).toEqual([]);
+    expect(s1Replay.profile.selectedStage).toBe(2);
+    profile = s1Replay.profile;
+
+    // 切关选择器限制在 [1, maxUnlockedStage]
+    profile = setSelectedStage(profile, 99, store);
+    expect(profile.selectedStage).toBe(2);
+    profile = setSelectedStage(profile, 1, store);
+    expect(profile.selectedStage).toBe(1);
+    profile = setSelectedStage(profile, 2, store);
+    expect(profile.selectedStage).toBe(2);
+
+    // 通关第 2、3 关：依次解锁 长坂坡+笔+农+图鉴 -> 武器背包+练兵+金铲
+    const s2Win = settleMatch(
+      profile,
+      { mapId: 'hulaoguan', stage: 2, won: true, wave: 4, kills: 35, heroesFused: 1, bossesSlain: 0 },
+      store,
+      () => 0,
+    );
+    expect(s2Win.ironEarned).toBe(5);
+    expect(s2Win.lootDrop).toBeUndefined();
+    expect(s2Win.profile.selectedStage).toBe(3);
+    expect(s2Win.profile.selectedMapId).toBe('changbanpo');
+    expect(isStageMechanicNew(s2Win.profile, 2)).toBe(false);
+    expect(isStageMechanicNew(s2Win.profile, 3)).toBe(true);
+
+    const s3Win = settleMatch(
+      s2Win.profile,
+      { mapId: 'changbanpo', stage: 3, won: true, wave: 5, kills: 45, heroesFused: 2, bossesSlain: 1 },
+      store,
+      () => 0,
+    );
+    expect(s3Win.ironEarned).toBe(6);
+    expect(s3Win.lootDrop).toBeUndefined(); // 第 3 关仍未开背包，不掉武器
+    expect(getMetaUnlocks(s3Win.profile).backpack).toBe(true);
+    expect(hasUnseenUnlock(s3Win.profile, 'backpack')).toBe(true);
+    expect(s3Win.profile.iron).toBeGreaterThanOrEqual(15);
+
+    // 通关第 4 关：触发武器蓝图掉落 + 解锁赤壁/陷阱/擂台
+    const s4Win = settleMatch(
+      s3Win.profile,
+      { mapId: 'changbanpo', stage: 4, won: true, wave: 5, kills: 55, heroesFused: 2, bossesSlain: 1 },
+      store,
+      () => 0,
+    );
+    expect(s4Win.ironEarned).toBe(8);
+    expect(s4Win.lootDrop).toBeDefined();
+    expect(s4Win.lootDrop?.kind).toBe('new');
+    expect(s4Win.profile.selectedMapId).toBe('chibi');
+    expect(getMetaUnlocks(s4Win.profile).chibi).toBe(true);
+
+    // 通关第 5 关：开启无双第 6 关
+    const s5Win = settleMatch(
+      s4Win.profile,
+      { mapId: 'chibi', stage: 5, won: true, wave: 6, kills: 65, heroesFused: 2, bossesSlain: 1 },
+      store,
+      () => 0,
+    );
+    expect(s5Win.newlyUnlocked.map((u) => u.id)).toEqual(['endless']);
+    expect(getMetaUnlocks(s5Win.profile).endless).toBe(true);
+    expect(getMaxUnlockedStage(s5Win.profile)).toBe(6);
+    expect(getUnlockDisplayInfo('endless').label).toBe('无双征途');
+  });
+
+  it('migrates legacy v1 saves missing campaign fields using totalWins cleanly', () => {
+    const storeZero = createMemoryStorage({
+      [META_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        gold: 95,
+        merit: 20,
+        totalWins: 0,
+        totalMatches: 2,
+        selectedMapId: 'hulaoguan',
+        tutorialSeen: false,
+        mapRecords: {},
+        ownedRelics: [],
+        equippedRelics: [],
+        weaponInventory: {},
+        equippedWeapons: {},
+      }),
+    });
+    const p0 = loadProfile(storeZero);
+    expect(p0.iron).toBe(0);
+    expect(p0.highestClearedStage).toBe(0);
+    expect(p0.selectedStage).toBe(1);
+    expect(p0.seenUnlocks).toEqual([]);
+
+    const storeVet = createMemoryStorage({
+      [META_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        gold: 400,
+        merit: 900,
+        totalWins: 9,
+        totalMatches: 12,
+        selectedMapId: 'chibi',
+        tutorialSeen: true,
+        mapRecords: {},
+        ownedRelics: ['luoyang_shovel'],
+        equippedRelics: ['luoyang_shovel'],
+        weaponInventory: {},
+        equippedWeapons: {},
+      }),
+    });
+    const pVet = loadProfile(storeVet);
+    expect(pVet.highestClearedStage).toBe(5); // Math.min(5, 9)
+    expect(pVet.selectedStage).toBe(6);
+    expect(getMetaUnlocks(pVet).endless).toBe(true);
   });
 });

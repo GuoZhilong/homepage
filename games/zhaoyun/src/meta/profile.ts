@@ -10,8 +10,17 @@ import {
   type RelicId,
 } from './relics';
 import {
+  getMaxUnlockedStage,
+  getMetaUnlocks,
+  getStageDef,
+  getUnlockDisplayInfo,
+  type MetaSystemId,
+  type UnlockDisplayInfo,
+} from './stages';
+import {
   getWeaponById,
   getWeaponUpgradeCost,
+  getWeaponUpgradeIronCost,
   MAX_WEAPON_LEVEL,
   WEAPON_CATALOG,
   type WeaponDef,
@@ -24,6 +33,7 @@ const VALID_BOSS_NAMES = new Set<string>(BOSS_CODEX.map((b) => b.name));
 export const META_STORAGE_KEY = 'zhaoyun_meta_v1';
 export const LEGACY_RECORDS_STORAGE_KEY = 'zhaoyun_records_v1';
 export const INITIAL_GOLD = 80;
+export const INITIAL_IRON = 0;
 
 export interface MapRecord {
   bestWave: number;
@@ -34,10 +44,14 @@ export interface MapRecord {
 export interface PlayerProfile {
   version: 1;
   gold: number;
+  iron: number;
   merit: number;
   totalWins: number;
   totalMatches: number;
   selectedMapId: string;
+  highestClearedStage: number;
+  selectedStage: number;
+  seenUnlocks: string[];
   tutorialSeen: boolean;
   mapRecords: Record<string, MapRecord>;
   ownedRelics: string[];
@@ -50,6 +64,7 @@ export interface PlayerProfile {
 
 export interface MatchResultInput {
   mapId: string;
+  stage?: number;
   won: boolean;
   wave: number;
   kills: number;
@@ -67,7 +82,13 @@ export interface MatchLootDrop {
 }
 
 export interface MatchSettlement {
+  stage: number;
   goldEarned: number;
+  ironEarned: number;
+  firstClearIronBonus: number;
+  isFirstClear: boolean;
+  newlyUnlocked: UnlockDisplayInfo[];
+  nextStage: number;
   meritEarned: number;
   relicGoldBonus?: number;
   lootDrop?: MatchLootDrop;
@@ -156,10 +177,14 @@ export function createDefaultProfile(): PlayerProfile {
   return {
     version: 1,
     gold: INITIAL_GOLD,
+    iron: INITIAL_IRON,
     merit: 0,
     totalWins: 0,
     totalMatches: 0,
     selectedMapId: 'hulaoguan',
+    highestClearedStage: 0,
+    selectedStage: 1,
+    seenUnlocks: [],
     tutorialSeen: false,
     mapRecords: {},
     ownedRelics: [],
@@ -206,9 +231,28 @@ export function loadProfile(storage?: Storage): PlayerProfile {
         const discoveredBosses = sanitizeStringArray(p.discoveredBosses).filter((name) =>
           VALID_BOSS_NAMES.has(name),
         );
+        const hasClearedField =
+          typeof p.highestClearedStage === 'number' &&
+          Number.isFinite(p.highestClearedStage) &&
+          p.highestClearedStage >= 0;
+        const highestClearedStage = hasClearedField
+          ? Math.floor(p.highestClearedStage!)
+          : totalWins > 0
+            ? Math.min(5, totalWins)
+            : 0;
+        const maxUnlockedStage = highestClearedStage + 1;
+        const hasSelectedStageField =
+          typeof p.selectedStage === 'number' &&
+          Number.isFinite(p.selectedStage) &&
+          p.selectedStage >= 1;
+        const selectedStage = hasSelectedStageField
+          ? Math.min(maxUnlockedStage, Math.floor(p.selectedStage!))
+          : maxUnlockedStage;
+        const seenUnlocks = sanitizeStringArray(p.seenUnlocks);
         return {
           version: 1,
           gold: nonNegInt(p.gold, INITIAL_GOLD),
+          iron: nonNegInt(p.iron, INITIAL_IRON),
           merit: nonNegInt(p.merit, 0),
           totalWins,
           totalMatches,
@@ -216,6 +260,9 @@ export function loadProfile(storage?: Storage): PlayerProfile {
             typeof p.selectedMapId === 'string' && p.selectedMapId.length > 0
               ? p.selectedMapId
               : 'hulaoguan',
+          highestClearedStage,
+          selectedStage,
+          seenUnlocks,
           tutorialSeen: Boolean(p.tutorialSeen),
           mapRecords,
           ownedRelics,
@@ -248,6 +295,9 @@ export function loadProfile(storage?: Storage): PlayerProfile {
         migrated.mapRecords = mapRecords;
         migrated.totalWins = wins;
         migrated.totalMatches = Math.max(wins, plays);
+        migrated.highestClearedStage = wins > 0 ? Math.min(5, wins) : 0;
+        migrated.selectedStage = migrated.highestClearedStage + 1;
+        migrated.selectedMapId = getStageDef(migrated.selectedStage).mapId;
         saveProfile(migrated, store);
       }
     }
@@ -270,6 +320,44 @@ export function setSelectedMap(
   };
   saveProfile(next, storage);
   return next;
+}
+
+export function setSelectedStage(
+  profile: PlayerProfile,
+  stage: number,
+  storage?: Storage,
+): PlayerProfile {
+  const maxUnlocked = getMaxUnlockedStage(profile);
+  const clamped = Number.isFinite(stage)
+    ? Math.max(1, Math.min(maxUnlocked, Math.floor(stage)))
+    : profile.selectedStage;
+  const stageDef = getStageDef(clamped);
+  const next: PlayerProfile = {
+    ...profile,
+    selectedStage: clamped,
+    selectedMapId: stageDef.mapId,
+  };
+  saveProfile(next, storage);
+  return next;
+}
+
+export function markUnlockSeen(
+  profile: PlayerProfile,
+  sysId: MetaSystemId,
+  storage?: Storage,
+): PlayerProfile {
+  if (profile.seenUnlocks.includes(sysId)) return profile;
+  const next: PlayerProfile = {
+    ...profile,
+    seenUnlocks: [...profile.seenUnlocks, sysId],
+  };
+  saveProfile(next, storage);
+  return next;
+}
+
+export function hasUnseenUnlock(profile: PlayerProfile, sysId: MetaSystemId): boolean {
+  const unlocks = getMetaUnlocks(profile);
+  return unlocks[sysId] && !profile.seenUnlocks.includes(sysId);
 }
 
 export function setTutorialSeen(
@@ -377,7 +465,11 @@ export function forgeWeapon(
   profile: PlayerProfile,
   weaponId: WeaponId,
   storage?: Storage,
-): { ok: boolean; reason?: 'owned' | 'insufficient_gold' | 'invalid'; profile: PlayerProfile } {
+): {
+  ok: boolean;
+  reason?: 'owned' | 'insufficient_gold' | 'insufficient_iron' | 'invalid';
+  profile: PlayerProfile;
+} {
   const def = getWeaponById(weaponId);
   if (!def) return { ok: false, reason: 'invalid', profile };
   if ((profile.weaponInventory[weaponId] ?? 0) >= 1) {
@@ -386,10 +478,14 @@ export function forgeWeapon(
   if (profile.gold < def.forgeCost) {
     return { ok: false, reason: 'insufficient_gold', profile };
   }
+  if (profile.iron < def.forgeIron) {
+    return { ok: false, reason: 'insufficient_iron', profile };
+  }
 
   const next: PlayerProfile = {
     ...profile,
     gold: profile.gold - def.forgeCost,
+    iron: profile.iron - def.forgeIron,
     weaponInventory: {
       ...profile.weaponInventory,
       [weaponId]: 1,
@@ -406,7 +502,7 @@ export function upgradeWeapon(
   storage?: Storage,
 ): {
   ok: boolean;
-  reason?: 'not_owned' | 'max_level' | 'insufficient_gold' | 'invalid';
+  reason?: 'not_owned' | 'max_level' | 'insufficient_gold' | 'insufficient_iron' | 'invalid';
   newLevel?: number;
   profile: PlayerProfile;
 } {
@@ -415,13 +511,16 @@ export function upgradeWeapon(
   const curLv = profile.weaponInventory[weaponId] ?? 0;
   if (curLv < 1) return { ok: false, reason: 'not_owned', profile };
   const cost = getWeaponUpgradeCost(curLv);
-  if (cost === null) return { ok: false, reason: 'max_level', profile };
+  const ironCost = getWeaponUpgradeIronCost(curLv);
+  if (cost === null || ironCost === null) return { ok: false, reason: 'max_level', profile };
   if (profile.gold < cost) return { ok: false, reason: 'insufficient_gold', profile };
+  if (profile.iron < ironCost) return { ok: false, reason: 'insufficient_iron', profile };
 
   const newLevel = curLv + 1;
   const next: PlayerProfile = {
     ...profile,
     gold: profile.gold - cost,
+    iron: profile.iron - ironCost,
     weaponInventory: {
       ...profile.weaponInventory,
       [weaponId]: newLevel,
@@ -484,9 +583,15 @@ export function buildMatchHeroWeapons(profile: PlayerProfile): Record<string, Eq
 export function canForgeOrUpgradeAnyWeapon(profile: PlayerProfile): boolean {
   return WEAPON_CATALOG.some((def) => {
     const lv = profile.weaponInventory[def.id] ?? 0;
-    if (lv < 1) return profile.gold >= def.forgeCost;
+    if (lv < 1) return profile.gold >= def.forgeCost && profile.iron >= def.forgeIron;
     const cost = getWeaponUpgradeCost(lv);
-    return cost !== null && profile.gold >= cost;
+    const ironCost = getWeaponUpgradeIronCost(lv);
+    return (
+      cost !== null &&
+      ironCost !== null &&
+      profile.gold >= cost &&
+      profile.iron >= ironCost
+    );
   });
 }
 
@@ -621,13 +726,22 @@ export function calculateRewards(
   const heroesFused = Math.max(0, Math.floor(input.heroesFused));
   const bossesSlain = Math.max(0, Math.floor(input.bossesSlain));
 
+  const winGoldBonus =
+    input.stage !== undefined
+      ? input.won
+        ? getStageDef(input.stage).baseGoldDrop
+        : Math.floor((Math.max(1, Math.floor(input.stage)) - 1) * 5)
+      : input.won
+        ? 80
+        : 0;
+
   const baseGold = Math.round(
     15 +
       wave * 9 +
       Math.min(60, Math.floor(kills * 0.45)) +
       heroesFused * 8 +
       bossesSlain * 22 +
-      (input.won ? 80 : 0),
+      winGoldBonus,
   );
 
   const meritEarned = Math.round(
@@ -659,6 +773,31 @@ export function settleMatch(
   );
   const wave = Math.max(0, Math.floor(input.wave));
 
+  const stageNum =
+    input.stage !== undefined && Number.isFinite(input.stage)
+      ? Math.max(1, Math.floor(input.stage))
+      : Math.max(1, profile.selectedStage);
+  const stageDef = getStageDef(stageNum);
+  const isFirstClear = input.won && stageNum > profile.highestClearedStage;
+  const firstClearIronBonus = isFirstClear ? stageDef.firstClearIronBonus : 0;
+  const ironEarned = input.won
+    ? stageDef.baseIronDrop + firstClearIronBonus
+    : stageDef.defeatIronDrop;
+  const newlyUnlocked: UnlockDisplayInfo[] = isFirstClear
+    ? stageDef.firstClearUnlocks.map(getUnlockDisplayInfo)
+    : [];
+  const nextHighestCleared = isFirstClear
+    ? Math.max(profile.highestClearedStage, stageNum)
+    : profile.highestClearedStage;
+  const nextStage = input.won ? stageNum + 1 : stageNum;
+  const nextSelectedStage = isFirstClear
+    ? stageNum + 1
+    : Math.min(nextHighestCleared + 1, Math.max(1, profile.selectedStage));
+  const nextSelectedMapId =
+    isFirstClear && input.stage !== undefined
+      ? getStageDef(nextSelectedStage).mapId
+      : profile.selectedMapId;
+
   const prevRec = profile.mapRecords[input.mapId] ?? { bestWave: 0, wins: 0, plays: 0 };
   const isNewBestWave = wave > 0 && wave > prevRec.bestWave;
   const nextRec: MapRecord = {
@@ -670,7 +809,8 @@ export function settleMatch(
   let nextInventory = profile.weaponInventory;
   let nextEquippedWeapons = profile.equippedWeapons;
   let lootDrop: MatchLootDrop | undefined;
-  if (input.won || input.bossesSlain >= 1) {
+  const allowWeaponDrop = input.stage === undefined ? true : stageDef.canDropWeapon;
+  if (allowWeaponDrop && (input.won || input.bossesSlain >= 1)) {
     const loot = rollBossVictoryLootDrop(nextInventory, nextEquippedWeapons, rng);
     nextInventory = loot.weaponInventory;
     nextEquippedWeapons = loot.equippedWeapons;
@@ -691,9 +831,13 @@ export function settleMatch(
   const nextProfile: PlayerProfile = {
     ...profile,
     gold: profile.gold + goldEarned,
+    iron: profile.iron + ironEarned,
     merit: profile.merit + meritEarned,
     totalWins: profile.totalWins + (input.won ? 1 : 0),
     totalMatches: profile.totalMatches + 1,
+    selectedMapId: nextSelectedMapId,
+    highestClearedStage: nextHighestCleared,
+    selectedStage: nextSelectedStage,
     mapRecords: {
       ...profile.mapRecords,
       [input.mapId]: nextRec,
@@ -709,7 +853,13 @@ export function settleMatch(
   saveProfile(nextProfile, storage);
 
   return {
+    stage: stageNum,
     goldEarned,
+    ironEarned,
+    firstClearIronBonus,
+    isFirstClear,
+    newlyUnlocked,
+    nextStage,
     meritEarned,
     relicGoldBonus,
     ...(lootDrop ? { lootDrop } : {}),

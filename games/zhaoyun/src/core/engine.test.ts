@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getStageDef, stageToMatchConfig } from '../meta/stages';
 import { getWeaponAtk, getWeaponById } from '../meta/weapons';
 import { runAiStep } from './ai';
 import {
@@ -2082,5 +2083,190 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     s5.enemies.push(zfTarget);
     stepGame(s5, 0.05, MAP_HULAOGUAN);
     expect(zfTarget.stunTimer).toBeCloseTo(1.6 * 1.25, 5);
+  });
+
+  it('Stage 1 feature gates strictly block peasant rolls, brush, talisman, and tacticals for both player and AI', () => {
+    const stage1 = getStageDef(1);
+    const state = createGameState(MAP_HULAOGUAN, {
+      enabledFeatures: stage1.features,
+      stageConfig: stageToMatchConfig(stage1),
+    });
+
+    expect(state.stageNumber).toBe(1);
+    expect(state.rivalName).toBe('黄巾先锋');
+    expect(state.aiThinkInterval).toBe(2.4);
+    expect(state.sides.top.hearts).toBe(4);
+    expect(state.sides.top.maxHearts).toBe(4);
+    expect(state.sides.top.buns).toBe(14);
+    expect(state.sides.bottom.hearts).toBe(INITIAL_HEARTS);
+
+    // 1. 征兵禁用「农」：高值 RNG (0.95..0.999) 下反复征兵也绝不刷出 peasant
+    state.sides.bottom.buns = 5000;
+    for (let i = 0; i < 30; i++) {
+      const batch = recruit(state, 'bottom', () => 0.99);
+      expect(batch.length).toBeGreaterThan(0);
+      expect(batch.some((item) => item.type === 'peasant')).toBe(false);
+    }
+
+    // 2. 击杀敌人与波次推进不会给笔/神兵充能
+    state.phase = 'battle';
+    state.wave = 1;
+    state.waveTimer = 99;
+    state.cells[7][2].occupant = {
+      id: state.nextId++,
+      type: 'soldier',
+      kind: '刀',
+      level: 5,
+      atkTimer: 0,
+      morph: 0,
+      aimAngle: 0,
+    };
+    const weakEnemy = makeEnemy(state, { hp: 1, maxHp: 1, speed: 0, pathDist: 4 });
+    state.enemies.push(weakEnemy);
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.talismanCharge).toBe(0);
+    expect(state.sides.bottom.brushCharge).toBe(0);
+
+    // 过波（wave 1 -> 2）也保持 0 充能
+    state.enemies = [];
+    state.spawnQueue = [];
+    state.waveTimer = 0.01;
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.wave).toBe(2);
+    expect(state.sides.bottom.talismanCharge).toBe(0);
+    expect(state.sides.bottom.brushCharge).toBe(0);
+    expect(state.sides.top.talismanCharge).toBe(0);
+    expect(state.sides.top.brushCharge).toBe(0);
+
+    // 3. 即使强制把充能拉满、战术冷却归零，所有被锁定机制均被严格拒绝
+    state.sides.bottom.talismanCharge = 1;
+    state.sides.bottom.brushCharge = 1;
+    expect(canUseDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 7 })).toBe(false);
+    expect(applyDivineTalisman(state, 'bottom', { zone: 'board', c: 2, r: 7 })).toBe(false);
+    expect(getBrushOptions(state, 'bottom', { zone: 'board', c: 2, r: 7 })).toEqual([]);
+    expect(applyBrushRewrite(state, 'bottom', { zone: 'board', c: 2, r: 7 }, '弓')).toBe(false);
+
+    // 4. 战术冷却不倒计时，且强制归零也无法释放
+    const initialCdSnapshot = { ...state.sides.bottom.tacticals };
+    for (let i = 0; i < 40; i++) stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.tacticals).toEqual(initialCdSnapshot);
+    state.sides.bottom.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0 };
+    expect(canUseTactical(state, 'bottom', 'drill')).toBe(false);
+    expect(useTactical(state, 'bottom', 'drill', MAP_HULAOGUAN)).toBe(false);
+    expect(canUseTactical(state, 'bottom', 'goldShovel')).toBe(false);
+    expect(canUseTactical(state, 'bottom', 'trap')).toBe(false);
+    expect(canUseTactical(state, 'bottom', 'inkSpill')).toBe(false);
+
+    // 5. AI 同样受门控限制，不会触发被锁定的战术或道具
+    state.sides.top.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0 };
+    state.sides.top.talismanCharge = 1;
+    state.sides.top.brushCharge = 1;
+    state.cells[2][3].occupant = {
+      id: state.nextId++,
+      type: 'soldier',
+      kind: '刀',
+      level: 1,
+      atkTimer: 0,
+      morph: 0,
+      aimAngle: 0,
+    };
+    const topLockedBefore = countLockedCells(state, 'top');
+    runAiStep(state, 'top', MAP_HULAOGUAN, () => 0.5);
+    expect(countLockedCells(state, 'top')).toBe(topLockedBefore);
+    expect(state.sides.top.talismanCharge).toBe(1); // 未被消耗
+    expect(state.sides.top.brushCharge).toBe(1); // 未被消耗
+  });
+
+  it('partial feature gating (Stage 2 talisman-only, Stage 3 brush/peasant, Stage 4 drill+goldShovel) and AI think scaling work accurately', () => {
+    // Stage 2: 仅解锁神兵符（笔/农/战术仍锁定）
+    const stage2 = getStageDef(2);
+    const s2 = createGameState(MAP_HULAOGUAN, {
+      enabledFeatures: stage2.features,
+      stageConfig: stageToMatchConfig(stage2),
+    });
+    s2.phase = 'battle';
+    s2.wave = 1;
+    s2.waveTimer = 0.01;
+    s2.spawnQueue = [];
+    stepGame(s2, 0.05, MAP_HULAOGUAN); // 推进至第 2 波
+    expect(s2.sides.bottom.talismanCharge).toBeCloseTo(WAVE_CLEAR_TOOL_CHARGE, 5);
+    expect(s2.sides.bottom.brushCharge).toBe(0);
+
+    // 改字笔开启但「农」禁用时，士兵改字候选不包含「农」；开启「农」后包含「农」
+    const brushNoPeasant = createGameState(MAP_HULAOGUAN, {
+      enabledFeatures: { talisman: true, brush: true, peasant: false, tacticals: [] },
+    });
+    brushNoPeasant.cells[7][2].occupant = {
+      id: brushNoPeasant.nextId++,
+      type: 'soldier',
+      kind: '刀',
+      level: 1,
+      atkTimer: 0,
+      morph: 0,
+      aimAngle: 0,
+    };
+    expect(
+      getBrushOptions(brushNoPeasant, 'bottom', { zone: 'board', c: 2, r: 7 }).some(
+        (o) => o.value === '农',
+      ),
+    ).toBe(false);
+
+    const brushWithPeasant = createGameState(MAP_HULAOGUAN, {
+      enabledFeatures: { talisman: true, brush: true, peasant: true, tacticals: [] },
+    });
+    brushWithPeasant.cells[7][2].occupant = {
+      id: brushWithPeasant.nextId++,
+      type: 'soldier',
+      kind: '刀',
+      level: 1,
+      atkTimer: 0,
+      morph: 0,
+      aimAngle: 0,
+    };
+    expect(
+      getBrushOptions(brushWithPeasant, 'bottom', { zone: 'board', c: 2, r: 7 }).some(
+        (o) => o.value === '农',
+      ),
+    ).toBe(true);
+
+    // Stage 4: 仅 drill & goldShovel 冷却倒计时并可释放；trap & inkSpill 冻结并拒绝
+    const stage4 = getStageDef(4);
+    const s4 = createGameState(MAP_HULAOGUAN, {
+      enabledFeatures: stage4.features,
+      stageConfig: stageToMatchConfig(stage4),
+    });
+    s4.phase = 'battle';
+    s4.wave = 1;
+    s4.waveTimer = 99;
+    const trapCd0 = s4.sides.bottom.tacticals.trap;
+    const inkCd0 = s4.sides.bottom.tacticals.inkSpill;
+    for (let i = 0; i < 40; i++) stepGame(s4, 0.05, MAP_HULAOGUAN); // 2.0s
+    expect(s4.sides.bottom.tacticals.drill).toBeLessThan(TACTICAL_INITIAL_CD.drill);
+    expect(s4.sides.bottom.tacticals.goldShovel).toBeLessThan(TACTICAL_INITIAL_CD.goldShovel);
+    expect(s4.sides.bottom.tacticals.trap).toBe(trapCd0);
+    expect(s4.sides.bottom.tacticals.inkSpill).toBe(inkCd0);
+
+    s4.sides.bottom.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0 };
+    expect(canUseTactical(s4, 'bottom', 'drill')).toBe(true);
+    expect(canUseTactical(s4, 'bottom', 'goldShovel')).toBe(true);
+    expect(canUseTactical(s4, 'bottom', 'trap')).toBe(false);
+    expect(canUseTactical(s4, 'bottom', 'inkSpill')).toBe(false);
+    expect(useTactical(s4, 'bottom', 'drill', MAP_HULAOGUAN)).toBe(true);
+
+    // AI 思考节奏随关卡显著缩放：Stage 1 (2.4s) 在 10s 内决策次数显著少于 Stage 5 (0.9s)
+    const stage1 = getStageDef(1);
+    const stage5 = getStageDef(5);
+    const slowState = createGameState(MAP_HULAOGUAN, { stageConfig: stageToMatchConfig(stage1) });
+    const fastState = createGameState(MAP_HULAOGUAN, { stageConfig: stageToMatchConfig(stage5) });
+    let slowTicks = 0;
+    let fastTicks = 0;
+    for (let i = 0; i < 200; i++) {
+      stepGame(slowState, 0.05, MAP_HULAOGUAN, () => { slowTicks++; }, () => 0.5);
+      stepGame(fastState, 0.05, MAP_HULAOGUAN, () => { fastTicks++; }, () => 0.5);
+    }
+    expect(slowTicks).toBeGreaterThanOrEqual(3);
+    expect(slowTicks).toBeLessThanOrEqual(5);
+    expect(fastTicks).toBeGreaterThanOrEqual(9);
+    expect(fastTicks).toBeGreaterThan(slowTicks * 2);
   });
 });

@@ -56,6 +56,7 @@ import type {
   HeroCharItem,
   HeroRarity,
   HeroUnit,
+  MatchFeatureFlags,
   PeasantItem,
   SfxEvent,
   ShovelItem,
@@ -64,6 +65,7 @@ import type {
   SoldierItem,
   SoldierKind,
   SpawnEntry,
+  StageMatchConfig,
   TacticalId,
 } from './types';
 import {
@@ -146,6 +148,19 @@ function createSideState(side: Side): SideState {
 export interface CreateGameOptions {
   playerRelics?: readonly string[];
   heroWeapons?: Record<string, EquippedWeaponSpec>;
+  enabledFeatures?: Partial<MatchFeatureFlags>;
+  stageConfig?: Partial<StageMatchConfig>;
+}
+
+export const ALL_MATCH_FEATURES: Readonly<MatchFeatureFlags> = {
+  talisman: true,
+  brush: true,
+  peasant: true,
+  tacticals: ['drill', 'goldShovel', 'trap', 'inkSpill'],
+};
+
+export function isTacticalEnabled(state: GameState, id: TacticalId): boolean {
+  return state.features.tacticals.includes(id);
 }
 
 function hasSideRelic(s: SideState, relicId: string): boolean {
@@ -172,9 +187,40 @@ export function createGameState(
   map: MapDef = MAP_HULAOGUAN,
   options?: CreateGameOptions,
 ): GameState {
+  const features: MatchFeatureFlags = {
+    talisman: options?.enabledFeatures?.talisman ?? true,
+    brush: options?.enabledFeatures?.brush ?? true,
+    peasant: options?.enabledFeatures?.peasant ?? true,
+    tacticals: options?.enabledFeatures?.tacticals
+      ? Array.from(new Set(options.enabledFeatures.tacticals))
+      : [...TACTICAL_IDS],
+  };
+
+  const stageNumber =
+    typeof options?.stageConfig?.stageNumber === 'number' &&
+    Number.isFinite(options.stageConfig.stageNumber) &&
+    options.stageConfig.stageNumber >= 1
+      ? Math.floor(options.stageConfig.stageNumber)
+      : 1;
+  const rivalName =
+    typeof options?.stageConfig?.rivalName === 'string' &&
+    options.stageConfig.rivalName.trim().length > 0
+      ? options.stageConfig.rivalName.trim()
+      : '敌方守将';
+  const aiThinkInterval =
+    typeof options?.stageConfig?.aiThinkInterval === 'number' &&
+    Number.isFinite(options.stageConfig.aiThinkInterval) &&
+    options.stageConfig.aiThinkInterval > 0
+      ? options.stageConfig.aiThinkInterval
+      : AI_THINK_INTERVAL_SEC;
+
   const state: GameState = {
     mapId: map.id,
     mapName: map.name,
+    features,
+    stageNumber,
+    rivalName,
+    aiThinkInterval,
     phase: 'opening',
     time: 0,
     wave: 0,
@@ -240,6 +286,27 @@ export function createGameState(
       }
     }
     state.sides.bottom.heroWeapons = cleanWeapons;
+  }
+
+  if (options?.stageConfig) {
+    const top = state.sides.top;
+    if (
+      typeof options.stageConfig.aiHearts === 'number' &&
+      Number.isFinite(options.stageConfig.aiHearts) &&
+      options.stageConfig.aiHearts >= 1
+    ) {
+      const h = Math.floor(options.stageConfig.aiHearts);
+      top.hearts = h;
+      top.maxHearts = h;
+    }
+    if (
+      typeof options.stageConfig.aiStartBuns === 'number' &&
+      Number.isFinite(options.stageConfig.aiStartBuns) &&
+      options.stageConfig.aiStartBuns >= 0
+    ) {
+      top.buns = Math.floor(options.stageConfig.aiStartBuns);
+    }
+    top.aiTimer = aiThinkInterval * 0.5;
   }
 
   return state;
@@ -425,7 +492,7 @@ export function recruit(state: GameState, side: Side, rng: RngFn = Math.random):
     const bannerMult = side === 'bottom' && hasSideRelic(s, 'hero_banner') ? 1.35 : 1;
     const wHero = eligibleHeroChars.length > 0 ? RECRUIT_WEIGHTS.heroChar * bannerMult : 0;
     const wShovel = needShovel ? RECRUIT_WEIGHTS.shovel : 0;
-    const wPeasant = RECRUIT_WEIGHTS.peasant;
+    const wPeasant = state.features.peasant ? RECRUIT_WEIGHTS.peasant : 0;
     const roll = rng() * (wSoldier + wHero + wShovel + wPeasant);
 
     let item: BenchItem;
@@ -949,6 +1016,7 @@ const GOLD_BRUSH_FALLBACK_CHARS: readonly string[] = [
 
 /** 查询某位置使用「改字笔」可改写的候选列表（最多 4 项；优先凑齐棋盘上已有睡觉单字的武将配方） */
 export function getBrushOptions(state: GameState, side: Side, loc: DragLocation): BrushOption[] {
+  if (!state.features.brush) return [];
   let item: BenchItem | null = null;
   if (loc.zone === 'bench') {
     if (loc.index < 0 || loc.index >= BENCH_SIZE) return [];
@@ -963,10 +1031,11 @@ export function getBrushOptions(state: GameState, side: Side, loc: DragLocation)
   }
 
   if (item.type === 'soldier') {
-    return [
-      ...SOLDIER_KINDS.filter((k) => k !== item.kind).map((value) => ({ value })),
-      { value: '农' },
-    ];
+    const opts: BrushOption[] = SOLDIER_KINDS.filter((k) => k !== item.kind).map((value) => ({
+      value,
+    }));
+    if (state.features.peasant) opts.push({ value: '农' });
+    return opts;
   }
   if (item.type === 'peasant') {
     return SOLDIER_KINDS.map((value) => ({ value }));
@@ -1073,7 +1142,7 @@ export function applyBrushRewrite(
   loc: DragLocation,
   targetValue: string,
 ): boolean {
-  if (state.paused || state.winner) return false;
+  if (state.paused || state.winner || !state.features.brush) return false;
   const s = state.sides[side];
   if (s.brushCharge < 1) return false;
 
@@ -1128,6 +1197,7 @@ export function applyBrushRewrite(
 
 /** 校验目标位置是否为「神兵符」合法升级对象（兵种/农 < Lv.5、单字/合体武将 < Lv.3） */
 export function canUseDivineTalisman(state: GameState, side: Side, loc: DragLocation): boolean {
+  if (!state.features.talisman) return false;
   if (loc.zone === 'bench') {
     if (loc.index < 0 || loc.index >= BENCH_SIZE) return false;
     const item = state.sides[side].bench[loc.index];
@@ -1148,7 +1218,7 @@ export function canUseDivineTalisman(state: GameState, side: Side, loc: DragLoca
 
 /** 使用「神兵符」立即为目标单位提升 1 级 */
 export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocation): boolean {
-  if (state.paused || state.winner) return false;
+  if (state.paused || state.winner || !state.features.talisman) return false;
   const s = state.sides[side];
   if (s.talismanCharge < 1) return false;
   if (!canUseDivineTalisman(state, side, loc)) return false;
@@ -1265,9 +1335,10 @@ function pickBestLockedCellForGoldShovel(
   return bestCell;
 }
 
-/** 校验指定战术当前是否可释放（需处于战斗阶段、未暂停、未分胜负且冷却归零；金铲还需场上仍有暗格） */
+/** 校验指定战术当前是否可释放（需处于战斗阶段、未暂停、未分胜负、本关已启用且冷却归零；金铲还需场上仍有暗格） */
 export function canUseTactical(state: GameState, side: Side, id: TacticalId): boolean {
   if (
+    !state.features.tacticals.includes(id) ||
     state.phase !== 'battle' ||
     state.paused ||
     state.winner !== null ||
@@ -1488,8 +1559,12 @@ function startNextWave(state: GameState): void {
   if (state.wave > 1) {
     for (const side of ['top', 'bottom'] as Side[]) {
       const s = state.sides[side];
-      s.talismanCharge = Math.min(1, s.talismanCharge + WAVE_CLEAR_TOOL_CHARGE);
-      s.brushCharge = Math.min(1, s.brushCharge + WAVE_CLEAR_TOOL_CHARGE);
+      if (state.features.talisman) {
+        s.talismanCharge = Math.min(1, s.talismanCharge + WAVE_CLEAR_TOOL_CHARGE);
+      }
+      if (state.features.brush) {
+        s.brushCharge = Math.min(1, s.brushCharge + WAVE_CLEAR_TOOL_CHARGE);
+      }
     }
   }
   state.spawnQueue = buildWaveEntries(state.wave);
@@ -1771,14 +1846,18 @@ function damageEnemy(
     sideState.buns += e.reward;
     const chargeMult =
       e.side === 'bottom' && hasSideRelic(sideState, 'imperial_jade') ? 1.25 : 1;
-    sideState.talismanCharge = Math.min(
-      1,
-      sideState.talismanCharge + (1 / TALISMAN_CHARGE_KILLS) * chargeMult,
-    );
-    sideState.brushCharge = Math.min(
-      1,
-      sideState.brushCharge + (1 / BRUSH_CHARGE_KILLS) * chargeMult,
-    );
+    if (state.features.talisman) {
+      sideState.talismanCharge = Math.min(
+        1,
+        sideState.talismanCharge + (1 / TALISMAN_CHARGE_KILLS) * chargeMult,
+      );
+    }
+    if (state.features.brush) {
+      sideState.brushCharge = Math.min(
+        1,
+        sideState.brushCharge + (1 / BRUSH_CHARGE_KILLS) * chargeMult,
+      );
+    }
     state.stats.kills[e.side] += 1;
     if (e.isBoss) state.stats.bossesSlain[e.side] += 1;
     if (e.side === 'bottom' && hasSideRelic(sideState, 'mojin_captain') && rng() < 0.3) {
@@ -2380,7 +2459,7 @@ function stepGameOnce(
     }
     if (state.phase === 'battle') {
       for (const tid of TACTICAL_IDS) {
-        if (s.tacticals[tid] > 0) {
+        if (state.features.tacticals.includes(tid) && s.tacticals[tid] > 0) {
           s.tacticals[tid] = Math.max(0, s.tacticals[tid] - dt);
         }
       }
@@ -3329,7 +3408,7 @@ function stepGameOnce(
     const top = state.sides.top;
     top.aiTimer -= dt;
     if (top.aiTimer <= 0) {
-      top.aiTimer = AI_THINK_INTERVAL_SEC * (0.85 + rng() * 0.4);
+      top.aiTimer = state.aiThinkInterval * (0.85 + rng() * 0.4);
       onAiThink(state, 'top', map, rng);
     }
   }
