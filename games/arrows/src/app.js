@@ -54,8 +54,6 @@ class ArrowsApp {
     this.dragStart = null;
     this.isDragging = false;
     this.didPinch = false;
-    this.didLongPress = false;
-    this.longPressTimer = null;
     this.lastPinchDist = 0;
     this.lastPinchMid = null;
 
@@ -743,13 +741,6 @@ class ArrowsApp {
     }
   }
 
-  _clearLongPress() {
-    if (this.longPressTimer) {
-      clearTimeout(this.longPressTimer);
-      this.longPressTimer = null;
-    }
-  }
-
   _bindCanvasGestures() {
     const canvas = this.dom.canvas;
     const DRAG_THRESHOLD = 7;
@@ -780,26 +771,7 @@ class ArrowsApp {
         this.dragStart = { x: pos.x, y: pos.y };
         this.isDragging = false;
         this.didPinch = false;
-        this.didLongPress = false;
-        this._clearLongPress();
-
-        // Long-press (>= 280ms) previews arrow sightline without spending hearts
-        if (this.state?.status === 'playing' && !this.modalOpen) {
-          this.longPressTimer = setTimeout(() => {
-            this.longPressTimer = null;
-            if (this.activePointers.size === 1 && !this.isDragging && !this.didPinch) {
-              const hit = this.renderer.hitTest(pos.x, pos.y);
-              if (hit) {
-                this.didLongPress = true;
-                this.renderer.setInspectedArrow(hit.id);
-                this._haptic(10);
-              }
-            }
-          }, 280);
-        }
       } else if (this.activePointers.size === 2) {
-        this._clearLongPress();
-        this.renderer.setInspectedArrow(null);
         // Initialize pinch-zoom baseline
         const pts = Array.from(this.activePointers.values());
         this.lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
@@ -832,7 +804,6 @@ class ArrowsApp {
       prev.y = pos.y;
 
       if (this.activePointers.size >= 2) {
-        this._clearLongPress();
         const pts = Array.from(this.activePointers.values());
         const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
         const mid = {
@@ -856,14 +827,7 @@ class ArrowsApp {
       // Single pointer drag check
       if (!this.didPinch) {
         const totalMove = Math.hypot(pos.x - prev.startX, pos.y - prev.startY);
-        if (this.didLongPress) {
-          // While long-pressing, allow sliding finger over arrows to inspect their sightlines live
-          const hit = this.renderer.hitTest(pos.x, pos.y);
-          this.renderer.setInspectedArrow(hit ? hit.id : null);
-          return;
-        }
         if (!this.isDragging && totalMove >= DRAG_THRESHOLD) {
-          this._clearLongPress();
           this.isDragging = true;
           canvas.classList.add('dragging');
           this.renderer.setHoveredArrow(null);
@@ -875,11 +839,9 @@ class ArrowsApp {
     });
 
     const handlePointerEnd = (e, isCancel = false) => {
-      this._clearLongPress();
       const ptr = this.activePointers.get(e.pointerId);
       const wasSingle = this.activePointers.size === 1;
-      const shouldTap =
-        !isCancel && wasSingle && !this.isDragging && !this.didPinch && !this.didLongPress && ptr;
+      const shouldTap = !isCancel && wasSingle && !this.isDragging && !this.didPinch && ptr;
 
       this.activePointers.delete(e.pointerId);
 
@@ -890,9 +852,7 @@ class ArrowsApp {
 
       if (this.activePointers.size === 0) {
         canvas.classList.remove('dragging');
-        if (this.didLongPress) {
-          this.renderer.setInspectedArrow(null);
-        } else if (shouldTap && this.state?.status === 'playing' && !this.modalOpen) {
+        if (shouldTap && this.state?.status === 'playing' && !this.modalOpen) {
           const pos = getLocalPos(e);
           const hit = this.renderer.hitTest(pos.x, pos.y);
           if (hit) {
@@ -901,7 +861,6 @@ class ArrowsApp {
         }
         this.isDragging = false;
         this.didPinch = false;
-        this.didLongPress = false;
       }
     };
 

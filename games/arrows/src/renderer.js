@@ -262,7 +262,6 @@ export class ArrowRenderer {
 
     // Interactive state
     this.hoveredArrowId = null;
-    this.inspectedArrowId = null;
     this.hintArrowId = null;
     this.hintStartedAt = 0;
 
@@ -353,13 +352,6 @@ export class ArrowRenderer {
     }
   }
 
-  setInspectedArrow(arrowId) {
-    if (this.inspectedArrowId !== arrowId) {
-      this.inspectedArrowId = arrowId;
-      this.requestRender();
-    }
-  }
-
   _getDensityScale() {
     const maxDim = Math.max(this.rows, this.cols);
     if (maxDim >= 24) return 0.84; // ~0.193 * cellSize for high-density boards (L05+)
@@ -396,7 +388,6 @@ export class ArrowRenderer {
       this.particles = [];
       this.hintArrowId = null;
       this.hoveredArrowId = null;
-      this.inspectedArrowId = null;
       this.resetCamera(false);
     }
     this.requestRender();
@@ -794,35 +785,23 @@ export class ArrowRenderer {
     const m = this.getCameraMetrics();
     ctx.translate(m.originX, m.originY);
 
-    // 2) Draw subtle grid dots (and optional guideline mesh/rays)
-    this._drawGridDots(ctx, m.cellSize);
+    // 2) Pure alignment dot matrix (only rendered when # 辅助线 is enabled)
     if (this.guidelines) {
-      this._drawGuidelinesUnderlay(ctx, m.cellSize);
+      this._drawAlignmentDots(ctx, m.cellSize);
     }
 
     // 3) Draw alive arrows (normal + hovered + blocked recoil + hinted)
     let hintedArrow = null;
-    let focusedArrow = null;
-    const focusId = this.inspectedArrowId ?? this.hoveredArrowId;
-
     for (let i = 0; i < this.arrows.length; i++) {
       const arrow = this.arrows[i];
       if (arrow.id === this.hintArrowId) {
         hintedArrow = arrow;
         continue; // draw hinted arrow on top for maximum clarity
       }
-      if (arrow.id === focusId) {
-        focusedArrow = arrow;
-      }
       this._drawAliveArrow(ctx, arrow, m.cellSize, now, false);
     }
 
-    // 3b) Draw focused/inspected/hovered guideline ON TOP of arrows layer
-    if (focusedArrow && (this.guidelines || this.inspectedArrowId === focusedArrow.id)) {
-      this._drawFocusedGuideline(ctx, focusedArrow, m.cellSize);
-    }
-
-    // Draw hinted arrow on top with pulsing glow & escape ray preview
+    // Draw hinted arrow on top with pulsing glow & escape ray preview (only on explicit Hint)
     if (hintedArrow) {
       this._drawHintEffect(ctx, hintedArrow, m.cellSize, now);
       this._drawAliveArrow(ctx, hintedArrow, m.cellSize, now, true);
@@ -840,210 +819,29 @@ export class ArrowRenderer {
     ctx.restore();
   }
 
-  _drawGridDots(ctx, cellSize) {
+  /**
+   * Render pure non-spoiler position alignment dot matrix at grid intersections (c, r)
+   * when `# 辅助线` is enabled. Because arrows travel along cell centers (c + 0.5, r + 0.5),
+   * placing dots at integer corners cleanly brackets every row/column lane even on 100%-full
+   * boards and makes distant alignment across cleared gaps effortless to read by eye.
+   */
+  _drawAlignmentDots(ctx, cellSize) {
     const isLight = this.theme === 'light';
-    const dotColor = isLight ? 'rgba(30, 46, 80, 0.13)' : 'rgba(255, 255, 255, 0.09)';
-    const dotRadius = clamp(cellSize * 0.065, 1.0, 2.2);
-
-    ctx.fillStyle = dotColor;
-    for (let r = 0; r < this.rows; r++) {
-      const y = (r + 0.5) * cellSize;
-      for (let c = 0; c < this.cols; c++) {
-        const x = (c + 0.5) * cellSize;
-        ctx.beginPath();
-        ctx.arc(x, y, dotRadius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  }
-
-  _traceArrowRay(arrow) {
-    const tip = arrow.cells[arrow.cells.length - 1];
-    const vec = DIR_VEC[arrow.dir];
-    if (!vec) return null;
-
-    let r = tip.r;
-    let c = tip.c;
-    let emptySteps = 0;
-    let hitBlocker = false;
-    let blockerCell = null;
-
-    while (true) {
-      const nr = r + vec.dr;
-      const nc = c + vec.dc;
-      if (nr < 0 || nr >= this.rows || nc < 0 || nc >= this.cols) {
-        break;
-      }
-      const occ = this.cellMap.get(`${nr},${nc}`);
-      if (occ != null) {
-        hitBlocker = true;
-        blockerCell = { r: nr, c: nc };
-        break;
-      }
-      emptySteps++;
-      r = nr;
-      c = nc;
-    }
-
-    return { tip, vec, endR: r, endC: c, emptySteps, hitBlocker, blockerCell };
-  }
-
-  _drawGuidelinesUnderlay(ctx, cellSize) {
-    const isLight = this.theme === 'light';
-    const boardW = this.cols * cellSize;
-    const boardH = this.rows * cellSize;
+    const dotColor = isLight ? 'rgba(42, 60, 94, 0.26)' : 'rgba(218, 230, 250, 0.25)';
+    const dotRadius = clamp(cellSize * 0.068, 1.15, 2.2);
 
     ctx.save();
-
-    // 1) Crisp subtle grid alignment lines
-    ctx.strokeStyle = isLight ? 'rgba(22, 168, 140, 0.16)' : 'rgba(100, 214, 190, 0.13)';
-    ctx.lineWidth = 1;
+    ctx.fillStyle = dotColor;
     ctx.beginPath();
     for (let r = 0; r <= this.rows; r++) {
       const y = r * cellSize;
-      ctx.moveTo(0, y);
-      ctx.lineTo(boardW, y);
-    }
-    for (let c = 0; c <= this.cols; c++) {
-      const x = c * cellSize;
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, boardH);
-    }
-    ctx.stroke();
-
-    // 2) Dashed sightlines for unobstructed arrows (extending ~1.5 cells past board edge)
-    //    and blocked arrows that have >= 1 empty cell ahead (with subtle stop-tick)
-    const dashLen = clamp(cellSize * 0.28, 3.2, 7.5);
-    const gapLen = clamp(cellSize * 0.2, 2.5, 5.5);
-    const focusId = this.inspectedArrowId ?? this.hoveredArrowId;
-
-    for (let i = 0; i < this.arrows.length; i++) {
-      const arrow = this.arrows[i];
-      if (arrow.id === focusId || arrow.id === this.hintArrowId) continue;
-
-      const trace = this._traceArrowRay(arrow);
-      if (!trace) continue;
-      const { tip, vec, endR, endC, emptySteps, hitBlocker, blockerCell } = trace;
-
-      // Skip zero-gap immediately adjacent blockers in passive underlay to avoid noise
-      if (hitBlocker && emptySteps === 0) continue;
-
-      const color = this._resolveColor(arrow);
-      const startX = (tip.c + 0.5 + vec.dc * 0.32) * cellSize;
-      const startY = (tip.r + 0.5 + vec.dr * 0.32) * cellSize;
-
-      let endX;
-      let endY;
-      if (!hitBlocker) {
-        // Extend 1.45 cells past the board outer edge so perimeter escape rays are unmistakably clear
-        const overhang = 1.45;
-        const edgeX =
-          vec.dc > 0
-            ? this.cols + overhang
-            : vec.dc < 0
-              ? -overhang
-              : tip.c + 0.5;
-        const edgeY =
-          vec.dr > 0
-            ? this.rows + overhang
-            : vec.dr < 0
-              ? -overhang
-              : tip.r + 0.5;
-        endX = edgeX * cellSize;
-        endY = edgeY * cellSize;
-      } else {
-        endX = (blockerCell.c + 0.5 - vec.dc * 0.34) * cellSize;
-        endY = (blockerCell.r + 0.5 - vec.dr * 0.34) * cellSize;
+      for (let c = 0; c <= this.cols; c++) {
+        const x = c * cellSize;
+        ctx.moveTo(x + dotRadius, y);
+        ctx.arc(x, y, dotRadius, 0, Math.PI * 2);
       }
-
-      ctx.save();
-      ctx.setLineDash([dashLen, gapLen]);
-      ctx.beginPath();
-      ctx.moveTo(startX, startY);
-      ctx.lineTo(endX, endY);
-      ctx.lineWidth = Math.max(1.35, cellSize * 0.075);
-      ctx.strokeStyle = color;
-      ctx.globalAlpha = !hitBlocker ? (isLight ? 0.62 : 0.66) : (isLight ? 0.44 : 0.48);
-      ctx.stroke();
-
-      ctx.setLineDash([]);
-      if (!hitBlocker) {
-        // Small outer endpoint dot outside the board edge
-        ctx.fillStyle = color;
-        ctx.globalAlpha = isLight ? 0.78 : 0.82;
-        ctx.beginPath();
-        ctx.arc(endX, endY, clamp(cellSize * 0.11, 2.2, 4), 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        // Subtle perpendicular stop-bar right before blocker cell
-        const nx = -vec.dr;
-        const ny = vec.dc;
-        const tickHalf = clamp(cellSize * 0.16, 2.5, 5);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = Math.max(1.4, cellSize * 0.075);
-        ctx.globalAlpha = isLight ? 0.58 : 0.62;
-        ctx.beginPath();
-        ctx.moveTo(endX - nx * tickHalf, endY - ny * tickHalf);
-        ctx.lineTo(endX + nx * tickHalf, endY + ny * tickHalf);
-        ctx.stroke();
-      }
-      ctx.restore();
     }
-
-    ctx.restore();
-  }
-
-  _drawFocusedGuideline(ctx, arrow, cellSize) {
-    const trace = this._traceArrowRay(arrow);
-    if (!trace) return;
-    const { tip, vec, hitBlocker, blockerCell } = trace;
-    const isLight = this.theme === 'light';
-
-    const startX = (tip.c + 0.5 + vec.dc * 0.34) * cellSize;
-    const startY = (tip.r + 0.5 + vec.dr * 0.34) * cellSize;
-
-    let endX;
-    let endY;
-    if (!hitBlocker) {
-      const overhang = 1.6;
-      endX = (vec.dc > 0 ? this.cols + overhang : vec.dc < 0 ? -overhang : tip.c + 0.5) * cellSize;
-      endY = (vec.dr > 0 ? this.rows + overhang : vec.dr < 0 ? -overhang : tip.r + 0.5) * cellSize;
-    } else {
-      endX = (blockerCell.c + 0.5) * cellSize;
-      endY = (blockerCell.r + 0.5) * cellSize;
-    }
-
-    const rayColor = hitBlocker
-      ? '#ff546a'
-      : isLight
-        ? '#129b81'
-        : '#5ef0d2';
-
-    ctx.save();
-    ctx.strokeStyle = rayColor;
-    ctx.lineWidth = Math.max(2.1, cellSize * 0.1);
-    ctx.globalAlpha = 0.92;
-    ctx.setLineDash([clamp(cellSize * 0.3, 4, 8), clamp(cellSize * 0.2, 3, 6)]);
-    ctx.shadowColor = rayColor;
-    ctx.shadowBlur = 6;
-    ctx.beginPath();
-    ctx.moveTo(startX, startY);
-    ctx.lineTo(endX, endY);
-    ctx.stroke();
-
-    ctx.setLineDash([]);
-    if (!hitBlocker) {
-      ctx.fillStyle = rayColor;
-      ctx.beginPath();
-      ctx.arc(endX, endY, clamp(cellSize * 0.15, 3, 5.5), 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.strokeStyle = rayColor;
-      ctx.lineWidth = Math.max(2, cellSize * 0.09);
-      ctx.beginPath();
-      ctx.arc(endX, endY, clamp(cellSize * 0.32, 5, 11), 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1054,9 +852,9 @@ export class ArrowRenderer {
     let glowColor = null;
     let glowBlur = 0;
 
-    // Hover or long-press inspect highlight
-    if (arrow.id === this.hoveredArrowId || arrow.id === this.inspectedArrowId) {
-      lineWidthScale = 1.12;
+    // Neutral hover highlight on arrow body (does not reveal escapability)
+    if (arrow.id === this.hoveredArrowId) {
+      lineWidthScale = 1.1;
       glowColor = color;
       glowBlur = 8;
     }
