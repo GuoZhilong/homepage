@@ -6,7 +6,7 @@ export type CellKind = 'void' | 'road' | 'locked' | 'unlocked'; // 8×10 满矩�
 export type GamePhase = 'opening' | 'battle';
 export type GameSpeed = 1 | 2;
 export type BossTrait = 'tanky' | 'brisk' | 'warlord' | 'mystic';
-export type TacticalId = 'drill' | 'goldShovel' | 'trap' | 'inkSpill';
+export type TacticalId = 'drill' | 'goldShovel' | 'trap' | 'inkSpill' | 'haste';
 
 export type SfxEventKind =
   | 'recruit'
@@ -61,6 +61,8 @@ export interface SoldierItem {
   morph: number; // 0..1 attack morph animation intensity
   aimAngle: number;
   hasTarget?: boolean;
+  unitHasteTimer?: number;
+  unitHasteMult?: number;
 }
 
 export interface HeroCharItem {
@@ -82,6 +84,8 @@ export interface PeasantItem {
   level: number;
   prodTimer: number;
   harvestPop: number;
+  unitHasteTimer?: number;
+  unitHasteMult?: number;
 }
 
 export interface HeroUnit {
@@ -108,6 +112,22 @@ export interface HeroUnit {
   morph: number;
   aimAngle: number;
   skillFlash: number; // 0..1
+  unitHasteTimer?: number;
+  unitHasteMult?: number;
+  killStacks?: number; // 点钢枪击杀叠加层数（0..15）
+}
+
+export interface SpiritSnake {
+  id: number;
+  heroId: number;
+  side: Side;
+  x: number;
+  y: number;
+  atkTimer: number;
+  enraged: boolean;
+  enrageTimer: number;
+  aimAngle: number;
+  biteFlash: number;
 }
 
 export type BenchItem = SoldierItem | HeroCharItem | ShovelItem | PeasantItem;
@@ -159,6 +179,8 @@ export interface Enemy {
   laneOffset: number; // 垂直路面的微小偏移（[-0.11, +0.11]，Boss 为 0）
   traitTimer?: number;
   surgeTimer?: number;
+  armorShredTimer?: number; // 马超破甲：受击伤害 +20%
+  minionHasteTimer?: number; // 张角妖术：同场小兵移速 +28%
 }
 
 export type ProjectileKind = 'arrow' | 'spear' | 'fireArrow' | 'crescent';
@@ -182,6 +204,7 @@ export interface Projectile {
   burnSec?: number;
   slowSec?: number;
   stunSec?: number;
+  armorShredSec?: number;
   sourceHeroId?: number;
   color: string;
 }
@@ -202,7 +225,15 @@ export type EffectKind =
   | 'sonicWave'
   | 'hitSpark'
   | 'spearLunge'
-  | 'stuckArrow';
+  | 'stuckArrow'
+  | 'sell_bun'
+  | 'crescent_wave'
+  | 'flying_spear'
+  | 'blade_cleave'
+  | 'holy_sword_stun'
+  | 'drill_result'
+  | 'haste_aura'
+  | 'mystic_haste';
 
 export interface VisualEffect {
   id: number;
@@ -274,10 +305,10 @@ export interface SideState {
   brushCharge: number; // 0..1 改字笔充能进度
   talismanCharge: number; // 0..1 神兵符充能进度
   tacticals: Record<TacticalId, number>; // 各战术剩余冷却秒数（0 = 就绪）
-  hasteTimer: number; // Liu Bei / Guan Ping / 练兵符 buff
+  hasteTimer: number; // Liu Bei 团队攻速鼓舞 buff
   hasteMult: number;
   intimidateTimer: number; // Lv Bu warlord debuff (>0 reduces attack speed to 0.78x unless hasteTimer > 0)
-  inkSlowTimer: number; // 敌方「擂台」泼墨减速（>0 期间攻速 ×0.75）
+  inkSlowTimer: number; // 敌方「砚台」泼墨减速（>0 期间攻速 ×0.75）
   dangerPulse: number; // 0..1 when enemy near goal
   goalHitFlash: number; // 0..1
   speechBubble: { text: string; timer: number } | null;
@@ -286,6 +317,9 @@ export interface SideState {
   heroWeapons: Record<string, EquippedWeaponSpec>;
   xumingBonusUsed: boolean;
   meteorWaveFired: number;
+  luoyangShovelTimer: number; // 洛阳铲每 60s 自动产铲倒计时
+  gudingBunCd: number; // 古锭刀产包子 8s 内置冷却
+  weaponKillStacks: Record<string, number>; // 点钢枪击杀叠加（按武将名跨移位保留）
 }
 
 export interface GameBanner {
@@ -311,6 +345,7 @@ export interface StageMatchConfig {
   aiHearts: number;
   aiStartBuns: number;
   aiThinkInterval: number;
+  minionHpScale?: number;
 }
 
 export interface GameState {
@@ -320,6 +355,7 @@ export interface GameState {
   stageNumber: number;
   rivalName: string;
   aiThinkInterval: number;
+  minionHpScale: number;
   phase: GamePhase;
   time: number;
   wave: number;
@@ -333,6 +369,7 @@ export interface GameState {
   nextId: number;
   cells: BoardCell[][]; // [r][c]
   heroes: Map<number, HeroUnit>;
+  spiritSnakes: SpiritSnake[];
   enemies: Enemy[];
   traps: RoadTrap[];
   projectiles: Projectile[];
@@ -365,3 +402,5 @@ export interface DragPreview {
   fuseRarity?: HeroRarity;
   fuseName?: string;
 }
+
+export type BattleState = GameState;

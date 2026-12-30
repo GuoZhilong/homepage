@@ -6,7 +6,10 @@ export type RelicId =
   | 'mire_mud'
   | 'hero_banner'
   | 'meteor_stone'
-  | 'imperial_jade';
+  | 'imperial_jade'
+  | 'promotion'
+  | 'far_sight'
+  | 'full_throttle';
 
 export const MAX_EQUIPPED_RELICS = 3;
 
@@ -21,7 +24,7 @@ export interface RelicDef {
   accent: string;
 }
 
-/** 8 件神秘商人随身宝物（购买后永久持有，战前最多装备 3 件并在局内实装生效） */
+/** 11 件神秘商人随身宝物（购买后永久持有，战前最多装备 3 件并在局内实装生效） */
 export const RELIC_CATALOG: readonly RelicDef[] = [
   {
     id: 'luoyang_shovel',
@@ -29,8 +32,8 @@ export const RELIC_CATALOG: readonly RelicDef[] = [
     glyph: '铲',
     rarity: 'common',
     price: 80,
-    shortEffect: '开局开垦1格暗格并赠1铲',
-    detail: '开局立即免费开垦 1 格最优暗格，并赠 1 把铁铲入营帐。',
+    shortEffect: '开局赠1铲，每60秒生成1铲',
+    detail: '开局赠 1 把铁铲入营帐，且战斗中每 60 秒自动生成 1 把铁铲（营帐已满时自动开垦 1 格最优暗格）。',
     accent: '#6b7280',
   },
   {
@@ -49,8 +52,8 @@ export const RELIC_CATALOG: readonly RelicDef[] = [
     glyph: '丹',
     rarity: 'common',
     price: 110,
-    shortEffect: '阿斗红心 +1，首伤 +6 包子',
-    detail: '己方阿斗红心上限 +1，且首次失心额外返还 +6 包子。',
+    shortEffect: '阿斗红心 +3，首伤 +6 包子',
+    detail: '己方阿斗红心上限与初始红心 +3（6→9），且首次失心额外返还 +6 包子。',
     accent: '#b84438',
   },
   {
@@ -102,6 +105,36 @@ export const RELIC_CATALOG: readonly RelicDef[] = [
     shortEffect: '全军伤害 +15%，笔/符充能 +25%',
     detail: '我方全军（兵种与名将）伤害 +15%，笔/神兵符击杀充能 +25%。',
     accent: '#b8860b',
+  },
+  {
+    id: 'promotion',
+    name: '升职',
+    glyph: '升',
+    rarity: 'rare',
+    price: 150,
+    shortEffect: '征兵兵种22%概率直接为Lv.2',
+    detail: '征兵抽出的兵种有 22% 概率直接以 Lv.2 形态登场，大幅提速前期成型。',
+    accent: '#d97706',
+  },
+  {
+    id: 'far_sight',
+    name: '御敌千里',
+    glyph: '远',
+    rarity: 'rare',
+    price: 160,
+    shortEffect: '远程单位攻击范围 +50%',
+    detail: '所有远程单位（弓、黄忠、黄祖）攻击范围永久 +50%，全屏压制敌军。',
+    accent: '#0f766e',
+  },
+  {
+    id: 'full_throttle',
+    name: '齐头并进',
+    glyph: '进',
+    rarity: 'epic',
+    price: 220,
+    shortEffect: '我军攻速 +50%，己方敌兵移速 +30%',
+    detail: '双刃高风险宝物：我方全军攻速 +50%，同时己方战区敌兵移速 +30%。',
+    accent: '#9f1239',
   },
 ];
 

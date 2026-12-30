@@ -303,11 +303,15 @@ describe('PlayerProfile persistence, legacy migration & match settlement (src/me
 });
 
 describe('Mysterious Merchant relic catalog, buy/equip loadout & mojin bonus (src/meta/relics.ts)', () => {
-  it('defines 8 classic relics and allows buying, auto-equipping up to 3 slots, toggling, and persisting', () => {
-    expect(RELIC_CATALOG.length).toBe(8);
+  it('defines 11 classic relics (including 升职/御敌千里/齐头并进) and allows buying, auto-equipping up to 3 slots, toggling, and persisting', () => {
+    expect(RELIC_CATALOG.length).toBe(11);
     expect(MAX_EQUIPPED_RELICS).toBe(3);
     expect(getRelicById('luoyang_shovel')?.price).toBe(80);
     expect(getRelicById('imperial_jade')?.price).toBe(260);
+    expect(getRelicById('promotion')?.name).toBe('升职');
+    expect(getRelicById('far_sight')?.name).toBe('御敌千里');
+    expect(getRelicById('full_throttle')?.name).toBe('齐头并进');
+    expect(getRelicById('xuming_dan')?.shortEffect).toContain('+3');
 
     const store = createMemoryStorage();
     let profile = loadProfile(store);
@@ -395,9 +399,14 @@ describe('Permanent Weapon Backpack (src/meta/weapons.ts & profile.ts)', () => {
     expect(WEAPON_UPGRADE_IRON_COSTS).toEqual([2, 3, 5, 8]);
 
     const spear = getWeaponById('liangyin_spear')!;
+    expect(spear.name).toBe('龙胆亮银枪');
     expect(spear.forgeIron).toBe(2);
     expect(getWeaponById('qinglong_blade')?.forgeIron).toBe(4);
-    expect(getWeaponById('fangtian_halberd')?.forgeIron).toBe(6);
+    expect(getWeaponById('sanjian_blade')?.baseAtk).toBe(4.0);
+    expect(getWeaponById('guding_blade')?.forgeIron).toBe(6);
+    expect(getWeaponById('diangang_spear')?.forgeIron).toBe(6);
+    expect(getWeaponById('baodiao_bow')?.name).toBe('落日弓');
+    expect(getWeaponById('shuanggu_sword')?.name).toBe('倚天剑');
     expect(isWeaponPreferredFor(spear, '赵云')).toBe(true);
     expect(isWeaponPreferredFor(spear, '关羽')).toBe(false);
     expect(getWeaponAtk(spear, 1)).toBe(2.0);
@@ -411,6 +420,62 @@ describe('Permanent Weapon Backpack (src/meta/weapons.ts & profile.ts)', () => {
     expect(getWeaponUpgradeIronCost(3)).toBe(5);
     expect(getWeaponUpgradeIronCost(4)).toBe(8);
     expect(getWeaponUpgradeIronCost(5)).toBeNull();
+
+    // 旧版存档武器 ID 无缝迁移：yushan_fan / feather_fan -> guding_blade，qixing_blade -> diangang_spear，fangtian_halberd -> sanjian_blade
+    const legacyWeaponStore = createMemoryStorage({
+      [META_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        gold: 200,
+        merit: 100,
+        totalWins: 2,
+        totalMatches: 2,
+        selectedMapId: 'hulaoguan',
+        tutorialSeen: true,
+        mapRecords: {},
+        ownedRelics: [],
+        equippedRelics: [],
+        weaponInventory: {
+          yushan_fan: 3,
+          qixing_blade: 4,
+          fangtian_halberd: 2,
+        },
+        equippedWeapons: {
+          赵云: 'qixing_blade',
+          刘备: 'yushan_fan',
+          关平: 'fangtian_halberd',
+        },
+      }),
+    });
+    const migratedWpn = loadProfile(legacyWeaponStore);
+    expect(migratedWpn.weaponInventory.guding_blade).toBe(3);
+    expect(migratedWpn.weaponInventory.diangang_spear).toBe(4);
+    expect(migratedWpn.weaponInventory.sanjian_blade).toBe(2);
+    expect(migratedWpn.weaponInventory.yushan_fan).toBeUndefined();
+    expect(migratedWpn.weaponInventory.qixing_blade).toBeUndefined();
+    expect(migratedWpn.equippedWeapons['赵云']).toBe('diangang_spear');
+    expect(migratedWpn.equippedWeapons['刘备']).toBe('guding_blade');
+    expect(migratedWpn.equippedWeapons['关平']).toBe('sanjian_blade');
+
+    // feather_fan 旧存档也能迁移为 guding_blade
+    const featherStore = createMemoryStorage({
+      [META_STORAGE_KEY]: JSON.stringify({
+        version: 1,
+        gold: 100,
+        merit: 50,
+        totalWins: 1,
+        totalMatches: 1,
+        selectedMapId: 'hulaoguan',
+        tutorialSeen: true,
+        mapRecords: {},
+        ownedRelics: [],
+        equippedRelics: [],
+        weaponInventory: { feather_fan: 2 },
+        equippedWeapons: { 关羽: 'feather_fan' },
+      }),
+    });
+    const migratedFeather = loadProfile(featherStore);
+    expect(migratedFeather.weaponInventory.guding_blade).toBe(2);
+    expect(migratedFeather.equippedWeapons['关羽']).toBe('guding_blade');
 
     // 旧版 zhaoyun_meta_v1（不含 equippedWeapons 字段）无缝兼容
     const legacyV1Store = createMemoryStorage({
@@ -719,9 +784,11 @@ describe('Stage-by-Stage Campaign Ladder, Progressive Unlocks & Iron Material Ec
       aiHearts: 4,
       aiStartBuns: 14,
       aiThinkInterval: 2.4,
+      minionHpScale: 0.85,
     });
 
     const s2 = getStageDef(2);
+    expect(s2.minionHpScale).toBe(1.0);
     expect(s2.features).toEqual({
       talisman: true,
       brush: false,
@@ -741,12 +808,14 @@ describe('Stage-by-Stage Campaign Ladder, Progressive Unlocks & Iron Material Ec
 
     const s4 = getStageDef(4);
     expect(s4.canDropWeapon).toBe(true);
-    expect(s4.features.tacticals).toEqual(['drill', 'goldShovel']);
+    expect(s4.features.tacticals).toEqual(['drill', 'haste', 'goldShovel']);
 
     const s5 = getStageDef(5);
     expect(s5.mapId).toBe('chibi');
-    expect(s5.features.tacticals).toEqual(['drill', 'goldShovel', 'trap', 'inkSpill']);
+    expect(s5.features.tacticals).toEqual(['drill', 'haste', 'goldShovel', 'trap', 'inkSpill']);
     expect(s5.firstClearUnlocks).toEqual(['endless']);
+    expect(getUnlockDisplayInfo('tac_inkSpill').label).toContain('砚台');
+    expect(getUnlockDisplayInfo('tac_haste').label).toContain('攻速符');
 
     // Stage 6+ 无双无限递增
     const s6 = getStageDef(6);
@@ -882,7 +951,7 @@ describe('Stage-by-Stage Campaign Ladder, Progressive Unlocks & Iron Material Ec
     expect(hasUnseenUnlock(s3Win.profile, 'backpack')).toBe(true);
     expect(s3Win.profile.iron).toBeGreaterThanOrEqual(15);
 
-    // 通关第 4 关：触发武器蓝图掉落 + 解锁赤壁/陷阱/擂台
+    // 通关第 4 关：触发武器蓝图掉落 + 解锁赤壁/陷阱/砚台
     const s4Win = settleMatch(
       s3Win.profile,
       { mapId: 'changbanpo', stage: 4, won: true, wave: 5, kills: 55, heroesFused: 2, bossesSlain: 1 },

@@ -25,8 +25,8 @@ export const SOLDIER_STATS: Record<SoldierKind, SoldierStat> = {
   刀: { kind: '刀', modeLabel: '单体', range: 1.5, projSpeed: 0, pierce: 1, isAoeAll: false, color: '#1e1c1a' },
   // 弓：大射程单体跟踪箭
   弓: { kind: '弓', modeLabel: '单体', range: 3.5, projSpeed: 12.0, pierce: 1, isAoeAll: false, color: '#1e1c1a' },
-  // 枪：中程直线贯穿
-  枪: { kind: '枪', modeLabel: '贯穿', range: 2.35, projSpeed: 11.0, pierce: 3, isAoeAll: false, color: '#1e1c1a' },
+  // 枪：中程直线贯穿（视频实测射程 2.5 格）
+  枪: { kind: '枪', modeLabel: '贯穿', range: 2.5, projSpeed: 11.0, pierce: 3, isAoeAll: false, color: '#1e1c1a' },
   // 骑：以自身为中心同时攻击周围所有敌人
   骑: { kind: '骑', modeLabel: '范围', range: 1.85, projSpeed: 0, pierce: 99, isAoeAll: true, color: '#1e1c1a' },
 };
@@ -51,7 +51,7 @@ export function soldierCooldown(kind: SoldierKind, level: number): number {
   return 1 / soldierAspd(kind, level);
 }
 
-/** 「农」单次产包子间隔（秒，Lv.1–Lv.5：7.5 / 5.8 / 4.4 / 3.3 / 2.3） */
+/** 「农」单次产包子间隔（秒，Lv.1–Lv.5：8.5 / 6.2 / 4.2 / 2.8 / 1.6） */
 export function peasantInterval(level: number): number {
   const idx = Math.max(0, Math.min(PEASANT_INTERVAL_BY_LEVEL.length - 1, Math.floor(level) - 1));
   return PEASANT_INTERVAL_BY_LEVEL[idx];
@@ -89,7 +89,7 @@ export const HERO_RECIPES: HeroRecipe[] = [
     skillId: 'zhaoyun',
     skillName: '七进七出',
     skillCd: 5.5,
-    weaponName: '亮银枪',
+    weaponName: '龙胆亮银枪',
     weaponAtk: 6,
     weaponDesc: '七进七出银枪连刺',
   },
@@ -108,7 +108,7 @@ export const HERO_RECIPES: HeroRecipe[] = [
     skillCd: 6.0,
     weaponName: '青龙偃月刀',
     weaponAtk: 7,
-    weaponDesc: '青龙月牙斩击退敌军',
+    weaponDesc: '青龙斩击退并斩杀残血敌军',
   },
   {
     left: '张',
@@ -125,7 +125,7 @@ export const HERO_RECIPES: HeroRecipe[] = [
     skillCd: 5.8,
     weaponName: '丈八蛇矛',
     weaponAtk: 6,
-    weaponDesc: '当阳大喝震晕并击退敌军',
+    weaponDesc: '当阳大喝大范围强晕并击退敌军',
   },
   {
     left: '黄',
@@ -137,11 +137,11 @@ export const HERO_RECIPES: HeroRecipe[] = [
     baseAspd: 1.25,
     range: 4.1,
     skillId: 'huangzhong',
-    skillName: '烈焰箭雨',
+    skillName: '万箭齐发',
     skillCd: 6.2,
-    weaponName: '宝雕弓',
+    weaponName: '落日弓',
     weaponAtk: 5,
-    weaponDesc: '远距狙击并降下烈焰箭雨',
+    weaponDesc: '远距狙击并降下全场万箭齐发',
   },
   {
     left: '刘',
@@ -155,9 +155,9 @@ export const HERO_RECIPES: HeroRecipe[] = [
     skillId: 'liubei',
     skillName: '仁德圣剑',
     skillCd: 6.8,
-    weaponName: '双股剑',
+    weaponName: '倚天剑',
     weaponAtk: 5,
-    weaponDesc: '鼓舞全军攻速并赐包子',
+    weaponDesc: '圣剑大范围眩晕、鼓舞攻速并赐包子',
   },
   {
     left: '马',
@@ -169,11 +169,11 @@ export const HERO_RECIPES: HeroRecipe[] = [
     baseAspd: 1.35,
     range: 2.55,
     skillId: 'machao',
-    skillName: '锦骑突袭',
+    skillName: '锦骑破阵',
     skillCd: 5.8,
     weaponName: '虎头湛金枪',
     weaponAtk: 6,
-    weaponDesc: '锦骑雷枪突袭眩晕减速',
+    weaponDesc: '中程投枪破甲，三连枪聚焦高血威胁',
   },
 
   // 6 位紫框名将（关平对齐视频 02:30 tooltip：攻击力 7.00、攻速 1.00、范围、三尖刀攻击力 4）
@@ -267,13 +267,13 @@ export const HERO_RECIPES: HeroRecipe[] = [
     modeLabel: '范围',
     baseDamage: 6.0,
     baseAspd: 1.15,
-    range: 3.4,
+    range: 3.5,
     skillId: 'huangzu',
     skillName: '江夏乱箭',
     skillCd: 6.2,
     weaponName: '雕翎弓',
     weaponAtk: 3,
-    weaponDesc: '江夏五连箭齐射减速',
+    weaponDesc: '远距增伤（最高+20%）与江夏五连箭减速',
   },
 ];
 

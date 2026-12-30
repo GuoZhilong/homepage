@@ -4,14 +4,20 @@ import { getWeaponAtk, getWeaponById } from '../meta/weapons';
 import { runAiStep } from './ai';
 import {
   BRUSH_CHARGE_KILLS,
-  DRILL_DURATION_SEC,
-  DRILL_HASTE_MULT,
+  DRILL_SUCCESS_CHANCE,
+  HASTE_UNIT_DURATION_SEC,
+  HASTE_UNIT_MULT,
   HEART_LOSS_BUN_BONUS,
+  HERO_ATTACK_XP,
+  HERO_CHAR_SELL_BUNS,
+  HERO_FUSED_SELL_BUNS,
+  HERO_KILL_XP,
   HERO_SKILL_ATTACK_CHARGE,
   INITIAL_BUNS,
   INITIAL_HEARTS,
   INK_SLOW_DURATION_SEC,
   INK_SLOW_MULT,
+  LUOYANG_SHOVEL_INTERVAL_SEC,
   MAX_PEASANT_LEVEL,
   MINION_KILL_BUNS,
   PEASANT_INTERVAL_BY_LEVEL,
@@ -19,6 +25,7 @@ import {
   RECRUIT_BASE_COST,
   RECRUIT_COST_STEP,
   SHOVEL_DIG_DURATION_SEC,
+  SOLDIER_SELL_BUNS,
   TACTICAL_COOLDOWNS,
   TACTICAL_INITIAL_CD,
   TALISMAN_CHARGE_KILLS,
@@ -28,6 +35,7 @@ import {
   WAVE_1_ENEMY_COUNT,
   WAVE_CLEAR_TOOL_CHARGE,
   waveEnemyCount,
+  waveMinionHp,
 } from './balance';
 import {
   BENCH_SIZE,
@@ -42,6 +50,7 @@ import {
   applyDivineTalisman,
   canUseDivineTalisman,
   canUseTactical,
+  castTactical,
   countLockedCells,
   createGameState,
   drainSfxEvents,
@@ -49,11 +58,13 @@ import {
   getBrushOptions,
   getEligibleHeroChars,
   getRecruitCost,
+  getSellValue,
   getWaveProgress,
   moveItem,
   previewDrop,
   reconcileHeroFusions,
   recruit,
+  sellCell,
   setSpeedMult,
   stepGame,
   toggleSpeedMult,
@@ -77,6 +88,7 @@ import {
   heroDamage,
   peasantInterval,
   resolveHeroPair,
+  SOLDIER_KINDS,
   SOLDIER_STATS,
   soldierAspd,
   soldierDamage,
@@ -585,11 +597,11 @@ describe('sleeping golden chars, valid hero fusion, hero weapons, and soldier at
     expect(gpRecipe.weaponDesc).toBe('每攻击10次释放刀气');
 
     const expectedWeapons: Record<string, string> = {
-      赵云: '亮银枪',
+      赵云: '龙胆亮银枪',
       关羽: '青龙偃月刀',
       张飞: '丈八蛇矛',
-      黄忠: '宝雕弓',
-      刘备: '双股剑',
+      黄忠: '落日弓',
+      刘备: '倚天剑',
       马超: '虎头湛金枪',
       关平: '三尖刀',
       关兴: '冷艳锯',
@@ -611,14 +623,31 @@ describe('sleeping golden chars, valid hero fusion, hero weapons, and soldier at
     expect(MAX_HERO_LEVEL).toBe(3);
   });
 
-  it('merges soldiers up to Lv.5, tracks aimAngle/hasTarget smoothly, emits hitSpark without damage text spam, and lets 骑 hit ALL surrounding enemies', () => {
+  it('merges soldiers up to Lv.5 with strict dps(lv+1) > 2*dps(lv), matches exact video stats, emits hitSpark without damage text spam, and lets 骑 hit ALL surrounding enemies', () => {
     expect(soldierDamage('刀', 1)).toBe(3);
     expect(soldierAspd('刀', 1)).toBe(1.25);
-    expect(soldierDamage('刀', 5)).toBe(10.5);
+    expect(SOLDIER_STATS['刀'].range).toBe(1.5);
+    expect(soldierDamage('刀', 5)).toBe(17.4);
+    expect(soldierDamage('弓', 1)).toBe(2);
+    expect(soldierAspd('弓', 1)).toBe(1.25);
+    expect(SOLDIER_STATS['弓'].range).toBe(3.5);
     expect(soldierDamage('弓', 2)).toBe(3);
     expect(soldierAspd('弓', 2)).toBe(1.88);
     expect(soldierDamage('枪', 1)).toBe(2);
     expect(soldierAspd('枪', 1)).toBe(1.25);
+    expect(SOLDIER_STATS['枪'].range).toBe(2.5);
+    expect(soldierDamage('骑', 1)).toBe(2.2);
+    expect(soldierAspd('骑', 1)).toBe(1.25);
+    expect(SOLDIER_STATS['骑'].range).toBe(1.85);
+
+    // 严格校验所有 4 兵种在每一级合并 (1->2, 2->3, 3->4, 4->5) 均为净 DPS 提升：dps(lv+1) > 2 * dps(lv)
+    for (const kind of SOLDIER_KINDS) {
+      for (let lv = 1; lv < MAX_SOLDIER_LEVEL; lv++) {
+        const dpsCur = soldierDamage(kind, lv) * soldierAspd(kind, lv);
+        const dpsNext = soldierDamage(kind, lv + 1) * soldierAspd(kind, lv + 1);
+        expect(dpsNext).toBeGreaterThan(2 * dpsCur);
+      }
+    }
 
     const state = createGameState(MAP_HULAOGUAN);
     state.phase = 'battle';
@@ -809,15 +838,18 @@ describe('12-general attack-driven skillCharge & authentic skill kits', () => {
         expect(state.effects.some((fx) => fx.kind === 'lightning')).toBe(false);
         expect(e1.burnTimer).toBeGreaterThan(2);
       } else if (recipe.skillId === 'liubei') {
-        expect(state.sides.bottom.hasteMult).toBeCloseTo(1.3, 5);
+        expect(state.sides.bottom.hasteMult).toBeCloseTo(1.25, 5);
         expect(state.sides.bottom.buns).toBe(INITIAL_BUNS + 2);
-        expect(e1.stunTimer).toBeGreaterThan(0.5);
+        expect(e1.stunTimer).toBeGreaterThan(1.2);
       } else if (recipe.skillId === 'machao') {
-        expect(state.effects.some((fx) => fx.kind === 'lightning' && fx.skillId === 'machao')).toBe(true);
-        expect(e1.stunTimer).toBeGreaterThan(0.5);
-        expect(e1.slowTimer).toBeGreaterThan(1);
+        expect(state.effects.filter((fx) => fx.kind === 'lightning' && fx.skillId === 'machao').length).toBe(3);
+        expect(e1.armorShredTimer).toBeGreaterThan(3);
+        expect(e1.slowTimer).toBeGreaterThan(0.8);
       } else if (recipe.skillId === 'guanping') {
-        expect(state.sides.bottom.hasteMult).toBeCloseTo(1.15, 5);
+        expect(state.effects.some((fx) => fx.kind === 'crescent_wave' && fx.skillId === 'guanping')).toBe(true);
+        expect(e1.stunTimer).toBeGreaterThan(0.6);
+        expect(e1.pathDist).toBeLessThan(prevDist);
+        expect(state.sides.bottom.hasteMult).toBe(1);
       } else if (recipe.skillId === 'zhangbao') {
         expect(state.effects.some((fx) => fx.kind === 'dashLine' && fx.skillId === 'zhangbao')).toBe(true);
         expect(e1.slowTimer).toBeGreaterThan(0.8);
@@ -835,7 +867,7 @@ describe('12-general attack-driven skillCharge & authentic skill kits', () => {
     }
   });
 
-  it('gives Huang Zhong sniper distance bonus damage and prevents Guan Ping mini-haste from downgrading Liu Bei haste', () => {
+  it('gives Huang Zhong sniper distance bonus damage and preserves Liu Bei 1.25x haste when Guan Ping ults', () => {
     const state = createGameState(MAP_HULAOGUAN);
     state.phase = 'battle';
     state.wave = 1;
@@ -847,11 +879,11 @@ describe('12-general attack-driven skillCharge & authentic skill kits', () => {
 
     lb.skillCharge = 1;
     stepGame(state, 0.05, MAP_HULAOGUAN);
-    expect(state.sides.bottom.hasteMult).toBeCloseTo(1.3, 5);
+    expect(state.sides.bottom.hasteMult).toBeCloseTo(1.25, 5);
 
     gp.skillCharge = 1;
     stepGame(state, 0.05, MAP_HULAOGUAN);
-    expect(state.sides.bottom.hasteMult).toBeCloseTo(1.3, 5);
+    expect(state.sides.bottom.hasteMult).toBeCloseTo(1.25, 5);
   });
 
   it('preserves HeroUnit.xp across split and re-fusion, fires Guan Ping 10th-hit piercing crescent blade wave, and adds weaponAtk * level to hero skills', () => {
@@ -953,7 +985,8 @@ describe('speedMult 1x/2x, boss variety, and SfxEvent lifecycle', () => {
     expect(state.wave).toBe(5);
     const elites = state.enemies.filter((e) => e.isElite);
     expect(elites.length).toBeGreaterThan(0);
-    expect(elites.every((e) => e.reward === MINION_KILL_BUNS + 1)).toBe(true);
+    // 实机对齐：所有非 Boss 小兵（含精英）击杀均严格掉落 +1 包子
+    expect(elites.every((e) => e.reward === MINION_KILL_BUNS)).toBe(true);
     const regularMinions = state.enemies.filter((e) => !e.isBoss && !e.isElite);
     expect(regularMinions.every((e) => e.reward === MINION_KILL_BUNS)).toBe(true);
     for (const m of state.enemies.filter((e) => !e.isBoss)) {
@@ -1215,7 +1248,11 @@ describe('opening Adou run, combat economy, and smarter 1v1 AI', () => {
 });
 
 describe('active tools: 改字笔 (brush) & 神兵符 (divine talisman) + opponentNotice', () => {
-  it('charges talisman faster than brush via kills and wave clear bonuses', () => {
+  it('charges brush (9 kills) faster than talisman (15 kills) via kills and wave clear bonuses', () => {
+    expect(BRUSH_CHARGE_KILLS).toBe(9);
+    expect(TALISMAN_CHARGE_KILLS).toBe(15);
+    expect(BRUSH_CHARGE_KILLS).toBeLessThan(TALISMAN_CHARGE_KILLS);
+
     const state = createGameState(MAP_HULAOGUAN);
     expect(state.sides.bottom.brushCharge).toBe(0);
     expect(state.sides.bottom.talismanCharge).toBe(0);
@@ -1227,22 +1264,22 @@ describe('active tools: 改字笔 (brush) & 神兵符 (divine talisman) + oppone
     state.wave = 1;
     state.waveTimer = 99;
 
-    // 放一个骑兵瞬间击杀 8 只残血兵 → 神兵符先满充能 (8/8=1)，改字笔仍在充能 (8/14<1)
+    // 放一个骑兵瞬间击杀 9 只残血兵 → 改字笔先满充能 (9/9=1)，神兵符仍在充能 (9/15<1)
     placeSoldier(state, 1, 7, '骑', 5);
-    for (let i = 0; i < TALISMAN_CHARGE_KILLS; i++) {
+    for (let i = 0; i < BRUSH_CHARGE_KILLS; i++) {
       state.enemies.push(makeEnemy(state, { hp: 1, maxHp: 1, speed: 0, pathDist: 2 + i * 0.1 }));
     }
     stepGame(state, 0.05, MAP_HULAOGUAN);
-    expect(state.sides.bottom.talismanCharge).toBe(1);
-    expect(state.sides.bottom.brushCharge).toBeCloseTo(TALISMAN_CHARGE_KILLS / BRUSH_CHARGE_KILLS, 5);
-    expect(state.sides.bottom.brushCharge).toBeLessThan(1);
+    expect(state.sides.bottom.brushCharge).toBe(1);
+    expect(state.sides.bottom.talismanCharge).toBeCloseTo(BRUSH_CHARGE_KILLS / TALISMAN_CHARGE_KILLS, 5);
+    expect(state.sides.bottom.talismanCharge).toBeLessThan(1);
 
     // 推进到第 2 波时双方均获得 +WAVE_CLEAR_TOOL_CHARGE (+0.25)
     state.waveTimer = 0.01;
     stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.wave).toBe(2);
-    expect(state.sides.bottom.brushCharge).toBeCloseTo(
-      TALISMAN_CHARGE_KILLS / BRUSH_CHARGE_KILLS + WAVE_CLEAR_TOOL_CHARGE,
+    expect(state.sides.bottom.talismanCharge).toBeCloseTo(
+      BRUSH_CHARGE_KILLS / TALISMAN_CHARGE_KILLS + WAVE_CLEAR_TOOL_CHARGE,
       5,
     );
     expect(state.sides.top.talismanCharge).toBeCloseTo(WAVE_CLEAR_TOOL_CHARGE, 5);
@@ -1528,8 +1565,8 @@ describe('BossTrait mechanics, match stats, and getWaveProgress', () => {
   });
 });
 
-describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)', () => {
-  it('ticks tactical cooldowns ONLY during battle (never in opening) and applies drill haste, trap snares, and 0.75x inkSpill slow', () => {
+describe('PvP tactical tray: 练兵符 (drill), 攻速符 (haste), 陷阱 (trap), 砚台 (inkSpill)', () => {
+  it('ticks tactical cooldowns ONLY during battle and applies drill probabilistic level-up, haste +50% ASPD 6s, trap snares, and 0.75x inkSpill slow', () => {
     const state = createGameState(MAP_HULAOGUAN);
     expect(state.phase).toBe('opening');
     expect(state.sides.bottom.tacticals).toEqual(TACTICAL_INITIAL_CD);
@@ -1548,19 +1585,39 @@ describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)
     stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.sides.bottom.tacticals.drill).toBeCloseTo(TACTICAL_INITIAL_CD.drill - 0.05, 5);
 
-    // 1. 练兵符 (drill)：+28% 攻速持续 4.5s，重置冷却为 22s 并触发 tacticalUse SFX
+    // 1a. 练兵符 (drill)：75% 概率目标单位升 +1 级，发出 drill_result VFX，重置冷却 22s
+    placeSoldier(state, 2, 6, '刀', 1);
     state.sides.bottom.tacticals.drill = 0;
     drainSfxEvents(state);
+    expect(DRILL_SUCCESS_CHANCE).toBe(0.75);
     expect(canUseTactical(state, 'bottom', 'drill')).toBe(true);
-    expect(useTactical(state, 'bottom', 'drill', MAP_HULAOGUAN)).toBe(true);
-    expect(state.sides.bottom.hasteMult).toBeCloseTo(DRILL_HASTE_MULT, 5);
-    expect(state.sides.bottom.hasteTimer).toBeCloseTo(DRILL_DURATION_SEC, 5);
+    expect(castTactical(state, 'drill', { c: 2, r: 6 }, 'bottom', MAP_HULAOGUAN, () => 0.2)).toBe(true);
+    expect((state.cells[6][2].occupant as SoldierItem).level).toBe(2);
+    expect(state.effects.some((fx) => fx.kind === 'drill_result' && fx.skillId === 'success')).toBe(true);
     expect(state.sides.bottom.tacticals.drill).toBe(TACTICAL_COOLDOWNS.drill);
     expect(
       drainSfxEvents(state).some(
         (ev) => ev.kind === 'tacticalUse' && ev.side === 'bottom' && ev.tacticalId === 'drill',
       ),
     ).toBe(true);
+
+    // 1b. 练兵符未中 (25%)：不降级且发出 drill_result(miss)
+    state.sides.bottom.tacticals.drill = 0;
+    expect(castTactical(state, 'drill', { c: 2, r: 6 }, 'bottom', MAP_HULAOGUAN, () => 0.9)).toBe(true);
+    expect((state.cells[6][2].occupant as SoldierItem).level).toBe(2);
+    expect(state.effects.some((fx) => fx.kind === 'drill_result' && fx.skillId === 'miss')).toBe(true);
+
+    // 1c. 攻速符 (haste)：单体 +50% 攻速持续 6s，发出 haste_aura VFX，CD 18s（支持省略 targetPos 自动选中最高 DPS 武将）
+    const hasteHero = spawnFusedHero(state, 'bottom', 3, 7, '赵', '云');
+    hasteHero.atkTimer = 2.0;
+    state.sides.bottom.tacticals.haste = 0;
+    expect(castTactical(state, 'haste', undefined, 'bottom', MAP_HULAOGUAN)).toBe(true);
+    expect(hasteHero.unitHasteMult).toBeCloseTo(HASTE_UNIT_MULT, 5);
+    expect(hasteHero.unitHasteTimer).toBeCloseTo(HASTE_UNIT_DURATION_SEC, 5);
+    expect(state.sides.bottom.tacticals.haste).toBe(TACTICAL_COOLDOWNS.haste);
+    expect(state.effects.some((fx) => fx.kind === 'haste_aura')).toBe(true);
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(hasteHero.atkTimer).toBeCloseTo(2.0 - 0.05 * HASTE_UNIT_MULT, 5);
 
     // 2. 陷阱 (trap)：布放在前排敌军前方，捕获经过的小兵 (2.4s) 与 Boss (1.0s)，耗尽 3 次充能后移除
     const trapState = createGameState(MAP_HULAOGUAN);
@@ -1596,7 +1653,7 @@ describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)
     expect(trapState.traps.length).toBe(0);
     expect(trapState.texts.some((t) => t.text === '陷落!')).toBe(true);
 
-    // 3. 擂台 (inkSpill)：对敌半场泼墨减速 5s，使敌方兵种与武将攻速 ×0.75
+    // 3. 砚台 (inkSpill)：对敌半场泼墨减速 5s，使敌方兵种与武将攻速 ×0.75
     const inkState = createGameState(MAP_HULAOGUAN);
     inkState.phase = 'battle';
     inkState.wave = 1;
@@ -1618,22 +1675,36 @@ describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)
     expect(inkState.sides.top.inkSlowTimer).toBeCloseTo(INK_SLOW_DURATION_SEC - 0.05, 5);
   });
 
-  it('lets top AI fairly activate drill, trap, and inkSpill with authentic opponentNotice banners', () => {
+  it('lets top AI fairly activate drill, haste, trap, and inkSpill (砚台) with authentic opponentNotice banners', () => {
     const rng = makeRng(33);
 
-    // 1. 顶部 AI 使用练兵符（己方路上 >=3 只敌军）→ 「敌方使用了练兵符」
+    // 1. 顶部 AI 使用练兵符（有未满级单位）→ 「敌方使用了练兵符」
     const sDrill = createGameState(MAP_HULAOGUAN);
     sDrill.phase = 'battle';
     sDrill.wave = 1;
     sDrill.sides.top.tacticals.drill = 0;
-    sDrill.enemies.push(
-      makeEnemy(sDrill, { side: 'top', pathDist: 2 }),
-      makeEnemy(sDrill, { side: 'top', pathDist: 3 }),
-      makeEnemy(sDrill, { side: 'top', pathDist: 4 }),
-    );
-    runAiStep(sDrill, 'top', MAP_HULAOGUAN, rng);
-    expect(sDrill.sides.top.hasteMult).toBeCloseTo(DRILL_HASTE_MULT, 5);
+    placeSoldier(sDrill, 3, 2, '刀', 1);
+    runAiStep(sDrill, 'top', MAP_HULAOGUAN, () => 0.2);
+    expect((sDrill.cells[2][3].occupant as SoldierItem).level).toBe(2);
     expect(sDrill.opponentNotice?.text).toBe('敌方使用了练兵符');
+
+    // 1b. 顶部 AI 使用攻速符（己方路上 >=3 只敌军）→ 「敌方使用了攻速符」
+    const sHaste = createGameState(MAP_HULAOGUAN);
+    sHaste.phase = 'battle';
+    sHaste.wave = 1;
+    sHaste.sides.top.tacticals.haste = 0;
+    placeSoldier(sHaste, 3, 2, '刀', 5);
+    sHaste.enemies.push(
+      makeEnemy(sHaste, { side: 'top', pathDist: 2 }),
+      makeEnemy(sHaste, { side: 'top', pathDist: 3 }),
+      makeEnemy(sHaste, { side: 'top', pathDist: 4 }),
+    );
+    runAiStep(sHaste, 'top', MAP_HULAOGUAN, rng);
+    expect((sHaste.cells[2][3].occupant as SoldierItem).unitHasteTimer).toBeCloseTo(
+      HASTE_UNIT_DURATION_SEC,
+      5,
+    );
+    expect(sHaste.opponentNotice?.text).toBe('敌方使用了攻速符');
 
     // 2. 顶部 AI 使用陷阱（敌军推进 >=5 且无陷阱）→ 「敌方使用了陷阱」
     const sTrap = createGameState(MAP_HULAOGUAN);
@@ -1645,7 +1716,7 @@ describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)
     expect(sTrap.traps.some((t) => t.side === 'top')).toBe(true);
     expect(sTrap.opponentNotice?.text).toBe('敌方使用了陷阱');
 
-    // 3. 顶部 AI 使用擂台（底部玩家有 >=3 个战力单位）→ 「敌方使用了擂台」并给底部挂上 5s 泼墨减速
+    // 3. 顶部 AI 使用砚台（底部玩家有 >=3 个战力单位）→ 「敌方使用了砚台」并给底部挂上 5s 泼墨减速
     const sInk = createGameState(MAP_HULAOGUAN);
     sInk.phase = 'battle';
     sInk.wave = 1;
@@ -1655,7 +1726,7 @@ describe('PvP tactical tray: 练兵符 (drill), 陷阱 (trap), 擂台 (inkSpill)
     spawnFusedHero(sInk, 'bottom', 2, 7, '赵', '云');
     runAiStep(sInk, 'top', MAP_HULAOGUAN, rng);
     expect(sInk.sides.bottom.inkSlowTimer).toBeCloseTo(INK_SLOW_DURATION_SEC, 5);
-    expect(sInk.opponentNotice?.text).toBe('敌方使用了擂台');
+    expect(sInk.opponentNotice?.text).toBe('敌方使用了砚台');
   });
 
   it('activates goldShovel to excavate protruding (4,8)/(3,1) first with golden shovelDig VFX, rejects when 0 locked cells remain, and lets top AI trigger 敌方使用了金铲', () => {
@@ -1732,9 +1803,9 @@ describe('「农」 Peasant economy unit (Lv.1-5), merging, talisman/brush syner
   }
 
   it('produces +1 bun only during battle scaled by level & haste/inkSlow, and emits bunHarvest SFX', () => {
-    expect(PEASANT_INTERVAL_BY_LEVEL).toEqual([7.5, 5.8, 4.4, 3.3, 2.3]);
-    expect(peasantInterval(1)).toBe(7.5);
-    expect(peasantInterval(5)).toBe(2.3);
+    expect(PEASANT_INTERVAL_BY_LEVEL).toEqual([8.5, 6.2, 4.2, 2.8, 1.6]);
+    expect(peasantInterval(1)).toBe(8.5);
+    expect(peasantInterval(5)).toBe(1.6);
 
     const state = createGameState(MAP_HULAOGUAN);
     const p = placePeasant(state, 3, 6, 5, 0.04);
@@ -1746,7 +1817,7 @@ describe('「农」 Peasant economy unit (Lv.1-5), merging, talisman/brush syner
     expect(state.sides.bottom.buns).toBe(10);
     expect(p.prodTimer).toBeCloseTo(0.04, 5);
 
-    // 战斗阶段正常产出 +1 包子，重置为 Lv.5 间隔 2.3s，触发 harvestPop 与 bunHarvest SFX
+    // 战斗阶段正常产出 +1 包子，重置为 Lv.5 间隔 1.6s，触发 harvestPop 与 bunHarvest SFX
     state.phase = 'battle';
     state.sides.top.adouArrived = true;
     state.sides.bottom.adouArrived = true;
@@ -1755,7 +1826,7 @@ describe('「农」 Peasant economy unit (Lv.1-5), merging, talisman/brush syner
     drainSfxEvents(state);
     stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.sides.bottom.buns).toBe(11);
-    expect(p.prodTimer).toBeCloseTo(2.3, 5);
+    expect(p.prodTimer).toBeCloseTo(1.6, 5);
     expect(p.harvestPop).toBe(1);
     expect(state.texts.some((t) => t.isBun && t.text === '+1')).toBe(true);
     expect(
@@ -1853,25 +1924,40 @@ describe('「农」 Peasant economy unit (Lv.1-5), merging, talisman/brush syner
 });
 
 describe('In-match passive relics (createGameState playerRelics) — all 8 relics', () => {
-  it('applies luoyang_shovel, big_bun, and xuming_dan on match start and first heart loss', () => {
-    // 1. 洛阳铲：开局自动开垦 1 格最优暗格 (4,8) 并赠 1 把铁铲入 bench[0]
+  it('applies luoyang_shovel (starter + 60s timer), big_bun, and xuming_dan (+3 hearts) on match start and first heart loss', () => {
+    // 1. 洛阳铲：开局赠 1 把铁铲入 bench[0] 并每 60s 自动生成 1 铲（营帐满时自动开垦 1 格最优暗格）
     const s1 = createGameState(MAP_HULAOGUAN, { playerRelics: ['luoyang_shovel'] });
-    expect(s1.cells[8][4].kind).toBe('unlocked');
-    expect(countLockedCells(s1, 'bottom')).toBe(17);
     expect(s1.sides.bottom.bench[0]?.type).toBe('shovel');
-    // 顶部 AI 不受玩家宝物影响
-    expect(countLockedCells(s1, 'top')).toBe(18);
+    expect(s1.sides.bottom.luoyangShovelTimer).toBe(LUOYANG_SHOVEL_INTERVAL_SEC);
+    expect(countLockedCells(s1, 'bottom')).toBe(18);
     expect(s1.sides.top.bench[0]).toBeNull();
+
+    // 战斗中推进 60s 后在空位生成第 2 把铲子
+    s1.phase = 'battle';
+    s1.wave = 1;
+    s1.waveTimer = 999;
+    s1.sides.bottom.luoyangShovelTimer = 0.04;
+    stepGame(s1, 0.05, MAP_HULAOGUAN);
+    expect(s1.sides.bottom.bench[1]?.type).toBe('shovel');
+    expect(s1.sides.bottom.luoyangShovelTimer).toBeCloseTo(LUOYANG_SHOVEL_INTERVAL_SEC, 5);
+
+    // 营帐全满时触发 60s 计时，自动开垦最优暗格 (4,8)
+    for (let i = 0; i < BENCH_SIZE; i++) {
+      s1.sides.bottom.bench[i] = { id: s1.nextId++, type: 'shovel' };
+    }
+    s1.sides.bottom.luoyangShovelTimer = 0.04;
+    stepGame(s1, 0.05, MAP_HULAOGUAN);
+    expect(s1.cells[8][4].kind).toBe('unlocked');
 
     // 2. 大补丸：开局 +15 包子（20 + 15 = 35）
     const s2 = createGameState(MAP_HULAOGUAN, { playerRelics: ['big_bun'] });
     expect(s2.sides.bottom.buns).toBe(INITIAL_BUNS + 15);
     expect(s2.sides.top.buns).toBe(INITIAL_BUNS);
 
-    // 3. 续命丹：红心上限 +1（6 -> 7），且首次失心额外返还 +6 包子
+    // 3. 续命丹：红心上限与初始红心 +3（6 -> 9），且首次失心额外返还 +6 包子
     const s3 = createGameState(MAP_HULAOGUAN, { playerRelics: ['xuming_dan'] });
-    expect(s3.sides.bottom.maxHearts).toBe(INITIAL_HEARTS + 1);
-    expect(s3.sides.bottom.hearts).toBe(INITIAL_HEARTS + 1);
+    expect(s3.sides.bottom.maxHearts).toBe(INITIAL_HEARTS + 3);
+    expect(s3.sides.bottom.hearts).toBe(INITIAL_HEARTS + 3);
     s3.phase = 'battle';
     s3.wave = 1;
     s3.waveTimer = 99;
@@ -1980,8 +2066,8 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     expect(jade.sides.bottom.brushCharge).toBeCloseTo((1 / BRUSH_CHARGE_KILLS) * 1.25, 5);
   });
 
-  it('applies equipped heroWeapons in battle (ATK + affinity, aspdMult, rangeBonus, bossDmgMult, critChance, ccMult, skillCdMult)', () => {
-    // 1. 亮银枪 Lv.3 授兵给赵云（契合 +15%，攻速 +8%）
+  it('applies all 8 signature mechanical heroWeapons in battle', () => {
+    // 1. 龙胆亮银枪：+ATK/+8%攻速 + 10% 概率召唤 4 道全屏飞枪 (flying_spear VFX, 1.2x)
     const wpnSpear = getWeaponById('liangyin_spear')!;
     const s1 = createGameState(MAP_HULAOGUAN, {
       heroWeapons: { 赵云: { weaponId: 'liangyin_spear', level: 3 } },
@@ -1992,8 +2078,9 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     const zy = spawnFusedHero(s1, 'bottom', 1, 7, '赵', '云');
     zy.skillCharge = 0;
     zy.atkTimer = 0;
-    s1.enemies.push(makeEnemy(s1, { hp: 200, maxHp: 200, speed: 0, pathDist: 2.5 }));
-    stepGame(s1, 0.05, MAP_HULAOGUAN);
+    const zyTarget = makeEnemy(s1, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 });
+    s1.enemies.push(zyTarget);
+    stepGame(s1, 0.05, MAP_HULAOGUAN, undefined, () => 0.05); // < 0.10 必触发 4 道飞枪
     const zyRecipe = resolveHeroPair('赵', '云')!;
     expect(zy.atkTimer).toBeCloseTo(1 / heroAspd(zyRecipe.baseAspd, 1) / 1.08, 5);
     const spearProj = s1.projectiles.find((p) => p.sourceHeroId === zy.id);
@@ -2002,8 +2089,11 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
       heroDamage(zyRecipe.baseDamage, 1) + getWeaponAtk(wpnSpear, 3, '赵云'),
       5,
     );
+    const flyingSpears = s1.effects.filter((fx) => fx.kind === 'flying_spear');
+    expect(flyingSpears.length).toBe(4);
+    expect(zyTarget.hp).toBeLessThan(500);
 
-    // 2. 宝雕弓 (+0.45 射程) 让黄忠能命中原射程外 0.3 格的敌军
+    // 2. 落日弓 (baodiao_bow)：+1.2 射程 + 距离增伤最高 +50%
     const s2 = createGameState(MAP_HULAOGUAN, {
       heroWeapons: { 黄忠: { weaponId: 'baodiao_bow', level: 1 } },
     });
@@ -2013,76 +2103,133 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     const hz = spawnFusedHero(s2, 'bottom', 2, 6, '黄', '忠');
     hz.skillCharge = 0;
     hz.atkTimer = 0;
-    // (3, 6.5) 到 pathDist=10.5 ((5.5, 8.5) 附近距离 ~3.2) 与远端 pathDist=14 ((7.5, 6.5) 距离 = 4.5 > 4.1 且 <= 4.55!)
+    // (3, 6.5) 到 pathDist=14 ((7.5, 6.5) 距离 = 4.5，远超 4.1 基础射程但在 4.1+1.2=5.3 射程内)
     s2.enemies.push(makeEnemy(s2, { hp: 200, maxHp: 200, speed: 0, pathDist: 14 }));
     stepGame(s2, 0.05, MAP_HULAOGUAN);
     expect(hz.attackCount).toBe(1);
+    const arrowProj = s2.projectiles.find((p) => p.sourceHeroId === hz.id)!;
+    const hzRecipe = resolveHeroPair('黄', '忠')!;
+    const baseHzDmg = heroDamage(hzRecipe.baseDamage, 1) + getWeaponAtk(getWeaponById('baodiao_bow')!, 1, '黄忠');
+    expect(arrowProj.damage).toBeGreaterThan(baseHzDmg * 1.35);
 
-    // 3. 方天画戟 (+25% 对将领/精英伤害) 与 七星宝刀 (20% 概率 1.6x 暴击 + 暴击! 飘字)
-    const halberd = getWeaponById('fangtian_halberd')!;
-    const s3 = createGameState(MAP_HULAOGUAN, {
-      heroWeapons: { 关羽: { weaponId: 'fangtian_halberd', level: 1 } },
+    // 3. 青龙偃月刀：击杀触发 1.8 格 75% ATK 青龙溅射 (blade_cleave VFX) + 斩杀 <18% 血非 Boss 小兵
+    const s3b = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 关羽: { weaponId: 'qinglong_blade', level: 1 } },
     });
-    s3.phase = 'battle';
-    s3.wave = 5;
-    s3.waveTimer = 99;
-    const gy = spawnFusedHero(s3, 'bottom', 1, 7, '关', '羽');
-    gy.skillCharge = 0;
-    gy.atkTimer = 0;
-    const eliteTarget = makeEnemy(s3, {
-      hp: 500,
-      maxHp: 500,
-      speed: 0,
-      pathDist: 2.5,
-      isElite: true,
-    });
-    s3.enemies.push(eliteTarget);
-    stepGame(s3, 0.05, MAP_HULAOGUAN);
-    const gyRecipe = resolveHeroPair('关', '羽')!;
-    expect(500 - eliteTarget.hp).toBeCloseTo(
-      (heroDamage(gyRecipe.baseDamage, 1) + getWeaponAtk(halberd, 1, '关羽')) * 1.25,
-      5,
-    );
+    s3b.phase = 'battle';
+    s3b.wave = 1;
+    s3b.waveTimer = 99;
+    const gy2 = spawnFusedHero(s3b, 'bottom', 2, 6, '关', '羽');
+    gy2.skillCharge = 0;
+    gy2.atkTimer = 0;
+    // dyingTarget 在 pathDist=4.5 (1.5, 8.5)，距 (3, 6.5) 恰好 2.5 格；血量 20/100，受击 15+ 后 <18% 直接斩杀！
+    const execEnemy = makeEnemy(s3b, { hp: 25, maxHp: 100, speed: 0, pathDist: 4.5 });
+    // bystander 在 pathDist=3.0 (0.5, 8.5)，距关羽 3.2 (>2.5 不吃普攻) 但距 execEnemy 仅 1.0 (<=1.8 必吃青龙溅射!)
+    const bystander = makeEnemy(s3b, { hp: 200, maxHp: 200, speed: 0, pathDist: 3.0 });
+    s3b.enemies.push(execEnemy, bystander);
+    stepGame(s3b, 0.05, MAP_HULAOGUAN);
+    expect(execEnemy.hp).toBeLessThanOrEqual(0);
+    expect(s3b.effects.some((fx) => fx.kind === 'blade_cleave')).toBe(true);
+    expect(bystander.hp).toBeLessThan(200);
 
-    const qixing = getWeaponById('qixing_blade')!;
+    // 4. 丈八蛇矛：随张飞等级生成 1/2/3 条灵蛇 (spiritSnakes)，咬击眩晕 0.5s，开大 4s 狂暴 (enraged=true, 2x 攻速)
     const s4 = createGameState(MAP_HULAOGUAN, {
-      heroWeapons: { 关羽: { weaponId: 'qixing_blade', level: 1 } },
+      heroWeapons: { 张飞: { weaponId: 'zhangba_spear', level: 1 } },
     });
     s4.phase = 'battle';
     s4.wave = 1;
     s4.waveTimer = 99;
-    const gyCrit = spawnFusedHero(s4, 'bottom', 1, 7, '关', '羽');
-    gyCrit.skillCharge = 0;
-    gyCrit.atkTimer = 0;
-    const critTarget = makeEnemy(s4, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 });
-    s4.enemies.push(critTarget);
-    stepGame(s4, 0.05, MAP_HULAOGUAN, undefined, () => 0.05); // 0.05 < 0.2 必暴击
-    expect(500 - critTarget.hp).toBeCloseTo(
-      (heroDamage(gyRecipe.baseDamage, 1) + getWeaponAtk(qixing, 1, '关羽')) * 1.6,
-      5,
-    );
-    expect(s4.texts.some((t) => t.text === '暴击!')).toBe(true);
+    const zf = spawnFusedHero(s4, 'bottom', 1, 7, '张', '飞');
+    expect(s4.spiritSnakes.filter((sn) => sn.heroId === zf.id).length).toBe(1);
+    zf.level = 3;
+    zf.atkTimer = 99;
+    zf.skillCharge = 1;
+    const zfTarget = makeEnemy(s4, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 });
+    s4.enemies.push(zfTarget);
+    stepGame(s4, 0.05, MAP_HULAOGUAN);
+    const zfSnakes = s4.spiritSnakes.filter((sn) => sn.heroId === zf.id);
+    expect(zfSnakes.length).toBe(3);
+    expect(zfSnakes.every((sn) => sn.enraged && sn.enrageTimer > 3.5)).toBe(true);
+    expect(zfTarget.stunTimer).toBeCloseTo(2.0 * 1.25, 5);
+    // 狂暴灵蛇 atkTimer 以 2x 速率递减，咬击附带 0.5s 眩晕
+    zfSnakes[0].atkTimer = 0.08;
+    const beforeSnakeHp = zfTarget.hp;
+    stepGame(s4, 0.05, MAP_HULAOGUAN); // 0.05 * 2 = 0.10 >= 0.08 -> 触发噬咬！
+    expect(zfTarget.hp).toBeLessThan(beforeSnakeHp);
 
-    // 4. 丈八蛇矛 (ccMult 1.25) 与 鹅毛羽扇 (skillCdMult 0.82)
+    // 5. 倚天剑 (shuanggu_sword)：22% 概率触发 1.6 格黄金圣剑震波 (holy_sword_stun VFX) 眩晕 0.65s
     const s5 = createGameState(MAP_HULAOGUAN, {
-      heroWeapons: {
-        张飞: { weaponId: 'zhangba_spear', level: 1 },
-        刘备: { weaponId: 'feather_fan', level: 1 },
-      },
+      heroWeapons: { 刘备: { weaponId: 'shuanggu_sword', level: 1 } },
     });
     s5.phase = 'battle';
     s5.wave = 1;
     s5.waveTimer = 99;
-    const zf = spawnFusedHero(s5, 'bottom', 1, 7, '张', '飞');
-    const lb = spawnFusedHero(s5, 'bottom', 3, 6, '刘', '备');
-    const lbRecipe = resolveHeroPair('刘', '备')!;
-    expect(lb.skillCd).toBeCloseTo(lbRecipe.skillCd * 0.82, 5);
-    zf.skillCharge = 1;
-    zf.atkTimer = 99;
-    const zfTarget = makeEnemy(s5, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 });
-    s5.enemies.push(zfTarget);
-    stepGame(s5, 0.05, MAP_HULAOGUAN);
-    expect(zfTarget.stunTimer).toBeCloseTo(1.6 * 1.25, 5);
+    const lb = spawnFusedHero(s5, 'bottom', 1, 7, '刘', '备');
+    lb.skillCharge = 0;
+    lb.atkTimer = 0;
+    const lbTarget = makeEnemy(s5, { hp: 200, maxHp: 200, speed: 0, pathDist: 2.5 });
+    s5.enemies.push(lbTarget);
+    stepGame(s5, 0.05, MAP_HULAOGUAN, undefined, () => 0.1); // 0.1 < 0.22 必触发圣剑震波
+    expect(s5.effects.some((fx) => fx.kind === 'holy_sword_stun')).toBe(true);
+    expect(lbTarget.stunTimer).toBeCloseTo(0.65, 5);
+
+    // 6. 三尖刀 (sanjian_blade)：赋予任意持有者第 10 击三尖刀气 (crescent_wave VFX)，关平持有时额外强化穿透与伤害
+    const s6 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 关羽: { weaponId: 'sanjian_blade', level: 1 } },
+    });
+    s6.phase = 'battle';
+    s6.wave = 1;
+    s6.waveTimer = 99;
+    const gySj = spawnFusedHero(s6, 'bottom', 1, 7, '关', '羽');
+    gySj.skillCharge = 0;
+    gySj.atkTimer = 0;
+    gySj.attackCount = 9;
+    s6.enemies.push(makeEnemy(s6, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 }));
+    stepGame(s6, 0.05, MAP_HULAOGUAN);
+    expect(s6.effects.some((fx) => fx.kind === 'crescent_wave')).toBe(true);
+    expect(s6.projectiles.some((p) => p.kind === 'crescent' && p.sourceHeroId === gySj.id)).toBe(true);
+
+    // 7. 古锭刀 (guding_blade)：攻击产 +1 包子，内置 8 秒冷却
+    const s7 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 赵云: { weaponId: 'guding_blade', level: 1 } },
+    });
+    s7.phase = 'battle';
+    s7.wave = 1;
+    s7.waveTimer = 99;
+    s7.sides.bottom.buns = 10;
+    const zyGd = spawnFusedHero(s7, 'bottom', 1, 7, '赵', '云');
+    zyGd.skillCharge = 0;
+    zyGd.atkTimer = 0;
+    s7.enemies.push(makeEnemy(s7, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 }));
+    stepGame(s7, 0.05, MAP_HULAOGUAN);
+    expect(s7.sides.bottom.buns).toBe(11);
+    expect(s7.sides.bottom.gudingBunCd).toBeCloseTo(8.0, 5);
+    // 冷却期间再次攻击不产包子
+    zyGd.atkTimer = 0;
+    stepGame(s7, 0.05, MAP_HULAOGUAN);
+    expect(s7.sides.bottom.buns).toBe(11);
+
+    // 8. 点钢枪 (diangang_spear)：每次击杀叠加 +3% 攻与 +3% 攻速（上限 15 层）
+    const s8 = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 关羽: { weaponId: 'diangang_spear', level: 1 } },
+    });
+    s8.phase = 'battle';
+    s8.wave = 1;
+    s8.waveTimer = 99;
+    const gyDg = spawnFusedHero(s8, 'bottom', 1, 7, '关', '羽');
+    gyDg.skillCharge = 0;
+    gyDg.atkTimer = 0;
+    for (let i = 0; i < 3; i++) {
+      s8.enemies.push(makeEnemy(s8, { hp: 1, maxHp: 1, speed: 0, pathDist: 2.4 + i * 0.1 }));
+    }
+    stepGame(s8, 0.05, MAP_HULAOGUAN);
+    expect(gyDg.killStacks).toBe(3);
+    // 叠层生效：下次攻速提升 1 + 3*0.03 = 1.09×
+    gyDg.atkTimer = 0;
+    s8.enemies.push(makeEnemy(s8, { hp: 500, maxHp: 500, speed: 0, pathDist: 2.5 }));
+    stepGame(s8, 0.05, MAP_HULAOGUAN);
+    const gyRecipe = resolveHeroPair('关', '羽')!;
+    expect(gyDg.atkTimer).toBeCloseTo(1 / heroAspd(gyRecipe.baseAspd, 1) / 1.09, 5);
   });
 
   it('Stage 1 feature gates strictly block peasant rolls, brush, talisman, and tacticals for both player and AI', () => {
@@ -2150,15 +2297,16 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     const initialCdSnapshot = { ...state.sides.bottom.tacticals };
     for (let i = 0; i < 40; i++) stepGame(state, 0.05, MAP_HULAOGUAN);
     expect(state.sides.bottom.tacticals).toEqual(initialCdSnapshot);
-    state.sides.bottom.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0 };
+    state.sides.bottom.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0, haste: 0 };
     expect(canUseTactical(state, 'bottom', 'drill')).toBe(false);
     expect(useTactical(state, 'bottom', 'drill', MAP_HULAOGUAN)).toBe(false);
+    expect(canUseTactical(state, 'bottom', 'haste')).toBe(false);
     expect(canUseTactical(state, 'bottom', 'goldShovel')).toBe(false);
     expect(canUseTactical(state, 'bottom', 'trap')).toBe(false);
     expect(canUseTactical(state, 'bottom', 'inkSpill')).toBe(false);
 
     // 5. AI 同样受门控限制，不会触发被锁定的战术或道具
-    state.sides.top.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0 };
+    state.sides.top.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0, haste: 0 };
     state.sides.top.talismanCharge = 1;
     state.sides.top.brushCharge = 1;
     state.cells[2][3].occupant = {
@@ -2246,12 +2394,14 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     expect(s4.sides.bottom.tacticals.trap).toBe(trapCd0);
     expect(s4.sides.bottom.tacticals.inkSpill).toBe(inkCd0);
 
-    s4.sides.bottom.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0 };
+    s4.sides.bottom.tacticals = { drill: 0, goldShovel: 0, trap: 0, inkSpill: 0, haste: 0 };
+    placeSoldier(s4, 2, 6, '刀', 1);
     expect(canUseTactical(s4, 'bottom', 'drill')).toBe(true);
+    expect(canUseTactical(s4, 'bottom', 'haste')).toBe(true);
     expect(canUseTactical(s4, 'bottom', 'goldShovel')).toBe(true);
     expect(canUseTactical(s4, 'bottom', 'trap')).toBe(false);
     expect(canUseTactical(s4, 'bottom', 'inkSpill')).toBe(false);
-    expect(useTactical(s4, 'bottom', 'drill', MAP_HULAOGUAN)).toBe(true);
+    expect(useTactical(s4, 'bottom', 'drill', MAP_HULAOGUAN, { c: 2, r: 6 }, () => 0.1)).toBe(true);
 
     // AI 思考节奏随关卡显著缩放：Stage 1 (2.4s) 在 10s 内决策次数显著少于 Stage 5 (0.9s)
     const stage1 = getStageDef(1);
@@ -2268,5 +2418,263 @@ describe('In-match passive relics (createGameState playerRelics) — all 8 relic
     expect(slowTicks).toBeLessThanOrEqual(5);
     expect(fastTicks).toBeGreaterThanOrEqual(9);
     expect(fastTicks).toBeGreaterThan(slowTicks * 2);
+  });
+});
+
+describe('Parity P0-1..P0-5: sellCell, 0/s passive buns, wave HP curve, full-range AoE, relics & Zhang Jiao', () => {
+  it('supports getSellValue and sellCell for soldiers, peasants, heroChars, and fused heroes (Lv.1-3) with sell_bun VFX', () => {
+    const state = createGameState(MAP_HULAOGUAN);
+    state.sides.bottom.buns = 10;
+
+    // 校验 1-5 级兵种返还表 [0, 2, 4, 7, 12, 18]
+    for (let lv = 1; lv <= 5; lv++) {
+      placeSoldier(state, 2, 6, '刀', lv);
+      expect(getSellValue(state, state.cells[6][2])).toBe(SOLDIER_SELL_BUNS[lv]);
+    }
+    const resSol = sellCell(state, 6, 2);
+    expect(resSol).toEqual({ ok: true, refunded: 18 });
+    expect(state.cells[6][2].occupant).toBeNull();
+    expect(state.sides.bottom.buns).toBe(28);
+    expect(state.effects.some((fx) => fx.kind === 'sell_bun')).toBe(true);
+
+    // 单字返还 3 包子
+    placeHeroChar(state, 3, 6, '赵', 1);
+    expect(getSellValue(state, state.cells[6][3])).toBe(HERO_CHAR_SELL_BUNS);
+    expect(sellCell(state, 6, 3)).toEqual({ ok: true, refunded: 3 });
+    expect(state.cells[6][3].occupant).toBeNull();
+
+    // 合体武将 Lv.1/2/3 返还 6/12/20 包子，并清空两格及灵蛇
+    const sHero = createGameState(MAP_HULAOGUAN, {
+      heroWeapons: { 张飞: { weaponId: 'zhangba_spear', level: 1 } },
+    });
+    const zf = spawnFusedHero(sHero, 'bottom', 2, 6, '张', '飞');
+    expect(getSellValue(sHero, sHero.cells[6][2])).toBe(HERO_FUSED_SELL_BUNS[1]);
+    zf.level = 2;
+    expect(getSellValue(sHero, sHero.cells[6][3])).toBe(HERO_FUSED_SELL_BUNS[2]);
+    zf.level = 3;
+    expect(getSellValue(sHero, sHero.cells[6][2])).toBe(HERO_FUSED_SELL_BUNS[3]);
+    expect(sellCell(sHero, 6, 2)).toEqual({ ok: true, refunded: 20 });
+    expect(sHero.cells[6][2].occupant).toBeNull();
+    expect(sHero.cells[6][3].occupant).toBeNull();
+    expect(sHero.heroes.size).toBe(0);
+    expect(sHero.spiritSnakes.length).toBe(0);
+
+    // 空格或敌方半场格子拒绝出售
+    expect(sellCell(sHero, 6, 2)).toEqual({ ok: false, refunded: 0 });
+    placeSoldier(sHero, 3, 2, '刀', 1);
+    expect(sellCell(sHero, 2, 3, 'bottom')).toEqual({ ok: false, refunded: 0 });
+  });
+
+  it('enforces 0/s passive Baozi gain during combat with 0 kills and matches calibrated wave HP curve + Stage 1 0.85x scale', () => {
+    // 6 秒战斗 0 击杀 = 0 被动包子
+    const state = createGameState(MAP_HULAOGUAN);
+    state.phase = 'battle';
+    state.wave = 1;
+    state.waveTimer = 99;
+    state.sides.bottom.buns = 11;
+    state.enemies.push(makeEnemy(state, { hp: 500, maxHp: 500, speed: 0, pathDist: 2 }));
+    for (let i = 0; i < 120; i++) stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(state.sides.bottom.buns).toBe(11);
+
+    // 波次血量曲线对齐 BV1fuTu6kEeB（W1~8, W2~12, W6~50, W7~74-80, W8 后 ×1.30 放缓）
+    expect(waveMinionHp(1)).toBe(8);
+    expect(waveMinionHp(2)).toBe(12);
+    expect(waveMinionHp(6)).toBeGreaterThanOrEqual(48);
+    expect(waveMinionHp(6)).toBeLessThanOrEqual(55);
+    expect(waveMinionHp(7)).toBeGreaterThanOrEqual(72);
+    expect(waveMinionHp(7)).toBeLessThanOrEqual(82);
+    expect(waveMinionHp(15)).toBeGreaterThan(500);
+    expect(waveMinionHp(15)).toBeLessThan(900);
+    expect(waveEnemyCount(6)).toBe(20);
+    expect(waveEnemyCount(7)).toBe(22);
+
+    // Stage 1 minionHpScale=0.85 vs Stage 2 minionHpScale=1.0
+    const s1 = createGameState(MAP_HULAOGUAN, { stageConfig: stageToMatchConfig(getStageDef(1)) });
+    const s2 = createGameState(MAP_HULAOGUAN, { stageConfig: stageToMatchConfig(getStageDef(2)) });
+    s1.phase = 'battle';
+    s2.phase = 'battle';
+    s1.wave = 5;
+    s2.wave = 5;
+    s1.waveTimer = 0.01;
+    s2.waveTimer = 0.01;
+    stepGame(s1, 0.05, MAP_HULAOGUAN);
+    stepGame(s2, 0.05, MAP_HULAOGUAN);
+    expect(s1.spawnQueue[0].hp).toBe(Math.round(waveMinionHp(6) * 0.85));
+    expect(s2.spawnQueue[0].hp).toBe(waveMinionHp(6));
+  });
+
+  it('aligns Hero XP rate (0.1/0.1), full-range 范围 basic AoE, Huang Zhong 20-target Ult, Guan Yu execute, Ma Chao shred, and Huang Zu range 3.5 scaling', () => {
+    expect(HERO_ATTACK_XP).toBe(0.1);
+    expect(HERO_KILL_XP).toBe(0.1);
+
+    // 1. 关平「范围」普攻命中自身完整 range (2.4) 半径内所有敌人（即便两敌间距 > 2.4）
+    const state = createGameState(MAP_HULAOGUAN);
+    state.phase = 'battle';
+    state.wave = 1;
+    state.waveTimer = 99;
+    // 关平放 (1,7)，中心 (2.0, 7.5)，range = 2.4
+    // eLeft at pathDist=1 -> (0.5, 6.5) 距中心 1.80 <= 2.4
+    // eRight at pathDist=5.5 -> (2.5, 8.5) 距中心 1.12 <= 2.4；两敌间距 = hypot(2.0, 2.0) = 2.83 > 1.2!
+    const gp = spawnFusedHero(state, 'bottom', 1, 7, '关', '平');
+    gp.skillCharge = 0;
+    gp.atkTimer = 0;
+    const eLeft = makeEnemy(state, { hp: 100, maxHp: 100, speed: 0, pathDist: 1 });
+    const eRight = makeEnemy(state, { hp: 100, maxHp: 100, speed: 0, pathDist: 5.5 });
+    state.enemies.push(eLeft, eRight);
+    stepGame(state, 0.05, MAP_HULAOGUAN);
+    expect(eLeft.hp).toBeLessThan(100);
+    expect(eRight.hp).toBeLessThan(100);
+    expect(gp.xp).toBeCloseTo(0.1, 5);
+
+    // 2. 黄忠大招「万箭齐发」可覆盖最多 20 名敌人
+    const hzState = createGameState(MAP_HULAOGUAN);
+    hzState.phase = 'battle';
+    hzState.wave = 1;
+    hzState.waveTimer = 99;
+    const hz = spawnFusedHero(hzState, 'bottom', 2, 6, '黄', '忠');
+    hz.atkTimer = 99;
+    hz.skillCharge = 1;
+    for (let i = 0; i < 22; i++) {
+      hzState.enemies.push(makeEnemy(hzState, { hp: 500, maxHp: 500, speed: 0, pathDist: 1 + i * 0.4 }));
+    }
+    stepGame(hzState, 0.05, MAP_HULAOGUAN);
+    const hitCount = hzState.enemies.filter((e) => e.hp < 500).length;
+    expect(hitCount).toBe(20);
+
+    // 3. 关羽大招对 <25% HP 目标触发 +40% 斩杀增伤
+    const gyState = createGameState(MAP_HULAOGUAN);
+    gyState.phase = 'battle';
+    gyState.wave = 1;
+    gyState.waveTimer = 99;
+    const gy = spawnFusedHero(gyState, 'bottom', 1, 7, '关', '羽');
+    gy.atkTimer = 99;
+    gy.skillCharge = 1;
+    const fullEnemy = makeEnemy(gyState, { hp: 1000, maxHp: 1000, speed: 0, pathDist: 2.5 });
+    const lowEnemy = makeEnemy(gyState, { hp: 200, maxHp: 1000, speed: 0, pathDist: 2.6 });
+    gyState.enemies.push(fullEnemy, lowEnemy);
+    stepGame(gyState, 0.05, MAP_HULAOGUAN);
+    const fullDmg = 1000 - fullEnemy.hp;
+    const lowDmg = 200 - lowEnemy.hp;
+    expect(lowDmg).toBeCloseTo(fullDmg * 1.4, 4);
+
+    // 4. 黄祖射程 3.5 + 远距增伤最高 +20%
+    const hzuRecipe = resolveHeroPair('黄', '祖')!;
+    expect(hzuRecipe.range).toBe(3.5);
+    const hzuState = createGameState(MAP_HULAOGUAN);
+    hzuState.phase = 'battle';
+    hzuState.wave = 1;
+    hzuState.waveTimer = 99;
+    const hzu = spawnFusedHero(hzuState, 'bottom', 2, 6, '黄', '祖');
+    hzu.skillCharge = 0;
+    hzu.atkTimer = 0;
+    // (3, 6.5) 到 pathDist=10 ((5.5, 8.5) 距离 ~3.20)
+    hzuState.enemies.push(makeEnemy(hzuState, { hp: 200, maxHp: 200, speed: 0, pathDist: 10 }));
+    stepGame(hzuState, 0.05, MAP_HULAOGUAN);
+    const hzuArrow = hzuState.projectiles.find((p) => p.sourceHeroId === hzu.id)!;
+    expect(hzuArrow.damage).toBeGreaterThan(heroDamage(hzuRecipe.baseDamage, 1) * 1.15);
+  });
+
+  it('applies new relics 升职 (promotion), 御敌千里 (far_sight), and 齐头并进 (full_throttle)', () => {
+    // 1. 升职：22% 概率征兵直接出 Lv.2 兵种
+    const promoState = createGameState(MAP_HULAOGUAN, { playerRelics: ['promotion'] });
+    promoState.sides.bottom.buns = 5000;
+    let lv2Count = 0;
+    const rng = makeRng(777);
+    for (let i = 0; i < 60; i++) {
+      const batch = recruit(promoState, 'bottom', rng);
+      lv2Count += batch.filter((b) => b.type === 'soldier' && b.level === 2).length;
+    }
+    expect(lv2Count).toBeGreaterThan(10);
+
+    // 2. 御敌千里：远程单位（弓/黄忠/黄祖）射程 +50%（弓 3.5 -> 5.25）
+    const fsState = createGameState(MAP_HULAOGUAN, { playerRelics: ['far_sight'] });
+    fsState.phase = 'battle';
+    fsState.wave = 1;
+    fsState.waveTimer = 99;
+    placeSoldier(fsState, 2, 6, '弓', 1); // center (2.5, 6.5)
+    // pathDist=14 -> (7.5, 6.5)，距离 = 5.0 > 3.5 且 <= 5.25！
+    fsState.enemies.push(makeEnemy(fsState, { hp: 200, maxHp: 200, speed: 0, pathDist: 14 }));
+    stepGame(fsState, 0.05, MAP_HULAOGUAN);
+    expect(fsState.projectiles.length).toBe(1);
+
+    // 3. 齐头并进：我方全军攻速 +50%，己方侧敌兵移速 +30%
+    const ftState = createGameState(MAP_HULAOGUAN, { playerRelics: ['full_throttle'] });
+    ftState.phase = 'battle';
+    ftState.wave = 1;
+    ftState.waveTimer = 99;
+    placeSoldier(ftState, 2, 6, '弓', 1);
+    const ftBow = ftState.cells[6][2].occupant as SoldierItem;
+    ftBow.atkTimer = 2.0;
+    const eBot = makeEnemy(ftState, { side: 'bottom', hp: 200, maxHp: 200, speed: 1.0, pathDist: 2 });
+    const eTop = makeEnemy(ftState, { side: 'top', hp: 200, maxHp: 200, speed: 1.0, pathDist: 2 });
+    ftState.enemies.push(eBot, eTop);
+    stepGame(ftState, 0.05, MAP_HULAOGUAN);
+    expect(ftBow.atkTimer).toBeCloseTo(2.0 - 0.05 * 1.5, 5);
+    expect(eBot.pathDist).toBeCloseTo(2 + 1.0 * 1.3 * 0.05, 5);
+    expect(eTop.pathDist).toBeCloseTo(2 + 1.0 * 0.05, 5);
+  });
+
+  it('aligns Boss rosters per stage/map and triggers Zhang Jiao mystic_haste +28% minion speed buff for 3.5s', () => {
+    // 1. 虎牢关 Stage 2 第 5 波刷新华雄（区别于 Stage 1 黄巾张宝）
+    const s2 = createGameState(MAP_HULAOGUAN, { stageConfig: stageToMatchConfig(getStageDef(2)) });
+    s2.phase = 'battle';
+    s2.wave = 4;
+    s2.waveTimer = 0.01;
+    stepGame(s2, 0.05, MAP_HULAOGUAN);
+    const s2Boss = s2.spawnQueue.find((e) => e.isBoss);
+    expect(s2Boss?.char).toBe('华雄');
+
+    // 赤壁第 5 波刷新张角
+    const cb = createGameState(MAP_CHIBI, { stageConfig: stageToMatchConfig(getStageDef(5)) });
+    cb.phase = 'battle';
+    cb.wave = 4;
+    cb.waveTimer = 0.01;
+    stepGame(cb, 0.05, MAP_CHIBI);
+    const cbBoss = cb.spawnQueue.find((e) => e.isBoss);
+    expect(cbBoss?.char).toBe('张角');
+
+    // 2. 张角施放妖术时既回血，又令同场小兵移速 +28% 持续 3.5s 并发出 mystic_haste VFX
+    const zjState = createGameState(MAP_HULAOGUAN);
+    zjState.phase = 'battle';
+    zjState.wave = 15;
+    zjState.waveTimer = 99;
+    const zjBoss = makeEnemy(zjState, {
+      side: 'bottom',
+      hp: 400,
+      maxHp: 500,
+      speed: 1.0,
+      pathDist: 2,
+      isBoss: true,
+      char: '张角',
+      bossTrait: 'mystic',
+      traitTimer: 0.01,
+    });
+    const allyMinion = makeEnemy(zjState, {
+      side: 'bottom',
+      hp: 100,
+      maxHp: 100,
+      speed: 1.0,
+      pathDist: 3,
+      isBoss: false,
+    });
+    const topMinion = makeEnemy(zjState, {
+      side: 'top',
+      hp: 100,
+      maxHp: 100,
+      speed: 1.0,
+      pathDist: 3,
+      isBoss: false,
+    });
+    zjState.enemies.push(zjBoss, allyMinion, topMinion);
+    stepGame(zjState, 0.05, MAP_HULAOGUAN);
+    expect(zjBoss.hp).toBeCloseTo(430, 5);
+    expect(allyMinion.minionHasteTimer).toBeCloseTo(3.45, 5);
+    expect(topMinion.minionHasteTimer ?? 0).toBe(0);
+    expect(zjState.effects.some((fx) => fx.kind === 'mystic_haste')).toBe(true);
+    // 同场小兵以 1.28× 速度推进
+    expect(allyMinion.pathDist).toBeCloseTo(3 + 1.0 * 1.28 * 0.05, 5);
+    const prevDist = allyMinion.pathDist;
+    stepGame(zjState, 0.05, MAP_HULAOGUAN);
+    expect(allyMinion.pathDist).toBeCloseTo(prevDist + 1.0 * 1.28 * 0.05, 5);
   });
 });

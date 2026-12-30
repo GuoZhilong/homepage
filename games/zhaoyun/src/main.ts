@@ -90,12 +90,14 @@ const tacBtns: Record<TacticalId, HTMLButtonElement> = {
   goldShovel: document.getElementById('tac-shovel') as HTMLButtonElement,
   trap: document.getElementById('tac-trap') as HTMLButtonElement,
   inkSpill: document.getElementById('tac-ink') as HTMLButtonElement,
+  haste: document.getElementById('tac-haste') as HTMLButtonElement,
 };
 const tacCdEls: Record<TacticalId, HTMLElement> = {
   drill: document.getElementById('tac-drill-cd') as HTMLElement,
   goldShovel: document.getElementById('tac-shovel-cd') as HTMLElement,
   trap: document.getElementById('tac-trap-cd') as HTMLElement,
   inkSpill: document.getElementById('tac-ink-cd') as HTMLElement,
+  haste: document.getElementById('tac-haste-cd') as HTMLElement,
 };
 const unitPanelEl = document.getElementById('unit-panel') as HTMLElement;
 const unitPortraitEl = document.getElementById('unit-portrait') as HTMLElement;
@@ -122,6 +124,7 @@ const oppTacChips: Record<TacticalId, HTMLElement> = {
   goldShovel: document.getElementById('opp-tac-shovel') as HTMLElement,
   trap: document.getElementById('opp-tac-trap') as HTMLElement,
   inkSpill: document.getElementById('opp-tac-ink') as HTMLElement,
+  haste: document.getElementById('opp-tac-haste') as HTMLElement,
 };
 const brushPickerEl = document.getElementById('brush-picker') as HTMLElement;
 const brushPickerTitleEl = document.getElementById('brush-picker-title') as HTMLElement;
@@ -252,30 +255,35 @@ const lastOppTacReady: Record<TacticalId, boolean> = {
   goldShovel: false,
   trap: false,
   inkSpill: false,
+  haste: false,
 };
 const lastTacReady: Record<TacticalId, boolean> = {
   drill: false,
   goldShovel: false,
   trap: false,
   inkSpill: false,
+  haste: false,
 };
 const lastTacCdText: Record<TacticalId, string> = {
   drill: '',
   goldShovel: '',
   trap: '',
   inkSpill: '',
+  haste: '',
 };
 const tacShakeTimers: Record<TacticalId, number | null> = {
   drill: null,
   goldShovel: null,
   trap: null,
   inkSpill: null,
+  haste: null,
 };
 const tacPulseTimers: Record<TacticalId, number | null> = {
   drill: null,
   goldShovel: null,
   trap: null,
   inkSpill: null,
+  haste: null,
 };
 let lastBunText = '';
 let lastMapText = '';

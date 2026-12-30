@@ -251,7 +251,7 @@ export function runAiStep(
     }
   }
 
-  // 2.6 局内 PvP 战术（与玩家共享同一冷却：陷阱 / 练兵符 / 擂台）
+  // 2.6 局内 PvP 战术（与玩家共享同一冷却：陷阱 / 练兵符 / 攻速符 / 砚台）
   if (state.phase === 'battle') {
     const ownEnemies = state.enemies.filter((e) => e.side === side && e.hp > 0);
     if (
@@ -259,11 +259,15 @@ export function runAiStep(
       !state.traps.some((t) => t.side === side) &&
       ownEnemies.some((e) => e.pathDist >= 5)
     ) {
-      useTactical(state, side, 'trap', map);
+      useTactical(state, side, 'trap', map, undefined, rng);
       return;
     }
-    if (canUseTactical(state, side, 'drill') && ownEnemies.length >= 3) {
-      useTactical(state, side, 'drill', map);
+    if (canUseTactical(state, side, 'drill')) {
+      useTactical(state, side, 'drill', map, undefined, rng);
+      return;
+    }
+    if (canUseTactical(state, side, 'haste') && ownEnemies.length >= 3) {
+      useTactical(state, side, 'haste', map, undefined, rng);
       return;
     }
     if (canUseTactical(state, side, 'inkSpill')) {
@@ -279,7 +283,7 @@ export function runAiStep(
         }
       }
       if (oppFighters >= 3) {
-        useTactical(state, side, 'inkSpill', map);
+        useTactical(state, side, 'inkSpill', map, undefined, rng);
         return;
       }
     }

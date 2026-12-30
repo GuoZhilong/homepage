@@ -1,4 +1,9 @@
-import { getWeaponAtk, getWeaponById, type WeaponDef } from '../meta/weapons';
+import {
+  getWeaponAtk,
+  getWeaponById,
+  migrateLegacyWeaponId,
+  type WeaponDef,
+} from '../meta/weapons';
 import { waveBossHp, waveEnemyCount, waveMinionHp } from './balance';
 import {
   ADOU_RUN_SPEED,
@@ -8,10 +13,13 @@ import {
   BOARD_ROWS,
   BOSS_KILL_BUNS,
   BRUSH_CHARGE_KILLS,
-  DRILL_DURATION_SEC,
-  DRILL_HASTE_MULT,
+  DRILL_SUCCESS_CHANCE,
+  HASTE_UNIT_DURATION_SEC,
+  HASTE_UNIT_MULT,
   HEART_LOSS_BUN_BONUS,
   HERO_ATTACK_XP,
+  HERO_CHAR_SELL_BUNS,
+  HERO_FUSED_SELL_BUNS,
   HERO_KILL_XP,
   HERO_SKILL_ATTACK_CHARGE,
   HERO_SKILL_PASSIVE_CHARGE_PER_SEC,
@@ -19,6 +27,7 @@ import {
   INITIAL_HEARTS,
   INK_SLOW_DURATION_SEC,
   INK_SLOW_MULT,
+  LUOYANG_SHOVEL_INTERVAL_SEC,
   MAX_HERO_LEVEL,
   MAX_PEASANT_LEVEL,
   MAX_SOLDIER_LEVEL,
@@ -29,6 +38,7 @@ import {
   RECRUIT_COST_STEP,
   RECRUIT_WEIGHTS,
   SHOVEL_DIG_DURATION_SEC,
+  SOLDIER_SELL_BUNS,
   TACTICAL_COOLDOWNS,
   TACTICAL_INITIAL_CD,
   TALISMAN_CHARGE_KILLS,
@@ -71,6 +81,7 @@ import type {
 import {
   HERO_CHAR_POOL,
   HERO_RECIPES,
+  heroAspd,
   heroCooldown,
   heroDamage,
   heroNextXp,
@@ -78,6 +89,7 @@ import {
   resolveHeroPair,
   SOLDIER_KINDS,
   SOLDIER_STATS,
+  soldierAspd,
   soldierCooldown,
   soldierDamage,
 } from './units';
@@ -101,6 +113,24 @@ const BOSS_DEFS: readonly BossDef[] = [
   { name: '吕布', hpMult: 1.32, speedMult: 1.15, damage: 3, trait: 'warlord' },
 ];
 
+const BOSS_DEFS_MAP = new Map<string, BossDef>(BOSS_DEFS.map((b) => [b.name, b]));
+
+function getBossRoster(mapId: string, stageNumber: number): readonly string[] {
+  if (mapId === 'hulaoguan') {
+    if (stageNumber <= 1) {
+      return ['张宝', '张梁', '张角', '华雄', '董卓', '吕布'];
+    }
+    return ['华雄', '董卓', '吕布', '张宝', '张梁', '张角'];
+  }
+  if (mapId === 'changbanpo') {
+    return ['华雄', '董卓', '吕布', '张梁', '张宝', '张角'];
+  }
+  if (mapId === 'chibi') {
+    return ['张角', '董卓', '吕布', '张宝', '华雄', '张梁'];
+  }
+  return ['张宝', '张梁', '张角', '华雄', '董卓', '吕布'];
+}
+
 const BOSS_TRAIT_CD: Record<BossTrait, number> = {
   mystic: 4.5,
   tanky: 0,
@@ -108,7 +138,7 @@ const BOSS_TRAIT_CD: Record<BossTrait, number> = {
   warlord: 4.2,
 };
 
-const TACTICAL_IDS: readonly TacticalId[] = ['drill', 'goldShovel', 'trap', 'inkSpill'];
+const TACTICAL_IDS: readonly TacticalId[] = ['drill', 'goldShovel', 'trap', 'inkSpill', 'haste'];
 
 const MAX_SFX_QUEUE = 96;
 
@@ -142,6 +172,9 @@ function createSideState(side: Side): SideState {
     heroWeapons: {},
     xumingBonusUsed: false,
     meteorWaveFired: 0,
+    luoyangShovelTimer: 0,
+    gudingBunCd: 0,
+    weaponKillStacks: {},
   };
 }
 
@@ -156,7 +189,7 @@ export const ALL_MATCH_FEATURES: Readonly<MatchFeatureFlags> = {
   talisman: true,
   brush: true,
   peasant: true,
-  tacticals: ['drill', 'goldShovel', 'trap', 'inkSpill'],
+  tacticals: ['drill', 'haste', 'goldShovel', 'trap', 'inkSpill'],
 };
 
 export function isTacticalEnabled(state: GameState, id: TacticalId): boolean {
@@ -213,6 +246,12 @@ export function createGameState(
     options.stageConfig.aiThinkInterval > 0
       ? options.stageConfig.aiThinkInterval
       : AI_THINK_INTERVAL_SEC;
+  const minionHpScale =
+    typeof options?.stageConfig?.minionHpScale === 'number' &&
+    Number.isFinite(options.stageConfig.minionHpScale) &&
+    options.stageConfig.minionHpScale > 0
+      ? options.stageConfig.minionHpScale
+      : 1.0;
 
   const state: GameState = {
     mapId: map.id,
@@ -221,6 +260,7 @@ export function createGameState(
     stageNumber,
     rivalName,
     aiThinkInterval,
+    minionHpScale,
     phase: 'opening',
     time: 0,
     wave: 0,
@@ -234,6 +274,7 @@ export function createGameState(
     nextId: 1,
     cells: buildBoardCells(map),
     heroes: new Map(),
+    spiritSnakes: [],
     enemies: [],
     traps: [],
     projectiles: [],
@@ -262,27 +303,25 @@ export function createGameState(
     const bot = state.sides.bottom;
     bot.activeRelics = bottomRelics;
     if (hasSideRelic(bot, 'luoyang_shovel')) {
-      const bestLocked = pickBestLockedCellForGoldShovel(state, 'bottom', map);
-      if (bestLocked) {
-        bestLocked.kind = 'unlocked';
-        bestLocked.unlockPop = 1;
-      }
       bot.bench[0] = makeShovel(state);
+      bot.luoyangShovelTimer = LUOYANG_SHOVEL_INTERVAL_SEC;
     }
     if (hasSideRelic(bot, 'big_bun')) {
       bot.buns += 15;
     }
     if (hasSideRelic(bot, 'xuming_dan')) {
-      bot.maxHearts = INITIAL_HEARTS + 1;
-      bot.hearts = INITIAL_HEARTS + 1;
+      bot.maxHearts = INITIAL_HEARTS + 3;
+      bot.hearts = INITIAL_HEARTS + 3;
     }
   }
 
   if (options?.heroWeapons) {
     const cleanWeapons: Record<string, EquippedWeaponSpec> = {};
     for (const [heroName, spec] of Object.entries(options.heroWeapons)) {
-      if (spec && spec.level >= 1 && getWeaponById(spec.weaponId)) {
-        cleanWeapons[heroName] = { weaponId: spec.weaponId, level: Math.floor(spec.level) };
+      if (!spec || spec.level < 1) continue;
+      const migratedId = migrateLegacyWeaponId(spec.weaponId);
+      if (getWeaponById(migratedId)) {
+        cleanWeapons[heroName] = { weaponId: migratedId, level: Math.floor(spec.level) };
       }
     }
     state.sides.bottom.heroWeapons = cleanWeapons;
@@ -498,7 +537,9 @@ export function recruit(state: GameState, side: Side, rng: RngFn = Math.random):
     let item: BenchItem;
     if (roll < wSoldier) {
       const kind = SOLDIER_KINDS[Math.floor(rng() * SOLDIER_KINDS.length) % SOLDIER_KINDS.length];
-      item = makeSoldier(state, kind, 1);
+      const promoLv =
+        side === 'bottom' && hasSideRelic(s, 'promotion') && rng() < 0.22 ? 2 : 1;
+      item = makeSoldier(state, kind, promoLv);
     } else if (roll < wSoldier + wHero) {
       const ch = pickWeightedHeroChar(eligibleHeroChars, rng);
       rolledHeroChars.add(ch);
@@ -674,6 +715,126 @@ export function previewDrop(
   return { valid: true, action: 'swap', fuseRarity: fuse?.rarity, fuseName: fuse?.name };
 }
 
+/** 查询棋盘单格上单位的遣散/出售返还包子数 */
+export function getSellValue(state: GameState, cell: BoardCell | null): number {
+  if (!cell || !cell.occupant) return 0;
+  const occ = cell.occupant;
+  if (occ.type === 'soldier' || occ.type === 'peasant') {
+    const lv = Math.max(1, Math.min(SOLDIER_SELL_BUNS.length - 1, Math.floor(occ.level)));
+    return SOLDIER_SELL_BUNS[lv] ?? 0;
+  }
+  if (occ.type === 'heroChar') {
+    return HERO_CHAR_SELL_BUNS;
+  }
+  const h = state.heroes.get(occ.heroId);
+  if (!h) return 0;
+  const lv = Math.max(1, Math.min(HERO_FUSED_SELL_BUNS.length - 1, Math.floor(h.level)));
+  return HERO_FUSED_SELL_BUNS[lv] ?? 0;
+}
+
+/** 遣散/出售己方半场棋盘格 (r, c) 上的兵种/农/单字/合体武将，腾出格子并返还包子 */
+export function sellCell(
+  state: GameState,
+  r: number,
+  c: number,
+  side: Side = 'bottom',
+): { ok: boolean; refunded: number } {
+  if (state.paused || state.winner) return { ok: false, refunded: 0 };
+  const cell = getCell(state, c, r);
+  if (!cell || cell.owner !== side || cell.kind !== 'unlocked' || !cell.occupant) {
+    return { ok: false, refunded: 0 };
+  }
+  const refunded = getSellValue(state, cell);
+  if (refunded <= 0) return { ok: false, refunded: 0 };
+
+  let fxX = c + 0.5;
+  let fxY = r + 0.5;
+  if (cell.occupant.type === 'heroRef') {
+    const h = state.heroes.get(cell.occupant.heroId);
+    if (h) {
+      fxX = h.c + 1;
+      fxY = h.r + 0.5;
+      const leftCell = getCell(state, h.c, h.r);
+      const rightCell = getCell(state, h.c + 1, h.r);
+      if (leftCell) leftCell.occupant = null;
+      if (rightCell) rightCell.occupant = null;
+      state.heroes.delete(h.id);
+      state.spiritSnakes = state.spiritSnakes.filter((sn) => sn.heroId !== h.id);
+    } else {
+      cell.occupant = null;
+    }
+  } else {
+    cell.occupant = null;
+  }
+
+  state.sides[side].buns += refunded;
+  state.effects.push({
+    id: allocId(state),
+    kind: 'sell_bun',
+    x: fxX,
+    y: fxY,
+    radius: 0.95,
+    color: '#f5b82e',
+    life: 0.5,
+    maxLife: 0.5,
+  });
+  state.texts.push({
+    id: allocId(state),
+    x: fxX,
+    y: fxY - 0.25,
+    vy: -0.8,
+    text: `+${refunded}`,
+    color: '#ffe066',
+    scale: 1.08,
+    isBun: true,
+    life: 0.85,
+    maxLife: 0.85,
+  });
+  emitSfx(state, { kind: 'bunHarvest', side });
+  return { ok: true, refunded };
+}
+
+function syncSpiritSnakes(state: GameState): void {
+  const validHeroIds = new Set<number>();
+  for (const h of state.heroes.values()) {
+    const wpn = getHeroEquippedWeapon(state, h.side, h.name);
+    if (!wpn?.def.spawnsSpiritSnakes) continue;
+    validHeroIds.add(h.id);
+    const existing = state.spiritSnakes.filter((sn) => sn.heroId === h.id);
+    const desired = Math.max(1, Math.min(MAX_HERO_LEVEL, h.level));
+    const hx = h.c + 1;
+    const hy = h.r + 0.5;
+    if (existing.length < desired) {
+      const inheritedEnrage = existing.reduce((m, sn) => Math.max(m, sn.enrageTimer), 0);
+      for (let i = existing.length; i < desired; i++) {
+        const ang = (i * 2.1 + 0.6) % (Math.PI * 2);
+        state.spiritSnakes.push({
+          id: allocId(state),
+          heroId: h.id,
+          side: h.side,
+          x: hx + Math.cos(ang) * 0.58,
+          y: hy + Math.sin(ang) * 0.45,
+          atkTimer: 0.35 + i * 0.2,
+          enraged: inheritedEnrage > 0,
+          enrageTimer: inheritedEnrage,
+          aimAngle: h.aimAngle,
+          biteFlash: 0,
+        });
+      }
+    } else if (existing.length > desired) {
+      let toDrop = existing.length - desired;
+      state.spiritSnakes = state.spiritSnakes.filter((sn) => {
+        if (sn.heroId === h.id && toDrop > 0) {
+          toDrop--;
+          return false;
+        }
+        return true;
+      });
+    }
+  }
+  state.spiritSnakes = state.spiritSnakes.filter((sn) => validHeroIds.has(sn.heroId));
+}
+
 /** 拆散一个 2×1 武将，保留两半等级与已积累经验（移动/换位不掉已获得的经验进度） */
 function splitHero(state: GameState, heroId: number): void {
   const h = state.heroes.get(heroId);
@@ -687,6 +848,7 @@ function splitHero(state: GameState, heroId: number): void {
     rightCell.occupant = makeHeroChar(state, h.rightChar, h.rightLevel, h.xp);
   }
   state.heroes.delete(heroId);
+  state.spiritSnakes = state.spiritSnakes.filter((sn) => sn.heroId !== heroId);
 }
 
 function takeFromLocation(state: GameState, side: Side, loc: DragLocation): BenchItem | null {
@@ -779,8 +941,10 @@ export function reconcileHeroFusions(state: GameState, side: Side, priority?: Gr
       morph: 0,
       aimAngle: side === 'bottom' ? -Math.PI / 2 : Math.PI / 2,
       skillFlash: res.rarity === 'gold' ? 1 : 0.7,
+      killStacks: state.sides[side].weaponKillStacks[res.name] ?? 0,
     };
     state.heroes.set(id, hero);
+    syncSpiritSnakes(state);
     state.stats.heroesFused[side] += 1;
     if (side === 'bottom' && !state.stats.fusedHeroNames.includes(hero.name)) {
       state.stats.fusedHeroNames.push(hero.name);
@@ -888,6 +1052,7 @@ export function moveItem(
         else h.rightLevel = Math.min(MAX_HERO_LEVEL, h.rightLevel + 1);
         h.level = Math.min(MAX_HERO_LEVEL, Math.max(h.level + 1, h.leftLevel, h.rightLevel));
         h.skillFlash = 0.85;
+        syncSpiritSnakes(state);
         dstCell.unlockPop = 0.65;
         state.effects.push({
           id: allocId(state),
@@ -1264,6 +1429,7 @@ export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocat
       h.rightLevel = Math.max(h.rightLevel, h.level);
       if (h.level >= MAX_HERO_LEVEL) h.xp = 0;
       h.skillFlash = 1;
+      syncSpiritSnakes(state);
       newLevel = h.level;
       fxX = h.c + 1;
       fxY = h.r + 0.5;
@@ -1301,7 +1467,7 @@ export function applyDivineTalisman(state: GameState, side: Side, loc: DragLocat
   return true;
 }
 
-/* ---------- 局内 PvP 战术托盘（练兵符 / 金铲 / 陷阱 / 擂台）---------- */
+/* ---------- 局内 PvP 战术托盘（练兵符 / 攻速符 / 金铲 / 陷阱 / 砚台）---------- */
 
 function pickBestLockedCellForGoldShovel(
   state: GameState,
@@ -1335,7 +1501,121 @@ function pickBestLockedCellForGoldShovel(
   return bestCell;
 }
 
-/** 校验指定战术当前是否可释放（需处于战斗阶段、未暂停、未分胜负、本关已启用且冷却归零；金铲还需场上仍有暗格） */
+type TacticalUnitTarget =
+  | { kind: 'hero'; hero: HeroUnit; x: number; y: number }
+  | { kind: 'cell'; cell: BoardCell; x: number; y: number };
+
+function findDrillTarget(
+  state: GameState,
+  side: Side,
+  targetPos?: GridPos,
+): TacticalUnitTarget | null {
+  if (targetPos) {
+    const cell = getCell(state, targetPos.c, targetPos.r);
+    if (cell && cell.owner === side && cell.kind === 'unlocked' && cell.occupant) {
+      const occ = cell.occupant;
+      if (occ.type === 'heroRef') {
+        const h = state.heroes.get(occ.heroId);
+        if (h && h.level < MAX_HERO_LEVEL) {
+          return { kind: 'hero', hero: h, x: h.c + 1, y: h.r + 0.5 };
+        }
+      } else if (
+        (occ.type === 'soldier' && occ.level < MAX_SOLDIER_LEVEL) ||
+        (occ.type === 'peasant' && occ.level < MAX_PEASANT_LEVEL) ||
+        (occ.type === 'heroChar' && occ.level < MAX_HERO_LEVEL)
+      ) {
+        return { kind: 'cell', cell, x: cell.c + 0.5, y: cell.r + 0.5 };
+      }
+    }
+  }
+
+  let best: { target: TacticalUnitTarget; score: number } | null = null;
+  for (const h of state.heroes.values()) {
+    if (h.side !== side || h.level >= MAX_HERO_LEVEL) continue;
+    const score = (h.rarity === 'gold' ? 300 : 220) + h.level * 20;
+    if (!best || score > best.score) {
+      best = { target: { kind: 'hero', hero: h, x: h.c + 1, y: h.r + 0.5 }, score };
+    }
+  }
+  for (let r = 0; r < BOARD_ROWS; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      const cell = state.cells[r][c];
+      if (cell.owner !== side || cell.kind !== 'unlocked' || !cell.occupant) continue;
+      const occ = cell.occupant;
+      if (occ.type === 'heroRef') continue;
+      if (occ.type === 'peasant' && occ.level < MAX_PEASANT_LEVEL) {
+        const score = 140 + occ.level * 25;
+        if (!best || score > best.score) {
+          best = { target: { kind: 'cell', cell, x: c + 0.5, y: r + 0.5 }, score };
+        }
+      } else if (occ.type === 'soldier' && occ.level < MAX_SOLDIER_LEVEL) {
+        const score = 100 + occ.level * 22;
+        if (!best || score > best.score) {
+          best = { target: { kind: 'cell', cell, x: c + 0.5, y: r + 0.5 }, score };
+        }
+      } else if (occ.type === 'heroChar' && occ.level < MAX_HERO_LEVEL) {
+        const score = 40 + occ.level * 10;
+        if (!best || score > best.score) {
+          best = { target: { kind: 'cell', cell, x: c + 0.5, y: r + 0.5 }, score };
+        }
+      }
+    }
+  }
+  return best?.target ?? null;
+}
+
+function findHasteTarget(
+  state: GameState,
+  side: Side,
+  targetPos?: GridPos,
+): TacticalUnitTarget | null {
+  if (targetPos) {
+    const cell = getCell(state, targetPos.c, targetPos.r);
+    if (cell && cell.owner === side && cell.kind === 'unlocked' && cell.occupant) {
+      const occ = cell.occupant;
+      if (occ.type === 'heroRef') {
+        const h = state.heroes.get(occ.heroId);
+        if (h) return { kind: 'hero', hero: h, x: h.c + 1, y: h.r + 0.5 };
+      } else if (occ.type === 'soldier' || occ.type === 'peasant') {
+        return { kind: 'cell', cell, x: cell.c + 0.5, y: cell.r + 0.5 };
+      }
+    }
+  }
+
+  // 智能兜底：优先最高 DPS 合体名将，其次最高 DPS 兵种，最后最高等级农夫
+  let best: { target: TacticalUnitTarget; score: number } | null = null;
+  for (const h of state.heroes.values()) {
+    if (h.side !== side) continue;
+    const res = resolveHeroPair(h.leftChar, h.rightChar);
+    const dps = res ? heroDamage(res.baseDamage, h.level) * heroAspd(res.baseAspd, h.level) : 10;
+    const score = 1000 + dps;
+    if (!best || score > best.score) {
+      best = { target: { kind: 'hero', hero: h, x: h.c + 1, y: h.r + 0.5 }, score };
+    }
+  }
+  for (let r = 0; r < BOARD_ROWS; r++) {
+    for (let c = 0; c < BOARD_COLS; c++) {
+      const cell = state.cells[r][c];
+      if (cell.owner !== side || cell.kind !== 'unlocked' || !cell.occupant) continue;
+      const occ = cell.occupant;
+      if (occ.type === 'soldier') {
+        const dps = soldierDamage(occ.kind, occ.level) * soldierAspd(occ.kind, occ.level);
+        const score = 200 + dps;
+        if (!best || score > best.score) {
+          best = { target: { kind: 'cell', cell, x: c + 0.5, y: r + 0.5 }, score };
+        }
+      } else if (occ.type === 'peasant') {
+        const score = 50 + occ.level * 10;
+        if (!best || score > best.score) {
+          best = { target: { kind: 'cell', cell, x: c + 0.5, y: r + 0.5 }, score };
+        }
+      }
+    }
+  }
+  return best?.target ?? null;
+}
+
+/** 校验指定战术当前是否可释放（需处于战斗阶段、未暂停、未分胜负、本关已启用且冷却归零） */
 export function canUseTactical(state: GameState, side: Side, id: TacticalId): boolean {
   if (
     !state.features.tacticals.includes(id) ||
@@ -1349,48 +1629,122 @@ export function canUseTactical(state: GameState, side: Side, id: TacticalId): bo
   if (id === 'goldShovel') {
     return countLockedCells(state, side) > 0;
   }
+  if (id === 'drill') {
+    return findDrillTarget(state, side) !== null;
+  }
+  if (id === 'haste') {
+    return findHasteTarget(state, side) !== null;
+  }
   return true;
 }
 
-/** 释放局内战术：练兵符（全军提速）/ 金铲（立即开垦高价值暗格）/ 陷阱（路径陷坑定身）/ 擂台（向敌半场泼墨减速 5s） */
+/** 释放局内战术：练兵符（75% 概率升1级）/ 攻速符（单体 +50% 攻速 6s）/ 金铲 / 陷阱 / 砚台（向敌半场泼墨减速 5s） */
 export function useTactical(
   state: GameState,
   side: Side,
   id: TacticalId,
   map: MapDef = MAP_HULAOGUAN,
+  targetPos?: GridPos,
+  rng: RngFn = Math.random,
 ): boolean {
   if (!canUseTactical(state, side, id)) return false;
   const s = state.sides[side];
   const oppSide: Side = side === 'bottom' ? 'top' : 'bottom';
   const centerX = BOARD_COLS / 2;
-  const ownCenterY = side === 'bottom' ? 7 : 3;
   const oppCenterY = oppSide === 'bottom' ? 7 : 3;
 
   if (id === 'drill') {
-    applyTeamHaste(s, DRILL_HASTE_MULT, DRILL_DURATION_SEC);
+    const target = findDrillTarget(state, side, targetPos);
+    if (!target) return false;
+    const success = rng() < DRILL_SUCCESS_CHANCE;
+    if (success) {
+      if (target.kind === 'hero') {
+        const h = target.hero;
+        h.level = Math.min(MAX_HERO_LEVEL, h.level + 1);
+        h.leftLevel = Math.max(h.leftLevel, h.level);
+        h.rightLevel = Math.max(h.rightLevel, h.level);
+        if (h.level >= MAX_HERO_LEVEL) h.xp = 0;
+        h.skillFlash = 1;
+        syncSpiritSnakes(state);
+      } else {
+        const occ = target.cell.occupant!;
+        if (occ.type === 'soldier') {
+          occ.level = Math.min(MAX_SOLDIER_LEVEL, occ.level + 1);
+        } else if (occ.type === 'peasant') {
+          occ.level = Math.min(MAX_PEASANT_LEVEL, occ.level + 1);
+          occ.prodTimer = Math.min(occ.prodTimer, peasantInterval(occ.level));
+          occ.harvestPop = 1;
+        } else if (occ.type === 'heroChar') {
+          occ.level = Math.min(MAX_HERO_LEVEL, occ.level + 1);
+        }
+        target.cell.unlockPop = 0.7;
+      }
+    }
     state.effects.push({
       id: allocId(state),
-      kind: 'aura',
-      x: centerX,
-      y: ownCenterY,
-      radius: 3.4,
-      color: '#f5b82e',
-      life: 0.65,
-      maxLife: 0.65,
+      kind: 'drill_result',
+      x: target.x,
+      y: target.y,
+      radius: 1.15,
+      color: success ? '#ffd24c' : '#9ca3af',
+      life: 0.55,
+      maxLife: 0.55,
+      skillId: success ? 'success' : 'miss',
     });
     state.texts.push({
       id: allocId(state),
-      x: centerX,
-      y: ownCenterY - 0.4,
+      x: target.x,
+      y: target.y - 0.35,
       vy: -0.75,
-      text: '练兵!',
-      color: '#ffd24c',
-      scale: 1.2,
+      text: success ? '练兵+1级!' : '练兵未中',
+      color: success ? '#ffd24c' : '#cbd5e1',
+      scale: 1.12,
       life: 0.9,
       maxLife: 0.9,
     });
     if (side === 'top') {
       state.opponentNotice = { text: '敌方使用了练兵符', timer: 2.2, maxTimer: 2.2 };
+    }
+  } else if (id === 'haste') {
+    const target = findHasteTarget(state, side, targetPos);
+    if (!target) return false;
+    if (target.kind === 'hero') {
+      target.hero.unitHasteMult = HASTE_UNIT_MULT;
+      target.hero.unitHasteTimer = Math.max(
+        target.hero.unitHasteTimer ?? 0,
+        HASTE_UNIT_DURATION_SEC,
+      );
+      target.hero.skillFlash = Math.max(target.hero.skillFlash, 0.75);
+    } else {
+      const occ = target.cell.occupant!;
+      if (occ.type === 'soldier' || occ.type === 'peasant') {
+        occ.unitHasteMult = HASTE_UNIT_MULT;
+        occ.unitHasteTimer = Math.max(occ.unitHasteTimer ?? 0, HASTE_UNIT_DURATION_SEC);
+      }
+    }
+    state.effects.push({
+      id: allocId(state),
+      kind: 'haste_aura',
+      x: target.x,
+      y: target.y,
+      radius: 1.35,
+      color: '#38bdf8',
+      life: 0.65,
+      maxLife: 0.65,
+    });
+    state.texts.push({
+      id: allocId(state),
+      x: target.x,
+      y: target.y - 0.35,
+      vy: -0.75,
+      text: '攻速+50%!',
+      color: '#7dd3fc',
+      scale: 1.12,
+      life: 0.9,
+      maxLife: 0.9,
+    });
+    if (side === 'top') {
+      state.opponentNotice = { text: '敌方使用了攻速符', timer: 2.2, maxTimer: 2.2 };
     }
   } else if (id === 'goldShovel') {
     const targetCell = pickBestLockedCellForGoldShovel(state, side, map);
@@ -1503,7 +1857,7 @@ export function useTactical(
       maxLife: 0.9,
     });
     if (side === 'top') {
-      state.opponentNotice = { text: '敌方使用了擂台', timer: 2.2, maxTimer: 2.2 };
+      state.opponentNotice = { text: '敌方使用了砚台', timer: 2.2, maxTimer: 2.2 };
     }
   }
 
@@ -1512,13 +1866,30 @@ export function useTactical(
   return true;
 }
 
+/** 便捷战术释放入口（默认己方 'bottom'，支持传入可选 targetPos 与 rng） */
+export function castTactical(
+  state: GameState,
+  id: TacticalId,
+  targetPos?: GridPos,
+  side: Side = 'bottom',
+  map: MapDef = MAP_HULAOGUAN,
+  rng: RngFn = Math.random,
+): boolean {
+  return useTactical(state, side, id, map, targetPos, rng);
+}
+
 /* ---------- 波次与刷怪 ---------- */
 
-function buildWaveEntries(wave: number): SpawnEntry[] {
+function buildWaveEntries(
+  wave: number,
+  mapId = 'hulaoguan',
+  stageNumber = 1,
+  minionHpScale = 1.0,
+): SpawnEntry[] {
   const entries: SpawnEntry[] = [];
   const isBossWave = wave % 5 === 0;
   const count = waveEnemyCount(wave);
-  const baseHp = waveMinionHp(wave);
+  const baseHp = Math.max(1, Math.round(waveMinionHp(wave) * minionHpScale));
   const baseSpeed = Math.min(1.55, 0.8 + (wave - 1) * 0.032);
   const interval = Math.max(0.56, 0.92 / baseSpeed);
 
@@ -1531,21 +1902,22 @@ function buildWaveEntries(wave: number): SpawnEntry[] {
       isElite,
       hp: Math.round(baseHp * (isElite ? 1.25 : 1)),
       speed: baseSpeed * (isElite ? 1.08 : 1),
-      reward: isElite ? MINION_KILL_BUNS + 1 : MINION_KILL_BUNS,
+      reward: MINION_KILL_BUNS,
       damage: 1,
     });
   }
 
   if (isBossWave) {
-    const bossIdx = (Math.floor(wave / 5) - 1) % BOSS_DEFS.length;
-    const boss = BOSS_DEFS[bossIdx];
+    const roster = getBossRoster(mapId, stageNumber);
+    const bossName = roster[(Math.floor(wave / 5) - 1) % roster.length];
+    const boss = BOSS_DEFS_MAP.get(bossName) ?? BOSS_DEFS[0];
     entries.push({
       delay: count * interval + 0.5,
       char: boss.name,
       isBoss: true,
       isElite: false,
       bossTrait: boss.trait,
-      hp: Math.round(waveBossHp(wave) * boss.hpMult),
+      hp: Math.max(1, Math.round(waveBossHp(wave) * minionHpScale * boss.hpMult)),
       speed: Math.max(0.4, baseSpeed * 0.5 * boss.speedMult),
       reward: BOSS_KILL_BUNS,
       damage: boss.damage,
@@ -1560,14 +1932,21 @@ function startNextWave(state: GameState): void {
     for (const side of ['top', 'bottom'] as Side[]) {
       const s = state.sides[side];
       if (state.features.talisman) {
-        s.talismanCharge = Math.min(1, s.talismanCharge + WAVE_CLEAR_TOOL_CHARGE);
+        const nt = s.talismanCharge + WAVE_CLEAR_TOOL_CHARGE;
+        s.talismanCharge = nt >= 1 - 1e-6 ? 1 : nt;
       }
       if (state.features.brush) {
-        s.brushCharge = Math.min(1, s.brushCharge + WAVE_CLEAR_TOOL_CHARGE);
+        const nb = s.brushCharge + WAVE_CLEAR_TOOL_CHARGE;
+        s.brushCharge = nb >= 1 - 1e-6 ? 1 : nb;
       }
     }
   }
-  state.spawnQueue = buildWaveEntries(state.wave);
+  state.spawnQueue = buildWaveEntries(
+    state.wave,
+    state.mapId,
+    state.stageNumber,
+    state.minionHpScale,
+  );
   state.waveTotalCount = state.spawnQueue.length;
   state.spawnElapsed = 0;
   state.waveTimer = WAVE_DURATION_SEC + (state.wave % 5 === 0 ? 5 : 0);
@@ -1702,6 +2081,9 @@ function findFurthestEnemyInRange(
 
 function effectiveSideAspdMult(s: SideState): number {
   let mult = s.hasteMult;
+  if (s.side === 'bottom' && hasSideRelic(s, 'full_throttle')) {
+    mult *= 1.5;
+  }
   if (s.intimidateTimer > 0 && s.hasteTimer <= 0) {
     mult *= 0.78;
   }
@@ -1743,6 +2125,7 @@ function grantHeroXp(state: GameState, h: HeroUnit, amount: number): void {
     h.leftLevel = Math.max(h.leftLevel, h.level);
     h.rightLevel = Math.max(h.rightLevel, h.level);
     h.skillFlash = 1;
+    syncSpiritSnakes(state);
     state.effects.push({
       id: allocId(state),
       kind: 'mergeBurst',
@@ -1777,6 +2160,17 @@ function grantHeroXp(state: GameState, h: HeroUnit, amount: number): void {
   if (h.level >= MAX_HERO_LEVEL) h.xp = 0;
 }
 
+function getHeroEffectiveAtk(state: GameState, h: HeroUnit): number {
+  const res = resolveHeroPair(h.leftChar, h.rightChar);
+  if (!res) return 1;
+  const dmgMult = sideDamageMult(state, h.side);
+  const eqWpn = getHeroEquippedWeapon(state, h.side, h.name);
+  const stackMult = eqWpn?.def.killStackBonus
+    ? 1 + (h.killStacks ?? 0) * eqWpn.def.killStackBonus
+    : 1;
+  return (heroDamage(res.baseDamage, h.level) + (eqWpn?.bonusAtk ?? 0)) * dmgMult * stackMult;
+}
+
 function damageEnemy(
   state: GameState,
   map: MapDef,
@@ -1786,30 +2180,40 @@ function damageEnemy(
   sourceHeroId?: number,
   hitAngle?: number,
   rng: RngFn = Math.random,
+  isSplash = false,
 ): boolean {
   if (e.hp <= 0) return false;
   let rawDmg = dmg;
   let isCrit = false;
-  if (!isBurn && sourceHeroId !== undefined) {
-    const srcHero = state.heroes.get(sourceHeroId);
-    if (srcHero) {
-      const wpn = getHeroEquippedWeapon(state, srcHero.side, srcHero.name);
-      if (wpn) {
-        if (wpn.def.bossDmgMult && (e.isBoss || e.isElite)) {
-          rawDmg *= wpn.def.bossDmgMult;
-        }
-        if (wpn.def.critChance && rng() < wpn.def.critChance) {
-          rawDmg *= 1.6;
-          isCrit = true;
-        }
-      }
+  const srcHero = sourceHeroId !== undefined ? state.heroes.get(sourceHeroId) : undefined;
+  const srcWpn = srcHero ? getHeroEquippedWeapon(state, srcHero.side, srcHero.name) : null;
+  if (!isBurn && srcWpn) {
+    if (srcWpn.def.bossDmgMult && (e.isBoss || e.isElite)) {
+      rawDmg *= srcWpn.def.bossDmgMult;
     }
+    if (srcWpn.def.critChance && rng() < srcWpn.def.critChance) {
+      rawDmg *= 1.6;
+      isCrit = true;
+    }
+  }
+  if (!isBurn && (e.armorShredTimer ?? 0) > 0) {
+    rawDmg *= 1.2;
   }
   if (!isBurn && e.isBoss && e.bossTrait === 'tanky') {
     rawDmg *= 0.82;
   }
   const dealt = Math.max(0.5, rawDmg);
   e.hp -= dealt;
+  // 青龙偃月刀：非 Boss 小兵血量跌破 18% 直接斩杀
+  if (
+    !isBurn &&
+    !e.isBoss &&
+    e.hp > 0 &&
+    srcWpn?.def.executeThreshold &&
+    e.hp / e.maxHp < srcWpn.def.executeThreshold
+  ) {
+    e.hp = 0;
+  }
   e.hitFlash = isBurn ? Math.max(e.hitFlash, 0.35) : 1;
   e.recoil = isBurn ? Math.max(e.recoil, 0.25) : 1;
   if (hitAngle !== undefined) e.hitAngle = hitAngle;
@@ -1847,16 +2251,12 @@ function damageEnemy(
     const chargeMult =
       e.side === 'bottom' && hasSideRelic(sideState, 'imperial_jade') ? 1.25 : 1;
     if (state.features.talisman) {
-      sideState.talismanCharge = Math.min(
-        1,
-        sideState.talismanCharge + (1 / TALISMAN_CHARGE_KILLS) * chargeMult,
-      );
+      const nt = sideState.talismanCharge + (1 / TALISMAN_CHARGE_KILLS) * chargeMult;
+      sideState.talismanCharge = nt >= 1 - 1e-6 ? 1 : nt;
     }
     if (state.features.brush) {
-      sideState.brushCharge = Math.min(
-        1,
-        sideState.brushCharge + (1 / BRUSH_CHARGE_KILLS) * chargeMult,
-      );
+      const nb = sideState.brushCharge + (1 / BRUSH_CHARGE_KILLS) * chargeMult;
+      sideState.brushCharge = nb >= 1 - 1e-6 ? 1 : nb;
     }
     state.stats.kills[e.side] += 1;
     if (e.isBoss) state.stats.bossesSlain[e.side] += 1;
@@ -1875,9 +2275,48 @@ function damageEnemy(
         maxLife: 0.85,
       });
     }
-    if (sourceHeroId !== undefined) {
-      const h = state.heroes.get(sourceHeroId);
-      if (h) grantHeroXp(state, h, HERO_KILL_XP);
+    if (srcHero) {
+      grantHeroXp(state, srcHero, HERO_KILL_XP);
+      // 点钢枪：每次击杀叠加 +3% 攻击与 +3% 攻速（最多 15 层）
+      if (srcWpn?.def.killStackBonus && srcWpn.def.killStackMax) {
+        const nextStacks = Math.min(srcWpn.def.killStackMax, (srcHero.killStacks ?? 0) + 1);
+        srcHero.killStacks = nextStacks;
+        state.sides[srcHero.side].weaponKillStacks[srcHero.name] = nextStacks;
+      }
+      // 青龙偃月刀：击杀触发 1.8 格青龙刀气溅射（75% 攻击力）
+      if (!isSplash && srcWpn?.def.killCleaveRadius && srcWpn.def.killCleaveDmgMult) {
+        const cleaveR = srcWpn.def.killCleaveRadius;
+        const splashDmg = getHeroEffectiveAtk(state, srcHero) * srcWpn.def.killCleaveDmgMult;
+        state.effects.push({
+          id: allocId(state),
+          kind: 'blade_cleave',
+          x: p.x,
+          y: p.y,
+          angle: hitAngle ?? 0,
+          radius: cleaveR,
+          color: '#10b981',
+          life: 0.36,
+          maxLife: 0.36,
+          skillId: srcHero.skillId,
+        });
+        for (const other of state.enemies) {
+          if (other.id === e.id || other.side !== e.side || other.hp <= 0) continue;
+          const op = enemyPos(map, other);
+          if (Math.hypot(op.x - p.x, op.y - p.y) <= cleaveR) {
+            damageEnemy(
+              state,
+              map,
+              other,
+              splashDmg,
+              false,
+              srcHero.id,
+              Math.atan2(op.y - p.y, op.x - p.x),
+              rng,
+              true,
+            );
+          }
+        }
+      }
     }
     state.texts.push({
       id: allocId(state),
@@ -1947,14 +2386,27 @@ function triggerHeroSkill(
   const eqWpn = getHeroEquippedWeapon(state, h.side, h.name);
   const aoeMult = eqWpn?.def.aoeMult ?? 1;
   const ccMult = eqWpn?.def.ccMult ?? 1;
-  const rangeBonus = eqWpn?.def.rangeBonus ?? 0;
-  const base = (heroDamage(res.baseDamage, h.level) + (eqWpn?.bonusAtk ?? 0)) * dmgMult;
+  const stackMult = eqWpn?.def.killStackBonus
+    ? 1 + (h.killStacks ?? 0) * eqWpn.def.killStackBonus
+    : 1;
+  const base = (heroDamage(res.baseDamage, h.level) + (eqWpn?.bonusAtk ?? 0)) * dmgMult * stackMult;
   const weaponBonus = res.weaponAtk * h.level * dmgMult;
   const hx = h.c + 1;
   const hy = h.r + 0.5;
   h.skillFlash = 1;
   h.morph = 1;
   grantHeroXp(state, h, HERO_ATTACK_XP * 2);
+
+  // 丈八蛇矛：施放大招后，该武将所有灵蛇进入 4 秒狂暴（攻速 ×2）
+  if (eqWpn?.def.spawnsSpiritSnakes) {
+    syncSpiritSnakes(state);
+    for (const sn of state.spiritSnakes) {
+      if (sn.heroId === h.id) {
+        sn.enraged = true;
+        sn.enrageTimer = Math.max(sn.enrageTimer, 4.0);
+      }
+    }
+  }
 
   switch (h.skillId) {
     case 'zhaoyun': {
@@ -2006,7 +2458,7 @@ function triggerHeroSkill(
     }
 
     case 'guanyu': {
-      // 青龙斩：对血量最高敌人劈出大范围青色月牙刀气 + 击退拦路
+      // 青龙斩：对血量最高敌人劈出大范围青色月牙刀气 + 击退 + 血量 <25% 目标 +40% 斩杀增伤
       const target = [...sideEnemies].sort((a, b) => b.hp - a.hp)[0];
       const tp = enemyPos(map, target);
       const ang = Math.atan2(tp.y - hy, tp.x - hx);
@@ -2026,7 +2478,17 @@ function triggerHeroSkill(
       for (const e of sideEnemies) {
         const p = enemyPos(map, e);
         if (Math.hypot(p.x - tp.x, p.y - tp.y) <= 2.0) {
-          damageEnemy(state, map, e, (base * 2.5 + weaponBonus) * aoeMult, false, h.id, ang, rng);
+          const execMult = e.hp / e.maxHp < 0.25 ? 1.4 : 1.0;
+          damageEnemy(
+            state,
+            map,
+            e,
+            (base * 2.5 + weaponBonus) * aoeMult * execMult,
+            false,
+            h.id,
+            ang,
+            rng,
+          );
           if (e.hp > 0) applyKnockback(e, 0.75, 0.25);
         }
       }
@@ -2035,7 +2497,7 @@ function triggerHeroSkill(
     }
 
     case 'zhangfei': {
-      // 当阳大喝：声波范围伤害 + 真眩晕（冻结位移）+ 击退 + 减速
+      // 当阳大喝：2.5 格声波范围伤害 + 2.0s 真眩晕（Boss 0.85s）+ 击退 + 减速
       const target = [...sideEnemies].sort((a, b) => b.pathDist - a.pathDist)[0];
       const tp = enemyPos(map, target);
       const ang = Math.atan2(tp.y - hy, tp.x - hx);
@@ -2045,7 +2507,7 @@ function triggerHeroSkill(
         kind: 'sonicWave',
         x: tp.x,
         y: tp.y,
-        radius: 2.4,
+        radius: 2.5,
         color: '#f5b82e',
         life: 0.48,
         maxLife: 0.48,
@@ -2053,10 +2515,10 @@ function triggerHeroSkill(
       });
       for (const e of sideEnemies) {
         const p = enemyPos(map, e);
-        if (Math.hypot(p.x - tp.x, p.y - tp.y) <= 2.4) {
+        if (Math.hypot(p.x - tp.x, p.y - tp.y) <= 2.5 || Math.hypot(p.x - hx, p.y - hy) <= 2.5) {
           damageEnemy(state, map, e, (base * 1.8 + weaponBonus) * aoeMult, false, h.id, ang, rng);
           if (e.hp > 0) {
-            applyStun(e, 1.6 * ccMult, 0.65 * ccMult);
+            applyStun(e, 2.0 * ccMult, 0.85 * ccMult);
             applyKnockback(e, 0.65, 0.25);
             e.slowTimer = Math.max(e.slowTimer, 2.0 * ccMult);
           }
@@ -2078,8 +2540,8 @@ function triggerHeroSkill(
     }
 
     case 'huangzhong': {
-      // 烈焰箭雨：对最多 10 名敌人降下火焰箭雨（flameRain）+ 灼烧 + 小幅击退
-      const targets = [...sideEnemies].sort((a, b) => b.pathDist - a.pathDist).slice(0, 10);
+      // 万箭齐发：对全场最多 20 名敌人降下火焰箭雨（flameRain）+ 灼烧 3s + 击退
+      const targets = [...sideEnemies].sort((a, b) => b.pathDist - a.pathDist).slice(0, 20);
       for (const e of targets) {
         const p = enemyPos(map, e);
         const ang = Math.atan2(p.y - hy, p.x - hx);
@@ -2109,7 +2571,7 @@ function triggerHeroSkill(
         x: hx,
         y: hy - 0.5,
         vy: -0.7,
-        text: '烈焰!',
+        text: '万箭!',
         color: '#ff9d2e',
         scale: 1.2,
         life: 0.75,
@@ -2120,9 +2582,9 @@ function triggerHeroSkill(
     }
 
     case 'liubei': {
-      // 仁德圣剑：全队攻速 +30% (3.5s) + 赠送 2 包子 + 圣剑砸向前排敌人并短暂眩晕
+      // 仁德圣剑：2.4 格大范围 1.4s 眩晕（Boss 0.65s）+ 全队攻速 +25% (3.5s) + 赠送 2 包子
       const s = state.sides[h.side];
-      applyTeamHaste(s, 1.3, 3.5);
+      applyTeamHaste(s, 1.25, 3.5);
       s.buns += 2;
       state.effects.push({
         id: allocId(state),
@@ -2144,16 +2606,16 @@ function triggerHeroSkill(
           kind: 'ring',
           x: tp.x,
           y: tp.y,
-          radius: 1.85,
+          radius: 2.4,
           color: '#34d399',
           life: 0.45,
           maxLife: 0.45,
           skillId: 'liubei',
         });
         for (const e of sideEnemies) {
-          if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 1.85) {
+          if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 2.4) {
             damageEnemy(state, map, e, (base * 1.3 + weaponBonus) * aoeMult, false, h.id, ang, rng);
-            if (e.hp > 0) applyStun(e, 0.9 * ccMult, 0.35 * ccMult);
+            if (e.hp > 0) applyStun(e, 1.4 * ccMult, 0.65 * ccMult);
           }
         }
       }
@@ -2172,13 +2634,13 @@ function triggerHeroSkill(
     }
 
     case 'machao': {
-      // 锦骑突袭：对 4.0 格范围内最多 5 名敌人降下雷枪突袭 + 眩晕 + 减速
-      const inRange = sideEnemies
-        .filter((e) => Math.hypot(enemyPos(map, e).x - hx, enemyPos(map, e).y - hy) <= 4.0 + rangeBonus)
-        .sort((a, b) => b.pathDist - a.pathDist)
-        .slice(0, 5);
-      if (inRange.length === 0) return false;
-      for (const e of inRange) {
+      // 锦骑破阵：聚焦血量最高威胁的 3 连雷枪破甲爆发（弱化群体硬控，突出张飞/刘备群控定位）
+      const topThreats = [...sideEnemies].sort((a, b) => b.hp - a.hp);
+      if (topThreats.length === 0) return false;
+      for (let i = 0; i < 3; i++) {
+        const alive = topThreats.filter((e) => e.hp > 0);
+        if (alive.length === 0) break;
+        const e = alive[i % alive.length];
         const p = enemyPos(map, e);
         const ang = Math.atan2(p.y - hy, p.x - hx);
         state.effects.push({
@@ -2194,10 +2656,11 @@ function triggerHeroSkill(
           maxLife: 0.36,
           skillId: 'machao',
         });
-        damageEnemy(state, map, e, base * 1.85 + weaponBonus, false, h.id, ang, rng);
+        e.armorShredTimer = Math.max(e.armorShredTimer ?? 0, 4.0);
+        damageEnemy(state, map, e, base * 2.15 + weaponBonus, false, h.id, ang, rng);
         if (e.hp > 0) {
-          applyStun(e, 0.85 * ccMult, 0.35 * ccMult);
-          e.slowTimer = Math.max(e.slowTimer, 1.6 * ccMult);
+          if (i === 0) applyStun(e, 0.35 * ccMult, 0.2 * ccMult);
+          e.slowTimer = Math.max(e.slowTimer, 1.0 * ccMult);
         }
       }
       return true;
@@ -2205,29 +2668,46 @@ function triggerHeroSkill(
 
     // ---------- 6 位紫将独立技能 ----------
     case 'guanping': {
-      // 三尖刀气：范围斩击 + 小幅全队攻速提升 (+15%, 2.2s)
+      // 三尖刀气：宽幅月牙刀气斩击 + 击退 + 0.8s 小眩晕（张飞下位控场定位，不再提供全队攻速）
       const target = [...sideEnemies].sort((a, b) => b.pathDist - a.pathDist)[0];
       const tp = enemyPos(map, target);
       const ang = Math.atan2(tp.y - hy, tp.x - hx);
       h.aimAngle = ang;
       state.effects.push({
         id: allocId(state),
+        kind: 'crescent_wave',
+        x: hx,
+        y: hy,
+        x2: tp.x,
+        y2: tp.y,
+        angle: ang,
+        radius: 2.1,
+        color: '#b47cff',
+        life: 0.42,
+        maxLife: 0.42,
+        skillId: 'guanping',
+      });
+      state.effects.push({
+        id: allocId(state),
         kind: 'slashArc',
         x: tp.x,
         y: tp.y,
         angle: ang,
-        radius: 1.75,
+        radius: 2.1,
         color: '#b47cff',
         life: 0.4,
         maxLife: 0.4,
         skillId: 'guanping',
       });
       for (const e of sideEnemies) {
-        if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 1.75) {
-          damageEnemy(state, map, e, (base * 1.65 + weaponBonus) * aoeMult, false, h.id, ang, rng);
+        if (Math.hypot(enemyPos(map, e).x - tp.x, enemyPos(map, e).y - tp.y) <= 2.1) {
+          damageEnemy(state, map, e, (base * 1.7 + weaponBonus) * aoeMult, false, h.id, ang, rng);
+          if (e.hp > 0) {
+            applyKnockback(e, 0.55, 0.2);
+            applyStun(e, 0.8 * ccMult, 0.35 * ccMult);
+          }
         }
       }
-      applyTeamHaste(state.sides[h.side], 1.15, 2.2);
       return true;
     }
 
@@ -2457,10 +2937,46 @@ function stepGameOnce(
     if (s.inkSlowTimer > 0) {
       s.inkSlowTimer = Math.max(0, s.inkSlowTimer - dt);
     }
+    if (s.gudingBunCd > 0) {
+      s.gudingBunCd = Math.max(0, s.gudingBunCd - dt);
+    }
     if (state.phase === 'battle') {
       for (const tid of TACTICAL_IDS) {
         if (state.features.tacticals.includes(tid) && s.tacticals[tid] > 0) {
           s.tacticals[tid] = Math.max(0, s.tacticals[tid] - dt);
+        }
+      }
+      // 洛阳铲：战斗中每 60 秒自动生成 1 把铁铲入营帐（营帐满时自动开垦 1 格最优暗格）
+      if (side === 'bottom' && hasSideRelic(s, 'luoyang_shovel')) {
+        if (s.luoyangShovelTimer <= 0) s.luoyangShovelTimer = LUOYANG_SHOVEL_INTERVAL_SEC;
+        s.luoyangShovelTimer -= dt;
+        if (s.luoyangShovelTimer <= 0) {
+          s.luoyangShovelTimer = LUOYANG_SHOVEL_INTERVAL_SEC;
+          const emptyIdx = s.bench.findIndex((b) => b === null);
+          if (emptyIdx !== -1) {
+            s.bench[emptyIdx] = makeShovel(state);
+            setToast(state, '洛阳铲：获得 1 把铁铲');
+            emitSfx(state, { kind: 'recruit', side: 'bottom' });
+          } else {
+            const bestLocked = pickBestLockedCellForGoldShovel(state, 'bottom', map);
+            if (bestLocked) {
+              bestLocked.kind = 'unlocked';
+              bestLocked.unlockPop = 1;
+              bestLocked.digTimer = SHOVEL_DIG_DURATION_SEC;
+              bestLocked.digDuration = SHOVEL_DIG_DURATION_SEC;
+              state.effects.push({
+                id: allocId(state),
+                kind: 'shovelDig',
+                x: bestLocked.c + 0.5,
+                y: bestLocked.r + 0.5,
+                radius: 0.9,
+                color: '#9a8466',
+                life: SHOVEL_DIG_DURATION_SEC,
+                maxLife: SHOVEL_DIG_DURATION_SEC,
+              });
+              emitSfx(state, { kind: 'shovelDig', side: 'bottom' });
+            }
+          }
         }
       }
     }
@@ -2551,6 +3067,12 @@ function stepGameOnce(
     if (e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
     if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
     if (e.surgeTimer && e.surgeTimer > 0) e.surgeTimer = Math.max(0, e.surgeTimer - dt);
+    if (e.armorShredTimer && e.armorShredTimer > 0) {
+      e.armorShredTimer = Math.max(0, e.armorShredTimer - dt);
+    }
+    if (e.minionHasteTimer && e.minionHasteTimer > 0) {
+      e.minionHasteTimer = Math.max(0, e.minionHasteTimer - dt);
+    }
     if (e.burnTimer > 0) {
       e.burnTimer = Math.max(0, e.burnTimer - dt);
       e.burnTick += dt;
@@ -2581,6 +3103,24 @@ function stepGameOnce(
             life: 0.45,
             maxLife: 0.45,
           });
+          // 张角妖术：同时令同场己方侧所有小兵移速 +28%（持续 3.5 秒）
+          if (e.char === '张角') {
+            for (const ally of state.enemies) {
+              if (ally.side === e.side && !ally.isBoss && ally.hp > 0) {
+                ally.minionHasteTimer = Math.max(ally.minionHasteTimer ?? 0, 3.5);
+              }
+            }
+            state.effects.push({
+              id: allocId(state),
+              kind: 'mystic_haste',
+              x: bp.x,
+              y: bp.y,
+              radius: 2.6,
+              color: '#a855f7',
+              life: 0.55,
+              maxLife: 0.55,
+            });
+          }
           state.texts.push({
             id: allocId(state),
             x: bp.x,
@@ -2661,7 +3201,12 @@ function stepGameOnce(
         : 1;
     const mudMult =
       e.side === 'bottom' && hasSideRelic(state.sides.bottom, 'mire_mud') ? 0.88 : 1;
-    const spd = stunned ? 0 : e.speed * (e.slowTimer > 0 ? 0.55 : 1) * surgeMult * mudMult;
+    const throttleMult =
+      e.side === 'bottom' && hasSideRelic(state.sides.bottom, 'full_throttle') ? 1.3 : 1;
+    const mysticMinionMult = (e.minionHasteTimer ?? 0) > 0 ? 1.28 : 1;
+    const spd = stunned
+      ? 0
+      : e.speed * (e.slowTimer > 0 ? 0.55 : 1) * surgeMult * mudMult * throttleMult * mysticMinionMult;
     e.pathDist += spd * dt;
     const maxLen = e.side === 'top' ? topLen : botLen;
     if (maxLen - e.pathDist <= 3.0) {
@@ -2874,7 +3419,11 @@ function stepGameOnce(
         const occ = cell.occupant;
         if (!occ || occ.type !== 'peasant') continue;
         occ.harvestPop = Math.max(0, occ.harvestPop - dt * 3.5);
-        const prodRate = effectiveSideAspdMult(state.sides[cell.owner]);
+        if (occ.unitHasteTimer && occ.unitHasteTimer > 0) {
+          occ.unitHasteTimer = Math.max(0, occ.unitHasteTimer - dt);
+        }
+        const unitHaste = (occ.unitHasteTimer ?? 0) > 0 ? (occ.unitHasteMult ?? HASTE_UNIT_MULT) : 1;
+        const prodRate = effectiveSideAspdMult(state.sides[cell.owner]) * unitHaste;
         occ.prodTimer -= dt * prodRate;
         if (occ.prodTimer <= 0) {
           state.sides[cell.owner].buns += 1;
@@ -2905,12 +3454,22 @@ function stepGameOnce(
       const occ = cell.occupant;
       if (!occ || occ.type !== 'soldier') continue;
       occ.morph = Math.max(0, occ.morph - dt * 4.5);
-      const haste = effectiveSideAspdMult(state.sides[cell.owner]);
+      if (occ.unitHasteTimer && occ.unitHasteTimer > 0) {
+        occ.unitHasteTimer = Math.max(0, occ.unitHasteTimer - dt);
+      }
+      const unitHaste = (occ.unitHasteTimer ?? 0) > 0 ? (occ.unitHasteMult ?? HASTE_UNIT_MULT) : 1;
+      const haste = effectiveSideAspdMult(state.sides[cell.owner]) * unitHaste;
       occ.atkTimer -= dt * haste;
 
       const ux = c + 0.5;
       const uy = r + 0.5;
       const stat = SOLDIER_STATS[occ.kind];
+      const effectiveSoldierRange =
+        occ.kind === '弓' &&
+        cell.owner === 'bottom' &&
+        hasSideRelic(state.sides.bottom, 'far_sight')
+          ? stat.range * 1.5
+          : stat.range;
       const aimFactor = Math.min(1, dt * 16);
 
       if (stat.isAoeAll) {
@@ -2982,7 +3541,14 @@ function stepGameOnce(
           damageEnemy(state, map, e, dmg, false, undefined, Math.atan2(ep.y - uy, ep.x - ux), rng);
         }
       } else {
-        const target = findFurthestEnemyInRange(state, map, cell.owner, ux, uy, stat.range);
+        const target = findFurthestEnemyInRange(
+          state,
+          map,
+          cell.owner,
+          ux,
+          uy,
+          effectiveSoldierRange,
+        );
         if (!target) {
           occ.hasTarget = false;
           continue;
@@ -3027,8 +3593,8 @@ function stepGameOnce(
             angle: ang,
             targetId: occ.kind === '弓' ? target.id : null,
             damage: dmg,
-            life: (stat.range + 0.8) / stat.projSpeed,
-            maxLife: (stat.range + 0.8) / stat.projSpeed,
+            life: (effectiveSoldierRange + 0.8) / stat.projSpeed,
+            maxLife: (effectiveSoldierRange + 0.8) / stat.projSpeed,
             pierce: stat.pierce,
             hitIds: [],
             color: '#1e1c1a',
@@ -3053,13 +3619,18 @@ function stepGameOnce(
   }
 
   // 2×1 合体武将普攻与攻速驱动大招
+  syncSpiritSnakes(state);
   const hasTopEnemies = state.enemies.some((e) => e.side === 'top' && e.hp > 0);
   const hasBotEnemies = state.enemies.some((e) => e.side === 'bottom' && e.hp > 0);
 
   for (const h of state.heroes.values()) {
     h.morph = Math.max(0, h.morph - dt * 4);
     h.skillFlash = Math.max(0, h.skillFlash - dt * 1.8);
-    const haste = effectiveSideAspdMult(state.sides[h.side]);
+    if (h.unitHasteTimer && h.unitHasteTimer > 0) {
+      h.unitHasteTimer = Math.max(0, h.unitHasteTimer - dt);
+    }
+    const unitHaste = (h.unitHasteTimer ?? 0) > 0 ? (h.unitHasteMult ?? HASTE_UNIT_MULT) : 1;
+    const haste = effectiveSideAspdMult(state.sides[h.side]) * unitHaste;
     h.atkTimer -= dt * haste;
 
     const eqWpn = getHeroEquippedWeapon(state, h.side, h.name);
@@ -3094,14 +3665,22 @@ function stepGameOnce(
     if (!res) continue;
     const hx = h.c + 1;
     const hy = h.r + 0.5;
-    const effectiveRange = res.range + (eqWpn?.def.rangeBonus ?? 0);
+    const isRangedHero = h.skillId === 'huangzhong' || h.skillId === 'huangzu';
+    const farSightMult =
+      isRangedHero && h.side === 'bottom' && hasSideRelic(state.sides.bottom, 'far_sight')
+        ? 1.5
+        : 1;
+    const effectiveRange = (res.range + (eqWpn?.def.rangeBonus ?? 0)) * farSightMult;
     const target = findFurthestEnemyInRange(state, map, h.side, hx, hy, effectiveRange);
     if (!target) continue;
     const tp = enemyPos(map, target);
     const ang = Math.atan2(tp.y - hy, tp.x - hx);
     h.aimAngle = ang;
     h.morph = 0.9;
-    h.atkTimer = heroCooldown(res.baseAspd, h.level) / (eqWpn?.def.aspdMult ?? 1);
+    const stackMult = eqWpn?.def.killStackBonus
+      ? 1 + (h.killStacks ?? 0) * eqWpn.def.killStackBonus
+      : 1;
+    h.atkTimer = heroCooldown(res.baseAspd, h.level) / ((eqWpn?.def.aspdMult ?? 1) * stackMult);
     h.attackCount += 1;
     h.skillCharge = Math.min(1, h.skillCharge + HERO_SKILL_ATTACK_CHARGE * chargeSpeedMult);
     h.skillTimer = Math.max(0, (1 - h.skillCharge) * h.skillCd);
@@ -3110,7 +3689,7 @@ function stepGameOnce(
     const weaponAtkBonus = eqWpn?.bonusAtk ?? 0;
     const aoeMult = eqWpn?.def.aoeMult ?? 1;
     const ccMult = eqWpn?.def.ccMult ?? 1;
-    const dmg = (heroDamage(res.baseDamage, h.level) + weaponAtkBonus) * dmgMult;
+    const dmg = (heroDamage(res.baseDamage, h.level) + weaponAtkBonus) * dmgMult * stackMult;
     grantHeroXp(state, h, HERO_ATTACK_XP);
     emitSfx(state, {
       kind: 'attack',
@@ -3120,10 +3699,110 @@ function stepGameOnce(
       skillId: h.skillId,
     });
 
-    if (h.skillId === 'guanping' && h.attackCount % 10 === 0) {
-      // 三尖刀被动：每攻击10次释放贯穿刀气
+    // 古锭刀：攻击产 +1 包子（内置 8 秒冷却）
+    if (eqWpn?.def.bunOnHitCd && state.sides[h.side].gudingBunCd <= 0) {
+      state.sides[h.side].buns += 1;
+      state.sides[h.side].gudingBunCd = eqWpn.def.bunOnHitCd;
+      state.texts.push({
+        id: allocId(state),
+        x: hx,
+        y: hy - 0.35,
+        vy: -0.75,
+        text: '古锭 +1',
+        color: '#ffe066',
+        scale: 0.96,
+        isBun: true,
+        life: 0.85,
+        maxLife: 0.85,
+      });
+      emitSfx(state, { kind: 'bunHarvest', side: h.side });
+    }
+
+    // 龙胆亮银枪：每次普攻 10% 概率召唤 4 道全屏飞枪随机打击敌军（1.2× 伤害）
+    if (eqWpn?.def.flyingSpearChance && rng() < eqWpn.def.flyingSpearChance) {
+      const sideAlive = state.enemies.filter((e) => e.side === h.side && e.hp > 0);
+      const spearCount = eqWpn.def.flyingSpearCount ?? 4;
+      const spearMult = eqWpn.def.flyingSpearDmgMult ?? 1.2;
+      for (let i = 0; i < spearCount; i++) {
+        const pool = sideAlive.filter((e) => e.hp > 0);
+        if (pool.length === 0) break;
+        const pick = pool[Math.floor(rng() * pool.length) % pool.length];
+        const ep = enemyPos(map, pick);
+        const fAng = Math.atan2(ep.y - hy, ep.x - hx);
+        state.effects.push({
+          id: allocId(state),
+          kind: 'flying_spear',
+          x: hx,
+          y: hy,
+          x2: ep.x,
+          y2: ep.y,
+          angle: fAng,
+          color: '#bae6fd',
+          life: 0.36,
+          maxLife: 0.36,
+          skillId: h.skillId,
+        });
+        damageEnemy(state, map, pick, dmg * spearMult, false, h.id, fAng, rng);
+      }
+    }
+
+    // 倚天剑：每次普攻 22% 概率触发 1.6 格黄金圣剑震波，眩晕敌军 0.65 秒
+    if (eqWpn?.def.holyStunChance && rng() < eqWpn.def.holyStunChance) {
+      const stunR = eqWpn.def.holyStunRadius ?? 1.6;
+      const stunDur = (eqWpn.def.holyStunSec ?? 0.65) * ccMult;
+      state.effects.push({
+        id: allocId(state),
+        kind: 'holy_sword_stun',
+        x: tp.x,
+        y: tp.y,
+        radius: stunR,
+        color: '#facc15',
+        life: 0.42,
+        maxLife: 0.42,
+        skillId: h.skillId,
+      });
+      for (const e of state.enemies) {
+        if (e.side !== h.side || e.hp <= 0) continue;
+        const ep = enemyPos(map, e);
+        if (Math.hypot(ep.x - tp.x, ep.y - tp.y) <= stunR) {
+          damageEnemy(state, map, e, dmg * 0.35, false, h.id, ang, rng);
+          if (e.hp > 0) applyStun(e, stunDur, stunDur * 0.5);
+        }
+      }
+    }
+
+    // 关平天生 / 三尖刀装备者：每第 10 次普攻发射宽幅贯穿「三尖刀气」
+    const crescentInterval = eqWpn?.def.crescentEveryN ?? (h.skillId === 'guanping' ? 10 : 0);
+    if (crescentInterval > 0 && h.attackCount % crescentInterval === 0) {
+      const hasSanjian = Boolean(eqWpn?.def.crescentEveryN);
+      const isEnhancedGuanping = h.skillId === 'guanping' && hasSanjian;
       const waveSpeed = 10.8;
       const waveLife = (effectiveRange + 2.2) / waveSpeed;
+      const wavePierce = isEnhancedGuanping ? 6 : 4;
+      const waveDmg = isEnhancedGuanping
+        ? (heroDamage(res.baseDamage, h.level) + res.weaponAtk + weaponAtkBonus) *
+          1.35 *
+          dmgMult *
+          aoeMult
+        : h.skillId === 'guanping'
+          ? (heroDamage(res.baseDamage, h.level) + res.weaponAtk + weaponAtkBonus) *
+            dmgMult *
+            aoeMult
+          : (dmg + weaponAtkBonus) * aoeMult;
+      state.effects.push({
+        id: allocId(state),
+        kind: 'crescent_wave',
+        x: hx,
+        y: hy,
+        x2: tp.x,
+        y2: tp.y,
+        angle: ang,
+        radius: isEnhancedGuanping ? 1.65 : 1.25,
+        color: '#b47cff',
+        life: 0.38,
+        maxLife: 0.38,
+        skillId: h.skillId,
+      });
       state.projectiles.push({
         id: allocId(state),
         side: h.side,
@@ -3134,10 +3813,10 @@ function stepGameOnce(
         vy: Math.sin(ang) * waveSpeed,
         angle: ang,
         targetId: null,
-        damage: (heroDamage(res.baseDamage, h.level) + res.weaponAtk + weaponAtkBonus) * dmgMult * aoeMult,
+        damage: waveDmg,
         life: waveLife,
         maxLife: waveLife,
-        pierce: 4,
+        pierce: wavePierce,
         hitIds: [],
         sourceHeroId: h.id,
         color: '#b47cff',
@@ -3153,8 +3832,7 @@ function stepGameOnce(
     }
 
     if (res.isAoeBasic) {
-      // 关羽 / 张飞 / 关平 / 黄盖：范围挥砍
-      const aoeR = res.rarity === 'gold' ? 1.35 : 1.2;
+      // 关羽 / 张飞 / 关平 / 黄盖：「范围」普攻覆盖以自身为中心完整 effectiveRange 半径内全部敌军
       const arcColor =
         h.skillId === 'guanyu'
           ? '#2dd4bf'
@@ -3166,10 +3844,10 @@ function stepGameOnce(
       state.effects.push({
         id: allocId(state),
         kind: 'slashArc',
-        x: tp.x,
-        y: tp.y,
+        x: hx,
+        y: hy,
         angle: ang,
-        radius: aoeR,
+        radius: effectiveRange,
         color: arcColor,
         life: 0.24,
         maxLife: 0.24,
@@ -3178,8 +3856,8 @@ function stepGameOnce(
       for (const e of state.enemies) {
         if (e.side !== h.side || e.hp <= 0) continue;
         const ep = enemyPos(map, e);
-        if (Math.hypot(ep.x - tp.x, ep.y - tp.y) <= aoeR) {
-          damageEnemy(state, map, e, dmg * aoeMult, false, h.id, ang, rng);
+        if (Math.hypot(ep.x - hx, ep.y - hy) <= effectiveRange) {
+          damageEnemy(state, map, e, dmg * aoeMult, false, h.id, Math.atan2(ep.y - hy, ep.x - hx), rng);
           if (h.skillId === 'huanggai' && e.hp > 0) {
             e.burnTimer = Math.max(e.burnTimer, 1.5);
             e.burnDps = Math.max(e.burnDps, dmg * 0.22);
@@ -3187,10 +3865,11 @@ function stepGameOnce(
         }
       }
     } else if (h.skillId === 'huangzhong' || h.skillId === 'huangzu') {
-      // 黄忠远距狙击（按距离最高 +25% 伤害） / 黄祖跟踪箭
+      // 黄忠（最高 +25% 距离增伤 + 灼烧）/ 黄祖（最高 +20% 距离增伤）；装备落日弓提升至最高 +50%
       const dist = Math.hypot(tp.x - hx, tp.y - hy);
-      const sniperMult =
-        h.skillId === 'huangzhong' ? 1 + Math.min(0.25, (dist / effectiveRange) * 0.25) : 1;
+      const baseMaxBonus = h.skillId === 'huangzhong' ? 0.25 : 0.2;
+      const maxDistBonus = Math.max(baseMaxBonus, eqWpn?.def.distanceDmgMaxBonus ?? 0);
+      const sniperMult = 1 + Math.min(maxDistBonus, (dist / effectiveRange) * maxDistBonus);
       state.projectiles.push({
         id: allocId(state),
         side: h.side,
@@ -3246,8 +3925,8 @@ function stepGameOnce(
         color,
       });
     } else if (h.skillId === 'machao' || h.skillId === 'guanxing') {
-      // 马超（20% 概率 0.45s 迷你眩晕）/ 关兴（15% 概率 0.4s 迷你眩晕）
-      const stunChance = h.skillId === 'machao' ? 0.2 : 0.15;
+      // 马超（25% 概率 0.45s 单体小眩晕 + 3s 破甲）/ 关兴（15% 概率 0.4s 迷你眩晕）
+      const stunChance = h.skillId === 'machao' ? 0.25 : 0.15;
       const stunSec = rng() < stunChance ? (h.skillId === 'machao' ? 0.45 : 0.4) * ccMult : 0;
       const color = h.skillId === 'machao' ? '#38bdf8' : '#a78bfa';
       state.effects.push({
@@ -3278,6 +3957,7 @@ function stepGameOnce(
         pierce: 1,
         hitIds: [],
         stunSec,
+        armorShredSec: h.skillId === 'machao' ? 3.0 : 0,
         sourceHeroId: h.id,
         color,
       });
@@ -3337,6 +4017,50 @@ function stepGameOnce(
     }
   }
 
+  // 丈八蛇矛：灵蛇周期噬咬附近道路敌军并附带 0.5s 眩晕（主将开大后 4s 攻速 ×2）
+  for (const sn of state.spiritSnakes) {
+    sn.biteFlash = Math.max(0, sn.biteFlash - dt * 4);
+    if (sn.enrageTimer > 0) {
+      sn.enrageTimer = Math.max(0, sn.enrageTimer - dt);
+      sn.enraged = sn.enrageTimer > 0;
+    } else {
+      sn.enraged = false;
+    }
+    const speedMult = (sn.enraged ? 2.0 : 1.0) * effectiveSideAspdMult(state.sides[sn.side]);
+    sn.atkTimer -= dt * speedMult;
+    if (sn.atkTimer > 0) continue;
+
+    const owner = state.heroes.get(sn.heroId);
+    if (!owner) continue;
+    const snakeTarget = findFurthestEnemyInRange(state, map, sn.side, sn.x, sn.y, 2.7);
+    if (!snakeTarget) continue;
+
+    const ep = enemyPos(map, snakeTarget);
+    const sAng = Math.atan2(ep.y - sn.y, ep.x - sn.x);
+    sn.aimAngle = sAng;
+    sn.biteFlash = 1;
+    sn.atkTimer = 1.6;
+    const snakeDmg = getHeroEffectiveAtk(state, owner) * 0.45;
+    state.effects.push({
+      id: allocId(state),
+      kind: 'spearLunge',
+      x: sn.x,
+      y: sn.y,
+      x2: ep.x,
+      y2: ep.y,
+      angle: sAng,
+      radius: Math.hypot(ep.x - sn.x, ep.y - sn.y),
+      color: sn.enraged ? '#f59e0b' : '#a855f7',
+      life: 0.22,
+      maxLife: 0.22,
+      skillId: owner.skillId,
+    });
+    damageEnemy(state, map, snakeTarget, snakeDmg, false, owner.id, sAng, rng);
+    if (snakeTarget.hp > 0) {
+      applyStun(snakeTarget, 0.5, 0.25);
+    }
+  }
+
   // 弹道更新与碰撞
   for (const pr of state.projectiles) {
     pr.life -= dt;
@@ -3371,6 +4095,9 @@ function stepGameOnce(
           }
           if (pr.stunSec) {
             applyStun(e, pr.stunSec, pr.stunSec * 0.45);
+          }
+          if (pr.armorShredSec) {
+            e.armorShredTimer = Math.max(e.armorShredTimer ?? 0, pr.armorShredSec);
           }
         }
         pr.pierce -= 1;

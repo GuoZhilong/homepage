@@ -12,6 +12,7 @@ export type UnlockFeatureId =
   | 'codex'
   | 'backpack'
   | 'tac_drill'
+  | 'tac_haste'
   | 'tac_goldShovel'
   | 'map_chibi'
   | 'tac_trap'
@@ -35,6 +36,7 @@ export interface StageDef {
   aiHearts: number;
   aiStartBuns: number;
   aiThinkInterval: number;
+  minionHpScale?: number;
   baseGoldDrop: number;
   baseIronDrop: number;
   firstClearIronBonus: number;
@@ -101,7 +103,13 @@ const UNLOCK_DISPLAY_MAP: Record<UnlockFeatureId, UnlockDisplayInfo> = {
   tac_drill: {
     id: 'tac_drill',
     label: '战术 · 练兵符',
-    desc: '立即令我方全军攻速提升 28%，持续 4.5 秒',
+    desc: '75% 概率使指定未满级单位直接升 1 级（未中不降级）',
+    category: 'mechanic',
+  },
+  tac_haste: {
+    id: 'tac_haste',
+    label: '战术 · 攻速符',
+    desc: '令指定单位攻速提升 +50%，持续 6 秒',
     category: 'mechanic',
   },
   tac_goldShovel: {
@@ -124,8 +132,8 @@ const UNLOCK_DISPLAY_MAP: Record<UnlockFeatureId, UnlockDisplayInfo> = {
   },
   tac_inkSpill: {
     id: 'tac_inkSpill',
-    label: '战术 · 擂台',
-    desc: '向敌方半场泼墨干扰，令敌军攻速降低 25%',
+    label: '战术 · 砚台',
+    desc: '打翻砚台向敌方半场泼墨，令敌军攻速降低 25%',
     category: 'mechanic',
   },
   endless: {
@@ -152,6 +160,7 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
     aiHearts: 4,
     aiStartBuns: 14,
     aiThinkInterval: 2.4,
+    minionHpScale: 0.85,
     baseGoldDrop: 70,
     baseIronDrop: 2,
     firstClearIronBonus: 2,
@@ -177,6 +186,7 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
     aiHearts: 5,
     aiStartBuns: 16,
     aiThinkInterval: 1.8,
+    minionHpScale: 1.0,
     baseGoldDrop: 85,
     baseIronDrop: 3,
     firstClearIronBonus: 2,
@@ -202,6 +212,7 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
     aiHearts: 5,
     aiStartBuns: 18,
     aiThinkInterval: 1.4,
+    minionHpScale: 1.0,
     baseGoldDrop: 100,
     baseIronDrop: 4,
     firstClearIronBonus: 2,
@@ -213,8 +224,8 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
       peasant: true,
       tacticals: [],
     },
-    firstClearUnlocks: ['backpack', 'tac_drill', 'tac_goldShovel'],
-    unlockPreviewText: '武器背包 · 练兵符 · 金铲',
+    firstClearUnlocks: ['backpack', 'tac_drill', 'tac_haste', 'tac_goldShovel'],
+    unlockPreviewText: '武器背包 · 练兵符 · 攻速符 · 金铲',
     introTip: '新机制【改字笔 & 农夫】：笔满充能可改字凑名将；「农」上阵持续产包子！',
   },
   {
@@ -227,6 +238,7 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
     aiHearts: 6,
     aiStartBuns: 20,
     aiThinkInterval: 1.1,
+    minionHpScale: 1.0,
     baseGoldDrop: 115,
     baseIronDrop: 5,
     firstClearIronBonus: 3,
@@ -236,11 +248,11 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
       talisman: true,
       brush: true,
       peasant: true,
-      tacticals: ['drill', 'goldShovel'],
+      tacticals: ['drill', 'haste', 'goldShovel'],
     },
     firstClearUnlocks: ['map_chibi', 'tac_trap', 'tac_inkSpill'],
-    unlockPreviewText: '赤壁 · 陷阱 · 擂台',
-    introTip: '新战术【练兵符 & 金铲】：冷却就绪即可一键全军提速或自动开垦黄金暗格！',
+    unlockPreviewText: '赤壁 · 陷阱 · 砚台',
+    introTip: '新战术【练兵符 & 攻速符 & 金铲】：概率升星、定向攻速 +50% 或自动开垦黄金暗格！',
   },
   {
     stage: 5,
@@ -252,6 +264,7 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
     aiHearts: 6,
     aiStartBuns: 20,
     aiThinkInterval: 0.9,
+    minionHpScale: 1.0,
     baseGoldDrop: 135,
     baseIronDrop: 6,
     firstClearIronBonus: 3,
@@ -261,11 +274,11 @@ export const CAMPAIGN_STAGES: readonly StageDef[] = [
       talisman: true,
       brush: true,
       peasant: true,
-      tacticals: ['drill', 'goldShovel', 'trap', 'inkSpill'],
+      tacticals: ['drill', 'haste', 'goldShovel', 'trap', 'inkSpill'],
     },
     firstClearUnlocks: ['endless'],
     unlockPreviewText: '无双征途（无限递增挑战）',
-    introTip: '全战术就绪【陷阱 & 擂台】：路中布陷定身敌兵，泼墨袭敌半场降其攻速！',
+    introTip: '全战术就绪【陷阱 & 砚台】：路中布陷定身敌兵，打翻砚台泼墨降敌攻速！',
   },
 ];
 
@@ -300,6 +313,7 @@ export function getStageDef(stage: number): StageDef {
     aiHearts: Math.min(9, 6 + Math.floor((s - 5) / 2)),
     aiStartBuns: Math.min(34, 22 + offset * 2),
     aiThinkInterval: Number(Math.max(0.55, 0.85 - offset * 0.05).toFixed(2)),
+    minionHpScale: 1.0,
     baseGoldDrop: 145 + offset * 15,
     baseIronDrop: 7 + offset,
     firstClearIronBonus: 3,
@@ -309,7 +323,7 @@ export function getStageDef(stage: number): StageDef {
       talisman: true,
       brush: true,
       peasant: true,
-      tacticals: ['drill', 'goldShovel', 'trap', 'inkSpill'],
+      tacticals: ['drill', 'haste', 'goldShovel', 'trap', 'inkSpill'],
     },
     firstClearUnlocks: [],
     unlockPreviewText: null,
@@ -357,5 +371,6 @@ export function stageToMatchConfig(stageDef: StageDef): StageMatchConfig {
     aiHearts: stageDef.aiHearts,
     aiStartBuns: stageDef.aiStartBuns,
     aiThinkInterval: stageDef.aiThinkInterval,
+    minionHpScale: stageDef.minionHpScale ?? 1.0,
   };
 }

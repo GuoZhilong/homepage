@@ -22,6 +22,7 @@ import {
   getWeaponUpgradeCost,
   getWeaponUpgradeIronCost,
   MAX_WEAPON_LEVEL,
+  migrateLegacyWeaponId,
   WEAPON_CATALOG,
   type WeaponDef,
   type WeaponId,
@@ -142,6 +143,16 @@ function sanitizeNumberRecord(value: unknown): Record<string, number> {
   return out;
 }
 
+function sanitizeWeaponInventory(value: unknown): Record<string, number> {
+  const raw = sanitizeNumberRecord(value);
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const migrated = migrateLegacyWeaponId(k);
+    out[migrated] = Math.max(out[migrated] ?? 0, v);
+  }
+  return out;
+}
+
 function sanitizeEquippedWeapons(
   value: unknown,
   inventory: Record<string, number>,
@@ -151,10 +162,11 @@ function sanitizeEquippedWeapons(
   const usedWeapons = new Set<string>();
   for (const [heroName, rawWid] of Object.entries(value as Record<string, unknown>)) {
     if (!VALID_HERO_NAMES.has(heroName) || typeof rawWid !== 'string') continue;
-    if (!getWeaponById(rawWid) || (inventory[rawWid] ?? 0) < 1) continue;
-    if (usedWeapons.has(rawWid)) continue;
-    usedWeapons.add(rawWid);
-    out[heroName] = rawWid;
+    const wid = migrateLegacyWeaponId(rawWid);
+    if (!getWeaponById(wid) || (inventory[wid] ?? 0) < 1) continue;
+    if (usedWeapons.has(wid)) continue;
+    usedWeapons.add(wid);
+    out[heroName] = wid;
   }
   return out;
 }
@@ -223,7 +235,7 @@ export function loadProfile(storage?: Storage): PlayerProfile {
         const equippedRelics = sanitizeStringArray(p.equippedRelics)
           .filter((id) => ownedRelics.includes(id))
           .slice(0, MAX_EQUIPPED_RELICS);
-        const weaponInventory = sanitizeNumberRecord(p.weaponInventory);
+        const weaponInventory = sanitizeWeaponInventory(p.weaponInventory);
         const equippedWeapons = sanitizeEquippedWeapons(p.equippedWeapons, weaponInventory);
         const discoveredHeroes = sanitizeStringArray(p.discoveredHeroes).filter((name) =>
           VALID_HERO_NAMES.has(name),
