@@ -56,7 +56,7 @@
     line-height: .9;
   }
   .hero p:last-child { max-width: 360px; margin: 32px 0 0; color: var(--muted); font-size: 15px; }
-  .games { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; padding: 54px 0 90px; }
+  .games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 54px 0 90px; }
   .game-card {
     display: flex;
     min-height: 380px;
@@ -67,16 +67,17 @@
     transition: transform .25s, background .25s;
   }
   .game-card:hover { transform: translateY(-5px); background: rgba(255,255,255,.55); }
-  .game-card:nth-child(2) { color: #f7eee2; background: var(--ink); }
-  .game-card:nth-child(2):hover { background: #29342e; }
+  .game-card:nth-child(2n) { color: #f7eee2; background: var(--ink); }
+  .game-card:nth-child(2n):hover { background: #29342e; }
   .game-card .icon { color: var(--accent); font-family: var(--serif); font-size: 48px; line-height: 1; }
-  .game-card:nth-child(2) .icon { color: #db8c76; }
+  .game-card:nth-child(2n) .icon { color: #db8c76; }
   .game-card h2 { margin: 38px 0 12px; font-family: var(--serif); font-size: clamp(30px, 4vw, 46px); font-weight: 400; line-height: 1; }
-  .game-card p { max-width: 390px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
-  .game-card:nth-child(2) p { color: #b6beb7; }
+  .game-card p { max-width: 410px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.8; }
+  .game-card:nth-child(2n) p { color: #b6beb7; }
   .game-card .best { margin-top: auto; padding-top: 24px; color: var(--muted); font-size: 12px; }
+  .game-card:nth-child(2n) .best { color: #b6beb7; }
   .game-card .best b { color: var(--accent); }
-  .game-card:nth-child(2) .best b { color: #db8c76; }
+  .game-card:nth-child(2n) .best b { color: #db8c76; }
   .play {
     display: inline-flex;
     align-items: center;
@@ -90,7 +91,8 @@
   }
   .play::after { content: "↗"; color: var(--accent); font-size: 20px; transition: transform .2s; }
   .play:hover::after { transform: translate(4px, -4px); }
-  .game-card:nth-child(2) .play { color: #f7eee2; }
+  .game-card:nth-child(2n) .play { color: #f7eee2; }
+  .game-card:nth-child(2n) .play::after { color: #db8c76; }
   footer { padding: 22px 0 28px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; letter-spacing: .08em; }
   @media (max-width: 680px) {
     .page { width: min(100% - 32px, 560px); }
@@ -136,17 +138,34 @@
           <div class="best">当前版本：<b>Phase 1 · 巨鹿</b></div>
           <a class="play" href="赵云与阿斗.html">开始游戏</a>
         </article>
+        <article class="game-card">
+          <div class="icon">04</div>
+          <h2>箭头逃脱<br>空间逻辑解谜</h2>
+          <p>网格折线 × 空间逻辑解谜。理清层层交织的箭头路径，按序抽离脱困。内置多梯度关卡与无尽挑战，支持明暗主题切换、缩放视角与辅助线。</p>
+          <div class="best" id="bestArrows">最高通关：<b>—</b></div>
+          <a class="play" href="箭头逃脱.html">开始游戏</a>
+        </article>
       </section>
     </main>
 
-    <footer>© 2026 LOVE2000 / 两局进度保存在本机浏览器，云功能需登录</footer>
+    <footer>© 2026 LOVE2000 / 游戏进度保存在本机浏览器，掉落版云存档需登录</footer>
   </div>
   <script>
     try {
       const dropBest = Number(localStorage.getItem('lvbu_drop_best')) || 0;
       const cardBest = Number(localStorage.getItem('lvbu999_best')) || 0;
+      let arrowsBest = Number(localStorage.getItem('arrows_escape_best_level')) || 0;
+      try {
+        const raw = localStorage.getItem('arrows_escape_progress');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const fromProgress = Number(parsed && parsed.maxClearedLevel) || 0;
+          if (fromProgress > arrowsBest) arrowsBest = fromProgress;
+        }
+      } catch (e) {}
       if (dropBest) document.getElementById('bestDrop').innerHTML = '历史最高分：<b>' + dropBest + '</b>';
       if (cardBest) document.getElementById('best999').innerHTML = '历史最佳：<b>' + cardBest + ' 张牌达成</b>';
+      if (arrowsBest > 0) document.getElementById('bestArrows').innerHTML = '最高通关：<b>第 ' + Math.floor(arrowsBest) + ' 关</b>';
     } catch (e) {}
   </script>
 </body>

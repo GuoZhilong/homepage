@@ -5,7 +5,7 @@
  *   启动:  node server.js
  *   端口:  默认 8080，可用环境变量 PORT 覆盖
  *   数据:  同目录 users.json（自动创建，含用户与登录令牌）
- *   页面:  托管仓库根目录的 index.html（主页）+ 两个游戏页面（白名单）
+ *   页面:  托管仓库根目录的 index.html（主页）+ 游戏页面（白名单）
  *
  * API:
  *   POST /api/register     {name, pass}            → {name, token, best, maxLevel}
@@ -40,6 +40,7 @@ const STATIC_PAGES = {
   '/合成大吕布-掉落版.html': '合成大吕布-掉落版.html',
   '/合成大吕布.html': '合成大吕布.html',
   '/赵云与阿斗.html': '赵云与阿斗.html',
+  '/箭头逃脱.html': '箭头逃脱.html',
 };
 const MAX_BODY = 10 * 1024;          // 请求体上限
 const SESSION_TTL = 30 * 24 * 3600 * 1000;  // 登录令牌 30 天有效

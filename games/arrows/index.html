@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#2b3141" />
+  <title>箭头逃脱 — 空间逻辑解谜</title>
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top HUD -->
+    <header class="top-bar">
+      <div class="top-left">
+        <button id="btnSettings" class="icon-btn-gear" type="button" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/>
+          </svg>
+        </button>
+        <button id="btnTheme" class="theme-pill-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+          <svg id="iconMoon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M20.354 15.354A9 9 0 0 1 8.646 3.646 9.003 9.003 0 0 0 12 21a9.003 9.003 0 0 0 8.354-5.646z"/>
+          </svg>
+          <svg id="iconSun" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:none">
+            <circle cx="12" cy="12" r="5"/>
+            <path d="M12 2v2.5M12 19.5V22M4.93 4.93l1.77 1.77M17.3 17.3l1.77 1.77M2 12h2.5M19.5 12H22M4.93 19.07l1.77-1.77M17.3 6.7l1.77-1.77" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="top-center">
+        <button id="btnLevels" class="level-title-btn" type="button" title="选择关卡">
+          <span id="levelTitleText">关卡 1</span>
+          <svg class="level-title-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+
+        <div id="heartsRow" class="hearts-row" aria-label="剩余生命">
+          <span class="heart-item" data-heart="0">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </span>
+          <span class="heart-item" data-heart="1">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </span>
+          <span class="heart-item" data-heart="2">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+          </span>
+        </div>
+
+        <div class="timer-row" aria-label="计时器">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <polyline points="12 7 12 12 15.5 14"/>
+          </svg>
+          <span id="timerText">00:00</span>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <a id="btnHome" class="icon-btn-outline" href="游戏导览.html" aria-label="返回游戏导览" title="返回游戏导览">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5L12 3l9 7.5"/>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+          </svg>
+        </a>
+      </div>
+    </header>
+
+    <!-- Board Canvas Stage -->
+    <main class="board-stage">
+      <canvas id="gameCanvas" aria-label="箭头逃脱棋盘"></canvas>
+
+      <div id="boardToast" class="board-toast" role="status" aria-live="polite"></div>
+
+      <div class="board-overlay-bl">
+        <div id="progressChip" class="progress-chip">0 / 0</div>
+        <button id="btnUndo" class="quick-action-btn" type="button" aria-label="撤销上一步" title="撤销" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14L4 9l5-5"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </svg>
+        </button>
+        <button id="btnQuickRestart" class="quick-action-btn" type="button" aria-label="重玩本关" title="重玩本关">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+            <path d="M3 3v5h5"/>
+          </svg>
+        </button>
+      </div>
+    </main>
+
+    <!-- Bottom Controls -->
+    <footer class="bottom-bar">
+      <button id="btnHint" class="tool-btn tool-btn-hint" type="button" aria-label="提示">
+        <span class="tool-btn-circle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18h6"/>
+            <path d="M10 21h4"/>
+            <path d="M12 2a7 7 0 0 0-4 12.74c.65.47 1 1.2 1 2V17h6v-.26c0-.8.35-1.53 1-2A7 7 0 0 0 12 2z"/>
+          </svg>
+        </span>
+        <span class="tool-btn-label">提示</span>
+      </button>
+
+      <div class="zoom-controls" aria-label="缩放控制">
+        <button id="btnZoomOut" class="zoom-step-btn" type="button" aria-label="缩小" title="缩小">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9"/>
+            <line x1="8" y1="12" x2="16" y2="12"/>
+          </svg>
+        </button>
+
+        <div class="zoom-slider-wrap">
+          <input id="zoomSlider" class="zoom-slider" type="range" min="0" max="100" value="0" aria-label="棋盘缩放比例" />
+        </div>
+
+        <button id="btnZoomIn" class="zoom-step-btn" type="button" aria-label="放大" title="放大">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="9"/>
+            <line x1="12" y1="8" x2="12" y2="16"/>
+            <line x1="8" y1="12" x2="16" y2="12"/>
+          </svg>
+        </button>
+
+        <button id="btnZoomReset" class="zoom-reset-btn" type="button" aria-label="复位居中" title="复位居中">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="5"/>
+            <line x1="12" y1="2" x2="12" y2="5"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+            <line x1="2" y1="12" x2="5" y2="12"/>
+            <line x1="19" y1="12" x2="22" y2="12"/>
+          </svg>
+        </button>
+      </div>
+
+      <button id="btnGuidelines" class="tool-btn tool-btn-guide" type="button" aria-label="辅助线" aria-pressed="false">
+        <span class="tool-btn-circle">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line x1="9" y1="4" x2="7" y2="20"/>
+            <line x1="17" y1="4" x2="15" y2="20"/>
+            <line x1="4" y1="9" x2="20" y2="9"/>
+            <line x1="3" y1="15" x2="19" y2="15"/>
+          </svg>
+        </span>
+        <span class="tool-btn-label">辅助线</span>
+      </button>
+    </footer>
+  </div>
+
+  <!-- Modal: Level Select -->
+  <div id="modalLevels" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalLevelsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalLevelsTitle" class="modal-title">选择关卡</h2>
+        <button class="modal-close-btn" data-close-modal="modalLevels" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="levelGrid" class="level-grid"></div>
+      </div>
+      <div class="modal-footer-pinned">
+        <div class="endless-banner">
+          <div class="endless-header">
+            <span class="endless-title">每日 &amp; 无尽挑战</span>
+            <span class="endless-desc">100% 有解算法实时生成</span>
+          </div>
+          <div class="endless-btns">
+            <button id="btnDailyChallenge" class="endless-diff-btn" type="button">每日挑战</button>
+            <button class="endless-diff-btn" data-endless="normal" type="button">无尽·休闲</button>
+            <button class="endless-diff-btn" data-endless="master" type="button">无尽·大师</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Victory -->
+  <div id="modalWin" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalWinTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalWinTitle" class="modal-title">关卡完成！</h2>
+      </div>
+      <div class="modal-body">
+        <div class="result-hero">
+          <div id="winStars" class="stars-row" aria-label="星级评价">
+            <svg class="star-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            <svg class="star-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            <svg class="star-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+          </div>
+          <p id="winSubtitle" class="result-subtitle">所有箭头均已顺利逃脱</p>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div id="winTime" class="stat-value">00:00</div>
+            <div class="stat-label">本关用时</div>
+          </div>
+          <div class="stat-box">
+            <div id="winMistakes" class="stat-value">0</div>
+            <div class="stat-label">失误次数</div>
+          </div>
+          <div class="stat-box">
+            <div id="winArrows" class="stat-value">0</div>
+            <div class="stat-label">消除箭头</div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="btnWinReplay" class="btn btn-secondary" type="button">再玩一次</button>
+          <button id="btnWinNext" class="btn btn-primary" type="button">下一关</button>
+        </div>
+        <button id="btnWinLevels" class="modal-text-link" type="button">选择其他关卡</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Defeat -->
+  <div id="modalFail" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalFailTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalFailTitle" class="modal-title">红心耗尽</h2>
+      </div>
+      <div class="modal-body">
+        <div class="result-hero">
+          <p id="failSubtitle" class="result-subtitle">被挡住的箭头无法滑出，可以开启「辅助线」观察前方路径哦。</p>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div id="failProgress" class="stat-value">0/0</div>
+            <div class="stat-label">当前进度</div>
+          </div>
+          <div class="stat-box">
+            <div id="failTime" class="stat-value">00:00</div>
+            <div class="stat-label">已用时间</div>
+          </div>
+          <div class="stat-box">
+            <div id="failHints" class="stat-value">0</div>
+            <div class="stat-label">使用提示</div>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="btnFailRestart" class="btn btn-secondary" type="button">重玩本关</button>
+          <button id="btnFailRevive" class="btn btn-primary" type="button">复活继续</button>
+        </div>
+        <button id="btnFailLevels" class="modal-text-link" type="button">选择其他关卡</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings -->
+  <div id="modalSettings" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalSettingsTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalSettingsTitle" class="modal-title">游戏设置</h2>
+        <button class="modal-close-btn" data-close-modal="modalSettings" type="button" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-list">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">游戏音效</span>
+              <span class="setting-sub">滑出连击升调与碰撞反馈</span>
+            </div>
+            <button id="toggleSound" class="switch" role="switch" aria-checked="true" type="button"></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">触觉震动</span>
+              <span class="setting-sub">移动端碰撞与消除轻震动</span>
+            </div>
+            <button id="toggleHaptics" class="switch" role="switch" aria-checked="true" type="button"></button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-name">暗色主题</span>
+              <span class="setting-sub">深石板护眼底色，可随时切换亮色</span>
+            </div>
+            <button id="toggleDarkTheme" class="switch" role="switch" aria-checked="true" type="button"></button>
+          </div>
+        </div>
+
+        <div class="howto-box">
+          <h3 class="howto-title">玩法说明</h3>
+          <ul class="howto-steps">
+            <li><span class="howto-dot">1</span><span>点击任意箭头，它会沿<strong>箭尖朝向</strong>顺着自身折线滑出棋盘。</span></li>
+            <li><span class="howto-dot">2</span><span>若前方直线路径上存在其他箭头（或自身折段），则会撞击弹回并扣除 1 颗红心。</span></li>
+            <li><span class="howto-dot">3</span><span>高密度关卡可双指/滚轮<strong>缩放</strong>与<strong>拖拽</strong>观察，开启 <strong># 辅助线</strong> 或<strong>长按箭头</strong>预览路径不扣心。</span></li>
+          </ul>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnSettingsLevels" class="btn btn-secondary" type="button">切换关卡</button>
+          <button id="btnSettingsRestart" class="btn btn-primary" type="button">重玩本关</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
