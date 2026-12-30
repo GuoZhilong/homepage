@@ -120,7 +120,7 @@
         <article class="game-card">
           <div class="icon">01</div>
           <h2>掉落版<br>合成大吕布</h2>
-          <p>物理掉落 × 三国武将。两个相同武将相碰即合而为一，从孙尚香一路合出传说中的大吕布。支持实时排行榜、自动和手动双云存档。</p>
+          <p>物理掉落 × 三国武将。两个相同武将相碰即合而为一，从孙尚香一路合出传说中的大吕布。支持实时排行榜与 LOVE2000 账号自动/手动双云存档。</p>
           <div class="best" id="bestDrop">历史最高分：<b>—</b></div>
           <a class="play" href="合成大吕布-掉落版.html">开始游戏</a>
         </article>
@@ -134,8 +134,8 @@
         <article class="game-card">
           <div class="icon">03</div>
           <h2>赵云与阿斗<br>文字塔防</h2>
-          <p>水墨汉字 × 1v1 对称塔防。消耗馒头整批征兵，合成刀枪弓骑、铲子扩地、双字拼出三国名将（含错拼杂牌将），守住己方阿斗。</p>
-          <div class="best">当前版本：<b>Phase 1 · 巨鹿</b></div>
+          <p>水墨汉字 × 1v1 对称塔防。消耗包子整批征兵，合成刀枪弓骑与三国名将，打造神兵宝物闯关守卫阿斗。支持 LOVE2000 账号云存档。</p>
+          <div class="best" id="bestZhaoyun">进度：<b>水墨关卡制 · 支持云存档</b></div>
           <a class="play" href="赵云与阿斗.html">开始游戏</a>
         </article>
         <article class="game-card">
@@ -148,7 +148,7 @@
       </section>
     </main>
 
-    <footer>© 2026 LOVE2000 / 游戏进度保存在本机浏览器，掉落版云存档需登录</footer>
+    <footer>© 2026 LOVE2000 / 游戏进度保存在本机浏览器，合成大吕布·掉落版与赵云与阿斗支持 LOVE2000 账号云存档</footer>
   </div>
   <script>
     try {
@@ -165,6 +165,22 @@
       } catch (e) {}
       if (dropBest) document.getElementById('bestDrop').innerHTML = '历史最高分：<b>' + dropBest + '</b>';
       if (cardBest) document.getElementById('best999').innerHTML = '历史最佳：<b>' + cardBest + ' 张牌达成</b>';
+      try {
+        const zRaw = localStorage.getItem('zhaoyun_meta_v1');
+        if (zRaw) {
+          const zp = JSON.parse(zRaw);
+          const cleared = Math.max(0, Math.floor(Number(zp && zp.highestClearedStage) || 0));
+          const wins = Math.max(0, Math.floor(Number(zp && zp.totalWins) || 0));
+          const matches = Math.max(0, Math.floor(Number(zp && zp.totalMatches) || 0));
+          if (cleared > 0) {
+            document.getElementById('bestZhaoyun').innerHTML =
+              '最高通关：<b>第 ' + cleared + ' 关 · 胜 ' + wins + ' 场</b>';
+          } else if (matches > 0) {
+            document.getElementById('bestZhaoyun').innerHTML =
+              '累计出征：<b>' + matches + ' 场 · 胜 ' + wins + ' 场</b>';
+          }
+        }
+      } catch (e) {}
       if (arrowsBest > 0) document.getElementById('bestArrows').innerHTML = '最高通关：<b>第 ' + Math.floor(arrowsBest) + ' 关</b>';
     } catch (e) {}
   </script>
