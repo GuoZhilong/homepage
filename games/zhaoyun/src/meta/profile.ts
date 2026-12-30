@@ -218,6 +218,69 @@ export function saveProfile(profile: PlayerProfile, storage?: Storage): void {
   }
 }
 
+export function sanitizeProfileData(raw: unknown): PlayerProfile {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return createDefaultProfile();
+  }
+  const p = raw as Partial<PlayerProfile>;
+  const mapRecords = sanitizeMapRecords(p.mapRecords);
+  const totalWins = nonNegInt(p.totalWins, 0);
+  const totalMatches = Math.max(totalWins, nonNegInt(p.totalMatches, 0));
+  const ownedRelics = sanitizeStringArray(p.ownedRelics);
+  const equippedRelics = sanitizeStringArray(p.equippedRelics)
+    .filter((id) => ownedRelics.includes(id))
+    .slice(0, MAX_EQUIPPED_RELICS);
+  const weaponInventory = sanitizeWeaponInventory(p.weaponInventory);
+  const equippedWeapons = sanitizeEquippedWeapons(p.equippedWeapons, weaponInventory);
+  const discoveredHeroes = sanitizeStringArray(p.discoveredHeroes).filter((name) =>
+    VALID_HERO_NAMES.has(name),
+  );
+  const discoveredBosses = sanitizeStringArray(p.discoveredBosses).filter((name) =>
+    VALID_BOSS_NAMES.has(name),
+  );
+  const hasClearedField =
+    typeof p.highestClearedStage === 'number' &&
+    Number.isFinite(p.highestClearedStage) &&
+    p.highestClearedStage >= 0;
+  const highestClearedStage = hasClearedField
+    ? Math.floor(p.highestClearedStage!)
+    : totalWins > 0
+      ? Math.min(5, totalWins)
+      : 0;
+  const maxUnlockedStage = highestClearedStage + 1;
+  const hasSelectedStageField =
+    typeof p.selectedStage === 'number' &&
+    Number.isFinite(p.selectedStage) &&
+    p.selectedStage >= 1;
+  const selectedStage = hasSelectedStageField
+    ? Math.min(maxUnlockedStage, Math.floor(p.selectedStage!))
+    : maxUnlockedStage;
+  const seenUnlocks = sanitizeStringArray(p.seenUnlocks);
+  return {
+    version: 1,
+    gold: nonNegInt(p.gold, INITIAL_GOLD),
+    iron: nonNegInt(p.iron, INITIAL_IRON),
+    merit: nonNegInt(p.merit, 0),
+    totalWins,
+    totalMatches,
+    selectedMapId:
+      typeof p.selectedMapId === 'string' && p.selectedMapId.length > 0
+        ? p.selectedMapId
+        : 'hulaoguan',
+    highestClearedStage,
+    selectedStage,
+    seenUnlocks,
+    tutorialSeen: Boolean(p.tutorialSeen),
+    mapRecords,
+    ownedRelics,
+    equippedRelics,
+    weaponInventory,
+    equippedWeapons,
+    discoveredHeroes,
+    discoveredBosses,
+  };
+}
+
 export function loadProfile(storage?: Storage): PlayerProfile {
   const store = resolveStorage(storage);
   if (!store) return createDefaultProfile();
@@ -227,63 +290,7 @@ export function loadProfile(storage?: Storage): PlayerProfile {
     if (raw) {
       const parsed = JSON.parse(raw) as unknown;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const p = parsed as Partial<PlayerProfile>;
-        const mapRecords = sanitizeMapRecords(p.mapRecords);
-        const totalWins = nonNegInt(p.totalWins, 0);
-        const totalMatches = Math.max(totalWins, nonNegInt(p.totalMatches, 0));
-        const ownedRelics = sanitizeStringArray(p.ownedRelics);
-        const equippedRelics = sanitizeStringArray(p.equippedRelics)
-          .filter((id) => ownedRelics.includes(id))
-          .slice(0, MAX_EQUIPPED_RELICS);
-        const weaponInventory = sanitizeWeaponInventory(p.weaponInventory);
-        const equippedWeapons = sanitizeEquippedWeapons(p.equippedWeapons, weaponInventory);
-        const discoveredHeroes = sanitizeStringArray(p.discoveredHeroes).filter((name) =>
-          VALID_HERO_NAMES.has(name),
-        );
-        const discoveredBosses = sanitizeStringArray(p.discoveredBosses).filter((name) =>
-          VALID_BOSS_NAMES.has(name),
-        );
-        const hasClearedField =
-          typeof p.highestClearedStage === 'number' &&
-          Number.isFinite(p.highestClearedStage) &&
-          p.highestClearedStage >= 0;
-        const highestClearedStage = hasClearedField
-          ? Math.floor(p.highestClearedStage!)
-          : totalWins > 0
-            ? Math.min(5, totalWins)
-            : 0;
-        const maxUnlockedStage = highestClearedStage + 1;
-        const hasSelectedStageField =
-          typeof p.selectedStage === 'number' &&
-          Number.isFinite(p.selectedStage) &&
-          p.selectedStage >= 1;
-        const selectedStage = hasSelectedStageField
-          ? Math.min(maxUnlockedStage, Math.floor(p.selectedStage!))
-          : maxUnlockedStage;
-        const seenUnlocks = sanitizeStringArray(p.seenUnlocks);
-        return {
-          version: 1,
-          gold: nonNegInt(p.gold, INITIAL_GOLD),
-          iron: nonNegInt(p.iron, INITIAL_IRON),
-          merit: nonNegInt(p.merit, 0),
-          totalWins,
-          totalMatches,
-          selectedMapId:
-            typeof p.selectedMapId === 'string' && p.selectedMapId.length > 0
-              ? p.selectedMapId
-              : 'hulaoguan',
-          highestClearedStage,
-          selectedStage,
-          seenUnlocks,
-          tutorialSeen: Boolean(p.tutorialSeen),
-          mapRecords,
-          ownedRelics,
-          equippedRelics,
-          weaponInventory,
-          equippedWeapons,
-          discoveredHeroes,
-          discoveredBosses,
-        };
+        return sanitizeProfileData(parsed);
       }
     }
   } catch {

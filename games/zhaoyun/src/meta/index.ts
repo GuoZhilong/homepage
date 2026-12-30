@@ -87,6 +87,7 @@ export {
   markUnlockSeen,
   META_STORAGE_KEY,
   recordCodexDiscoveries,
+  sanitizeProfileData,
   saveProfile,
   setSelectedMap,
   setSelectedStage,
@@ -100,3 +101,23 @@ export {
   type MatchSettlement,
   type PlayerProfile,
 } from './profile';
+
+export {
+  areProfilesEqual,
+  AUTH_STORAGE_KEY,
+  clearAuthSession,
+  CloudAccountManager,
+  formatSyncTime,
+  isFreshGuestProfile,
+  loadAuthSession,
+  mergeProfiles,
+  saveAuthSession,
+  type AuthActionResult,
+  type AuthSession,
+  type CloudAccountOptions,
+  type CloudAccountSnapshot,
+  type PullResult,
+  type PushResult,
+  type SyncStartupResult,
+  type SyncStatus,
+} from './cloud';

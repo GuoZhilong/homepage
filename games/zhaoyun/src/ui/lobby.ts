@@ -7,6 +7,7 @@ import {
   getRelicById,
   getStageDef,
   hasUnseenUnlock,
+  type CloudAccountSnapshot,
   type MatchSettlement,
   type PlayerProfile,
   type StageDef,
@@ -21,6 +22,7 @@ export interface LobbyCallbacks {
   onOpenGuide: () => void;
   onCloseGuide: () => void;
   onReplayCoach: () => void;
+  onOpenAccount: () => void;
 }
 
 export interface LobbyController {
@@ -31,7 +33,9 @@ export interface LobbyController {
   openGuide(): void;
   closeGuide(): void;
   showGuideNotice(text: string): void;
+  showCloudNotice(text: string, isError?: boolean): void;
   sync(profile: PlayerProfile): void;
+  syncAccount(snapshot: CloudAccountSnapshot): void;
   renderSettlement(settlement: MatchSettlement | null): void;
 }
 
@@ -50,6 +54,10 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
   const rankSealEl = document.getElementById('lobby-rank-seal') as HTMLElement;
   const goldEl = document.getElementById('lobby-gold') as HTMLElement;
   const ironEl = document.getElementById('lobby-iron') as HTMLElement;
+  const accountBtn = document.getElementById('lobby-account-btn') as HTMLButtonElement;
+  const accountDotEl = document.getElementById('lobby-account-dot') as HTMLElement;
+  const accountLabelEl = document.getElementById('lobby-account-label') as HTMLElement;
+  const cloudToastEl = document.getElementById('lobby-cloud-toast') as HTMLElement;
 
   const stagePrevBtn = document.getElementById('lobby-stage-prev') as HTMLButtonElement;
   const stageNextBtn = document.getElementById('lobby-stage-next') as HTMLButtonElement;
@@ -105,8 +113,46 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
 
   let guideOpen = false;
   let guideToastTimer: number | null = null;
+  let cloudToastTimer: number | null = null;
   let currentSelectedStage = 1;
   let currentMaxStage = 1;
+
+  function showCloudNotice(text: string, isError = false): void {
+    cloudToastEl.textContent = text;
+    cloudToastEl.classList.toggle('is-error', isError);
+    cloudToastEl.classList.remove('hidden');
+    if (cloudToastTimer !== null) window.clearTimeout(cloudToastTimer);
+    cloudToastTimer = window.setTimeout(() => {
+      cloudToastEl.classList.add('hidden');
+      cloudToastTimer = null;
+    }, 3200);
+  }
+
+  function syncAccount(snapshot: CloudAccountSnapshot): void {
+    const session = snapshot.session;
+    if (!session) {
+      accountBtn.classList.add('is-guest');
+      accountBtn.classList.remove('is-logged-in');
+      accountDotEl.className = 'account-sync-dot hidden';
+      accountLabelEl.textContent = '登录存档';
+      accountBtn.title = snapshot.online ? '登录或注册云端存档' : '离线模式（点击查看说明）';
+      return;
+    }
+
+    accountBtn.classList.remove('is-guest');
+    accountBtn.classList.add('is-logged-in');
+    accountDotEl.className = `account-sync-dot status-${snapshot.status}`;
+    accountLabelEl.textContent = session.name;
+    const statusText =
+      snapshot.status === 'synced'
+        ? '云端已同步'
+        : snapshot.status === 'syncing'
+          ? '同步中…'
+          : snapshot.status === 'offline'
+            ? '离线待同步'
+            : '同步异常';
+    accountBtn.title = `${session.name} · ${statusText}`;
+  }
 
   function clearGuideNotice(): void {
     if (guideToastTimer !== null) {
@@ -175,6 +221,10 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
 
   recipesBtn.addEventListener('click', () => {
     callbacks.onOpenRecipes();
+  });
+
+  accountBtn.addEventListener('click', () => {
+    callbacks.onOpenAccount();
   });
 
   guideCloseBtn.addEventListener('click', closeGuide);
@@ -368,7 +418,9 @@ export function createLobbyController(callbacks: LobbyCallbacks): LobbyControlle
     openGuide,
     closeGuide,
     showGuideNotice,
+    showCloudNotice,
     sync,
+    syncAccount,
     renderSettlement,
   };
 }

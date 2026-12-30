@@ -39,6 +39,7 @@ import {
   buyRelic,
   canAffordAnyUnownedRelic,
   canForgeOrUpgradeAnyWeapon,
+  CloudAccountManager,
   createCoachProgress,
   equipWeaponToHero,
   extractCoachSnapshot,
@@ -52,6 +53,7 @@ import {
   loadProfile,
   markUnlockSeen,
   recordCodexDiscoveries,
+  saveProfile,
   setSelectedStage,
   settleMatch,
   setTutorialSeen,
@@ -73,6 +75,7 @@ import {
   type ToolDragVisualState,
 } from './render/canvas';
 import { hitTestLocation, locationCenter } from './render/layout';
+import { createAccountController } from './ui/account';
 import { createBackpackController } from './ui/backpack';
 import { createCoachController } from './ui/coach';
 import { createCodexController } from './ui/codex';
@@ -178,6 +181,7 @@ const settlementBackpackNewEl = document.getElementById('settlement-backpack-new
 const settlementBackpackDotEl = document.getElementById('settlement-backpack-dot') as HTMLElement;
 const restartBtn = document.getElementById('restart-btn') as HTMLButtonElement;
 const lobbyReturnBtn = document.getElementById('lobby-return-btn') as HTMLButtonElement;
+const settlementCloudNudgeBtn = document.getElementById('settlement-cloud-nudge') as HTMLButtonElement;
 
 let profile: PlayerProfile = loadProfile();
 let appMode: 'lobby' | 'battle' = 'lobby';
@@ -1161,7 +1165,8 @@ function updateHud(): void {
     !lobby.isGuideOpen() &&
     !codex.isOpen() &&
     !merchant.isOpen() &&
-    !backpack.isOpen();
+    !backpack.isOpen() &&
+    !account.isOpen();
 
   // Stage 2–5 single-line newly unlocked mechanic banner visibility
   coach.setIntroVisible(
@@ -1179,7 +1184,7 @@ function updateHud(): void {
     const coachRes = advanceCoachProgress(coachProgress, extractCoachSnapshot(state));
     coachProgress = coachRes.progress;
     if (coachRes.justCompletedAll) {
-      profile = setTutorialSeen(profile, true);
+      applyLocalProfileMutation(setTutorialSeen(profile, true), false);
       state.toast = { text: '上手完成！祝将军旗开得胜', timer: 2.2 };
     }
     const showCoach = coachRes.activeStep !== null && selected === null && modalsClosed;
@@ -1233,6 +1238,7 @@ function updateHud(): void {
         });
         profile = lastSettlement.profile;
         syncProfileUi();
+        cloud.schedulePush(profile);
       }
       const postUnlocks = getMetaUnlocks(profile);
       overlayEl.classList.remove('hidden');
@@ -1257,6 +1263,7 @@ function updateHud(): void {
       settlementMerchantBtn.classList.toggle('hidden', !postUnlocks.merchant);
       settlementBackpackBtn.classList.toggle('hidden', !postUnlocks.backpack);
       syncMetaDots();
+      syncSettlementCloudNudge();
       modalActionsEl.classList.add('is-settlement');
       modalActionsEl.classList.toggle(
         'has-two-meta',
@@ -1293,6 +1300,7 @@ function updateHud(): void {
       recipesBtn.classList.toggle('hidden', !unlocks.codex);
       settlementMerchantBtn.classList.add('hidden');
       settlementBackpackBtn.classList.add('hidden');
+      settlementCloudNudgeBtn.classList.add('hidden');
       modalActionsEl.classList.remove('is-settlement');
       restartBtn.classList.remove('hidden', 'primary');
       restartBtn.textContent = '重新开始';
@@ -1305,6 +1313,7 @@ function updateHud(): void {
       nextStageBtn.classList.add('hidden');
       settlementMerchantBtn.classList.add('hidden');
       settlementBackpackBtn.classList.add('hidden');
+      settlementCloudNudgeBtn.classList.add('hidden');
       modalActionsEl.classList.remove('is-settlement');
       restartBtn.classList.remove('primary');
       modalControlsHintEl.classList.add('hidden');
@@ -1492,8 +1501,7 @@ function syncLiveCodexDiscoveries(): void {
   if (heroes.length === 0 && bosses.length === 0) return;
   const res = recordCodexDiscoveries(profile, { heroes, bosses });
   if (res.newHeroes.length > 0 || res.newBosses.length > 0) {
-    profile = res.profile;
-    syncProfileUi();
+    applyLocalProfileMutation(res.profile);
   }
 }
 
@@ -1535,16 +1543,138 @@ const coach = createCoachController({
     sfx.unlock();
     sfx.playUiClick(false);
     coachProgress = { ...coachProgress, dismissed: true };
-    profile = setTutorialSeen(profile, true);
+    applyLocalProfileMutation(setTutorialSeen(profile, true), false);
     coach.render(null, false);
   },
 });
 
+const cloud = new CloudAccountManager({
+  onProfileSync(syncedProfile) {
+    adoptCloudProfile(syncedProfile);
+  },
+});
+
+function syncSettlementCloudNudge(): void {
+  const showNudge =
+    appMode === 'battle' &&
+    Boolean(state.winner) &&
+    !cloud.getSession();
+  settlementCloudNudgeBtn.classList.toggle('hidden', !showNudge);
+}
+
+function applyLocalProfileMutation(next: PlayerProfile, syncUi = true): void {
+  profile = next;
+  if (syncUi) syncProfileUi();
+  cloud.schedulePush(profile);
+}
+
+function adoptCloudProfile(next: PlayerProfile): void {
+  profile = next;
+  saveProfile(profile);
+  if (appMode === 'lobby') {
+    currentStageDef = getStageDef(profile.selectedStage);
+    currentMap = getMapById(currentStageDef.mapId);
+  }
+  syncProfileUi();
+  if (merchant.isOpen()) merchant.sync(profile);
+  if (backpack.isOpen()) backpack.sync(profile);
+  if (codex.isOpen()) codex.sync(profile);
+  if (account.isOpen()) account.sync(profile, cloud.getSnapshot());
+  if (appMode === 'lobby') {
+    resetGame(true);
+  }
+}
+
 function syncProfileUi(): void {
   lobby.sync(profile);
+  lobby.syncAccount(cloud.getSnapshot());
   desktopSidebars.sync(profile, currentStageDef);
   syncMetaDots();
+  syncSettlementCloudNudge();
+  if (account.isOpen()) {
+    account.sync(profile, cloud.getSnapshot());
+  }
 }
+
+const account = createAccountController({
+  async onLogin(name, pass) {
+    sfx.unlock();
+    const res = await cloud.login(name, pass, profile);
+    if (!res.ok) {
+      sfx.playInvalid();
+      return { ok: false, error: res.error };
+    }
+    sfx.playMerge(3);
+    syncProfileUi();
+    if (res.warning) {
+      return { ok: true, notice: res.warning };
+    }
+    return {
+      ok: true,
+      notice: res.merged ? '登录成功，已合并本地与云端进度！' : '登录成功，云端进度已同步！',
+    };
+  },
+  async onRegister(name, pass) {
+    sfx.unlock();
+    const res = await cloud.register(name, pass, profile);
+    if (!res.ok) {
+      sfx.playInvalid();
+      return { ok: false, error: res.error };
+    }
+    sfx.playMerge(3);
+    syncProfileUi();
+    return {
+      ok: true,
+      notice: res.warning ?? '注册成功，当前进度已保存至云端！',
+    };
+  },
+  async onPushNow() {
+    sfx.unlock();
+    const res = await cloud.pushNow(profile);
+    if (!res.ok) {
+      sfx.playInvalid();
+      return { ok: false, error: res.error };
+    }
+    sfx.playUiClick(true);
+    syncProfileUi();
+    return { ok: true, notice: '进度已立即同步至云端！' };
+  },
+  async onPullNow() {
+    sfx.unlock();
+    const res = await cloud.pullNow(profile);
+    if (!res.ok) {
+      sfx.playInvalid();
+      return { ok: false, error: res.error };
+    }
+    sfx.playUiClick(true);
+    syncProfileUi();
+    if (res.empty) {
+      return { ok: true, notice: '云端尚无存档，可点击「立即云端同步」上传本机进度' };
+    }
+    return {
+      ok: true,
+      notice: res.merged ? '已拉取并合并云端与本地进度！' : '已从云端同步最新进度！',
+    };
+  },
+  async onLogout() {
+    sfx.unlock();
+    await cloud.logout();
+    sfx.playUiClick(false);
+    syncProfileUi();
+  },
+  onClose() {
+    sfx.playUiClick(false);
+    syncProfileUi();
+  },
+});
+
+cloud.subscribe((snapshot) => {
+  lobby.syncAccount(snapshot);
+  syncSettlementCloudNudge();
+  if (account.isOpen()) {
+    account.sync(profile, snapshot);
+  }
+});
 
 function syncMetaDots(): void {
   const unlocks = getMetaUnlocks(profile);
@@ -1581,6 +1711,7 @@ const merchant = createMerchantController({
     sfx.playMerge(3);
     merchant.sync(profile);
     syncProfileUi();
+    cloud.schedulePush(profile);
     if (relic) {
       merchant.showNotice(
         equippedNow ? `已购入并装备「${relic.name}」` : `已购入「${relic.name}」（宝物栏已满）`,
@@ -1602,6 +1733,7 @@ const merchant = createMerchantController({
     sfx.playUiClick(res.equipped);
     merchant.sync(profile);
     syncProfileUi();
+    cloud.schedulePush(profile);
     if (relic) {
       merchant.showNotice(res.equipped ? `已装备「${relic.name}」` : `已卸下「${relic.name}」`);
     }
@@ -1632,6 +1764,7 @@ const backpack = createBackpackController({
     sfx.playMerge(3);
     backpack.sync(profile);
     syncProfileUi();
+    cloud.schedulePush(profile);
     if (weapon) {
       const autoHero = Object.entries(profile.equippedWeapons).find(([, wid]) => wid === weaponId)?.[0];
       backpack.showNotice(
@@ -1660,6 +1793,7 @@ const backpack = createBackpackController({
     sfx.playMerge(4);
     backpack.sync(profile);
     syncProfileUi();
+    cloud.schedulePush(profile);
     if (weapon) {
       backpack.showNotice(`强化成功！「${weapon.name}」晋升至 Lv.${res.newLevel ?? 1}`);
     }
@@ -1676,6 +1810,7 @@ const backpack = createBackpackController({
     sfx.playUiClick(weaponId !== null);
     backpack.sync(profile);
     syncProfileUi();
+    cloud.schedulePush(profile);
     if (weaponId === null) {
       backpack.showNotice(`已卸下【${heroName}】佩戴的武器`);
     } else {
@@ -1714,6 +1849,7 @@ const lobby = createLobbyController({
     currentStageDef = getStageDef(profile.selectedStage);
     currentMap = getMapById(currentStageDef.mapId);
     syncProfileUi();
+    cloud.schedulePush(profile);
     resetGame(true);
   },
   onStartBattle() {
@@ -1723,8 +1859,7 @@ const lobby = createLobbyController({
     sfx.unlock();
     sfx.playUiClick(true);
     if (hasUnseenUnlock(profile, 'merchant')) {
-      profile = markUnlockSeen(profile, 'merchant');
-      syncProfileUi();
+      applyLocalProfileMutation(markUnlockSeen(profile, 'merchant'));
     }
     merchant.open(profile);
   },
@@ -1732,8 +1867,7 @@ const lobby = createLobbyController({
     sfx.unlock();
     sfx.playUiClick(true);
     if (hasUnseenUnlock(profile, 'backpack')) {
-      profile = markUnlockSeen(profile, 'backpack');
-      syncProfileUi();
+      applyLocalProfileMutation(markUnlockSeen(profile, 'backpack'));
     }
     backpack.open(profile);
   },
@@ -1741,8 +1875,7 @@ const lobby = createLobbyController({
     sfx.unlock();
     sfx.playUiClick(true);
     if (hasUnseenUnlock(profile, 'codex')) {
-      profile = markUnlockSeen(profile, 'codex');
-      syncProfileUi();
+      applyLocalProfileMutation(markUnlockSeen(profile, 'codex'));
     }
     syncLiveCodexDiscoveries();
     codex.open(profile, 'heroes');
@@ -1763,11 +1896,16 @@ const lobby = createLobbyController({
   onReplayCoach() {
     sfx.unlock();
     sfx.playUiClick(true);
-    profile = setTutorialSeen(profile, false);
+    applyLocalProfileMutation(setTutorialSeen(profile, false), false);
     coachProgress = createCoachProgress(false);
     lobby.showGuideNotice(
       appMode === 'battle' ? '已重开实战指引，关闭指南后立即生效！' : '已重置新手指引，下次出征生效！',
     );
+  },
+  onOpenAccount() {
+    sfx.unlock();
+    sfx.playUiClick(true);
+    account.open(profile, cloud.getSnapshot());
   },
 });
 
@@ -2312,8 +2450,7 @@ recipesBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(true);
   if (hasUnseenUnlock(profile, 'codex')) {
-    profile = markUnlockSeen(profile, 'codex');
-    syncProfileUi();
+    applyLocalProfileMutation(markUnlockSeen(profile, 'codex'));
   }
   syncLiveCodexDiscoveries();
   codex.open(profile, 'heroes');
@@ -2333,7 +2470,7 @@ recipesBackBtn.addEventListener('click', () => {
 
 nextStageBtn.addEventListener('click', () => {
   const targetStage = lastSettlement?.nextStage ?? profile.selectedStage;
-  profile = setSelectedStage(profile, targetStage);
+  applyLocalProfileMutation(setSelectedStage(profile, targetStage), false);
   startBattleFromLobby();
 });
 
@@ -2341,8 +2478,7 @@ settlementMerchantBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(true);
   if (hasUnseenUnlock(profile, 'merchant')) {
-    profile = markUnlockSeen(profile, 'merchant');
-    syncProfileUi();
+    applyLocalProfileMutation(markUnlockSeen(profile, 'merchant'));
   }
   merchant.open(profile);
 });
@@ -2351,10 +2487,15 @@ settlementBackpackBtn.addEventListener('click', () => {
   sfx.unlock();
   sfx.playUiClick(true);
   if (hasUnseenUnlock(profile, 'backpack')) {
-    profile = markUnlockSeen(profile, 'backpack');
-    syncProfileUi();
+    applyLocalProfileMutation(markUnlockSeen(profile, 'backpack'));
   }
   backpack.open(profile);
+});
+
+settlementCloudNudgeBtn.addEventListener('click', () => {
+  sfx.unlock();
+  sfx.playUiClick(true);
+  account.open(profile, cloud.getSnapshot(), 'login');
 });
 
 restartBtn.addEventListener('click', () => {
@@ -2371,6 +2512,13 @@ lobbyReturnBtn.addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (account.isOpen()) {
+    if (e.code === 'Escape') {
+      account.close();
+    }
+    return;
+  }
+
   sfx.unlock();
   if (e.code === 'KeyM') {
     sfx.toggleMute();
@@ -2470,6 +2618,12 @@ window.addEventListener('resize', () => {
   syncLayoutDom();
 });
 
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    cloud.flushPendingPush();
+  }
+});
+
 initRecipesCompendium();
 syncFeatureVisibility();
 syncProfileUi();
@@ -2477,6 +2631,17 @@ lobby.show();
 syncUtilityButtons();
 syncLayoutDom();
 updateHud();
+
+void cloud.syncOnStartup(profile).then((res) => {
+  if (res.expired) {
+    lobby.showCloudNotice('登录已过期，请重新登录', true);
+  } else if (res.ok && res.changed) {
+    lobby.showCloudNotice(
+      res.merged ? '已自动合并云端与本地存档' : '已同步云端最新存档',
+      false,
+    );
+  }
+});
 
 let lastTs = performance.now();
 function loop(ts: number): void {

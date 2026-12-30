@@ -368,17 +368,30 @@
             <span id="lobby-rank-seal" class="lobby-rank-seal">官</span>
             <span id="lobby-rank-title" class="lobby-rank-title">新兵</span>
           </div>
-          <div class="lobby-res-pills">
-            <div class="lobby-stat-chip gold" aria-label="金币">
-              <span class="coin-dot sm" aria-hidden="true">金</span>
-              <span id="lobby-gold">80</span>
+          <div class="lobby-topbar-right">
+            <div class="lobby-res-pills">
+              <div class="lobby-stat-chip gold" aria-label="金币">
+                <span class="coin-dot sm" aria-hidden="true">金</span>
+                <span id="lobby-gold">80</span>
+              </div>
+              <div class="lobby-stat-chip iron" aria-label="精铁">
+                <span class="iron-dot sm" aria-hidden="true">铁</span>
+                <span id="lobby-iron">0</span>
+              </div>
             </div>
-            <div class="lobby-stat-chip iron" aria-label="精铁">
-              <span class="iron-dot sm" aria-hidden="true">铁</span>
-              <span id="lobby-iron">0</span>
-            </div>
+            <button
+              id="lobby-account-btn"
+              class="lobby-account-btn is-guest"
+              type="button"
+              aria-label="账号与云存档"
+              title="登录或查看云端存档"
+            >
+              <span id="lobby-account-dot" class="account-sync-dot hidden" aria-hidden="true"></span>
+              <span id="lobby-account-label" class="lobby-account-label">登录存档</span>
+            </button>
           </div>
         </div>
+        <div id="lobby-cloud-toast" class="lobby-cloud-toast hidden" role="status" aria-live="polite"></div>
 
         <div class="lobby-hero-head">
           <div class="lobby-title-row">
@@ -537,6 +550,128 @@
       </div>
     </div>
 
+    <div id="account-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="账号与云存档">
+      <div class="modal account-modal-box">
+        <div class="recipes-head merchant-head">
+          <div>
+            <h3 class="recipes-title">账号与云存档</h3>
+            <div class="merchant-quote">「一册名录通九州，换机续战不失功」</div>
+          </div>
+          <button id="account-close-btn" class="recipes-back-btn" type="button">关闭</button>
+        </div>
+
+        <div id="account-offline-banner" class="account-offline-banner hidden" role="status">
+          当前为离线本地模式，进度仅保存在本机浏览器；通过网站访问即可登录云同步。
+        </div>
+
+        <div id="account-toast" class="merchant-toast hidden" role="status" aria-live="polite"></div>
+
+        <div id="account-guest-view" class="account-guest-view">
+          <div class="account-tabs" role="tablist" aria-label="登录或注册">
+            <button
+              id="account-tab-login"
+              class="account-tab-btn active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+            >登录</button>
+            <button
+              id="account-tab-register"
+              class="account-tab-btn"
+              type="button"
+              role="tab"
+              aria-selected="false"
+            >注册</button>
+          </div>
+
+          <form id="account-form" class="account-form" novalidate>
+            <label class="account-field">
+              <span class="account-field-label">昵称</span>
+              <input
+                id="account-name-input"
+                class="account-input"
+                type="text"
+                maxlength="12"
+                placeholder="1–12 个字"
+                autocomplete="username"
+              />
+            </label>
+
+            <label class="account-field">
+              <span class="account-field-label">密码</span>
+              <input
+                id="account-pass-input"
+                class="account-input"
+                type="password"
+                maxlength="32"
+                placeholder="4–32 位字符"
+                autocomplete="current-password"
+              />
+            </label>
+
+            <label id="account-pass2-field" class="account-field hidden">
+              <span class="account-field-label">确认密码</span>
+              <input
+                id="account-pass2-input"
+                class="account-input"
+                type="password"
+                maxlength="32"
+                placeholder="再次输入密码"
+                autocomplete="new-password"
+              />
+            </label>
+
+            <div id="account-form-error" class="account-form-error hidden" role="alert"></div>
+
+            <button id="account-submit-btn" class="modal-btn primary account-submit-btn" type="submit">
+              登录并同步存档
+            </button>
+          </form>
+
+          <p class="account-shared-note">
+            与《合成大吕布》共用 LOVE2000 账号，换设备自动同步关卡、金币、精铁、宝物与神兵。
+          </p>
+        </div>
+
+        <div id="account-profile-view" class="account-profile-view hidden">
+          <div class="account-identity-card">
+            <span id="account-name-seal" class="account-name-seal" aria-hidden="true">将</span>
+            <div class="account-identity-meta">
+              <div id="account-display-name" class="account-display-name">赵云</div>
+              <span id="account-sync-badge" class="account-sync-badge status-synced">云端已同步</span>
+            </div>
+          </div>
+
+          <div class="account-summary-grid">
+            <div class="account-summary-cell">
+              <span class="account-summary-label">官阶</span>
+              <span id="account-stat-rank" class="account-summary-val">新兵</span>
+            </div>
+            <div class="account-summary-cell">
+              <span class="account-summary-label">已通关卡</span>
+              <span id="account-stat-stages" class="account-summary-val">尚未破关</span>
+            </div>
+            <div class="account-summary-cell">
+              <span class="account-summary-label">金币 / 精铁</span>
+              <span id="account-stat-res" class="account-summary-val">80金 · 0铁</span>
+            </div>
+            <div class="account-summary-cell">
+              <span class="account-summary-label">宝物 / 神兵</span>
+              <span id="account-stat-gear" class="account-summary-val">0宝 · 0兵</span>
+            </div>
+          </div>
+
+          <div id="account-last-sync" class="account-last-sync">上次云同步：尚未同步</div>
+
+          <div class="account-actions">
+            <button id="account-push-btn" class="modal-btn primary" type="button">立即云端同步</button>
+            <button id="account-pull-btn" class="modal-btn secondary" type="button">拉取云端进度</button>
+            <button id="account-logout-btn" class="account-logout-btn" type="button">退出登录</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="guide-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="玩法指南">
       <div class="modal guide-modal-box">
         <div class="recipes-head">
@@ -666,6 +801,9 @@
             <button id="restart-btn" class="modal-btn" type="button">重新开始</button>
             <button id="lobby-return-btn" class="modal-btn lobby-return-btn" type="button">返回大厅</button>
           </div>
+          <button id="settlement-cloud-nudge" class="settlement-cloud-nudge hidden" type="button">
+            登录账号以云端保存进度 ›
+          </button>
           <div id="modal-controls-hint" class="modal-controls-hint hidden"></div>
         </div>
 

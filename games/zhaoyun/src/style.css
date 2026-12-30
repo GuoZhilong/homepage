@@ -1809,6 +1809,7 @@ body {
 }
 
 .lobby-scroll {
+  position: relative;
   width: 100%;
   display: flex;
   flex-direction: column;
@@ -1831,9 +1832,16 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(30, 28, 26, 0.12);
+}
+
+.lobby-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .lobby-rank-pill {
@@ -1844,6 +1852,7 @@ body {
   border-radius: 14px;
   border: 1.5px solid rgba(30, 28, 26, 0.72);
   background: rgba(250, 248, 241, 0.88);
+  flex-shrink: 0;
 }
 
 .lobby-rank-seal {
@@ -1866,12 +1875,14 @@ body {
   font-weight: 900;
   color: #181614;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .lobby-res-pills {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .lobby-stat-chip {
@@ -1886,6 +1897,106 @@ body {
   font-size: 12.5px;
   font-weight: 900;
   color: #1e1c1a;
+}
+
+.lobby-account-btn {
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 108px;
+  min-width: 0;
+  padding: 3px 9px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(30, 28, 26, 0.45);
+  background: rgba(246, 243, 233, 0.88);
+  color: #3d352c;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.lobby-account-btn:active {
+  transform: scale(0.95);
+}
+
+.lobby-account-btn.is-logged-in {
+  border-color: rgba(30, 28, 26, 0.76);
+  background: #fcfaf3;
+  color: #181614;
+}
+
+.lobby-account-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@keyframes syncDotPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(0.8);
+  }
+}
+
+.account-sync-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(24, 22, 20, 0.35);
+}
+
+.account-sync-dot.status-synced {
+  background: #2f855a;
+}
+
+.account-sync-dot.status-syncing {
+  background: #d98a1c;
+  animation: syncDotPulse 1s ease-in-out infinite;
+}
+
+.account-sync-dot.status-offline {
+  background: #8c8578;
+}
+
+.account-sync-dot.status-error {
+  background: #c83e2b;
+}
+
+.lobby-cloud-toast {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: calc(100% - 28px);
+  padding: 5px 11px;
+  border-radius: 14px;
+  border: 1.4px solid #35663e;
+  background: rgba(248, 246, 238, 0.97);
+  box-shadow: 0 4px 12px rgba(24, 24, 20, 0.16);
+  color: #214a28;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.lobby-cloud-toast.is-error {
+  border-color: #b91c1c;
+  color: #8f1d1d;
 }
 
 /* 2. Centerpiece Calligraphic Title */
@@ -3823,6 +3934,327 @@ body {
   color: #6c6254;
 }
 
+/* ---------- Post-Match Subtle Cloud Save Nudge ---------- */
+.settlement-cloud-nudge {
+  margin-top: 8px;
+  padding: 4px 10px;
+  border: none;
+  background: transparent;
+  color: #7c4b24;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(124, 75, 36, 0.35);
+  text-underline-offset: 3px;
+  transition: color 0.14s ease, transform 0.08s ease;
+}
+
+.settlement-cloud-nudge:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) {
+  .settlement-cloud-nudge:hover {
+    color: #5c3108;
+    text-decoration-color: rgba(92, 49, 8, 0.65);
+  }
+}
+
+/* ---------- Account & Cloud Save Modal (账号与云存档) ---------- */
+#account-modal {
+  z-index: 24;
+}
+
+.account-modal-box {
+  width: 90%;
+  max-width: 356px;
+  max-height: 90%;
+  padding: 15px 15px 14px;
+  text-align: left;
+  overflow-y: auto;
+}
+
+.account-offline-banner {
+  margin-bottom: 9px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1.4px solid rgba(138, 102, 42, 0.55);
+  background: rgba(229, 184, 88, 0.16);
+  color: #614312;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.42;
+}
+
+.account-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 11px;
+  border-radius: 8px;
+  border: 1.6px solid rgba(30, 28, 26, 0.65);
+  background: #e5e0d2;
+}
+
+.account-tab-btn {
+  touch-action: manipulation;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1.4px solid transparent;
+  background: transparent;
+  color: #574e43;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.account-tab-btn.active {
+  border-color: #1e1c1a;
+  background: #fcfaf4;
+  color: #181614;
+  box-shadow: 0 1.5px 0 rgba(30, 28, 26, 0.45);
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.account-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.account-field-label {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #4b4237;
+}
+
+.account-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1.7px solid rgba(30, 28, 26, 0.55);
+  background: #fcfaf4;
+  color: #181614;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.account-input:focus {
+  border-color: #1e1c1a;
+  box-shadow: 0 0 0 2px rgba(200, 120, 62, 0.24);
+}
+
+.account-form-error {
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1.3px solid #b91c1c;
+  background: rgba(185, 28, 28, 0.1);
+  color: #8f1d1d;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.account-submit-btn {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.account-submit-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  filter: grayscale(0.2);
+}
+
+.account-shared-note {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(30, 28, 26, 0.14);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.48;
+  color: #6b6154;
+}
+
+.account-profile-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account-identity-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 11px;
+  border-radius: 8px;
+  border: 1.8px solid rgba(30, 28, 26, 0.72);
+  background: linear-gradient(180deg, #fcfaf4 0%, #f1ede0 100%);
+}
+
+.account-name-seal {
+  width: 38px;
+  height: 38px;
+  border-radius: 7px;
+  border: 1.8px solid #1e1c1a;
+  background: #c83e2b;
+  color: #fff6e0;
+  font-size: 20px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 2px 0 rgba(30, 28, 26, 0.45);
+}
+
+.account-identity-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.account-display-name {
+  max-width: 100%;
+  font-size: 18px;
+  font-weight: 900;
+  color: #181614;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-sync-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1.5px 7px;
+  border-radius: 10px;
+  border: 1.2px solid rgba(30, 28, 26, 0.35);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.account-sync-badge.status-synced {
+  border-color: rgba(47, 133, 90, 0.55);
+  background: rgba(47, 133, 90, 0.13);
+  color: #215e3f;
+}
+
+.account-sync-badge.status-syncing {
+  border-color: rgba(217, 138, 28, 0.65);
+  background: rgba(217, 138, 28, 0.14);
+  color: #8a5108;
+}
+
+.account-sync-badge.status-offline {
+  border-color: rgba(112, 102, 88, 0.45);
+  background: rgba(112, 102, 88, 0.12);
+  color: #5c5347;
+}
+
+.account-sync-badge.status-error {
+  border-color: rgba(200, 62, 43, 0.55);
+  background: rgba(200, 62, 43, 0.12);
+  color: #8f1d1d;
+}
+
+.account-summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.account-summary-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1.4px solid rgba(30, 28, 26, 0.26);
+  background: #fbfaf4;
+}
+
+.account-summary-label {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 10px;
+  font-weight: 800;
+  color: #706658;
+}
+
+.account-summary-val {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #181614;
+}
+
+.account-last-sync {
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6b6154;
+  text-align: center;
+}
+
+.account-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.account-actions .modal-btn {
+  width: 100%;
+}
+
+.account-actions .modal-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.account-logout-btn {
+  align-self: center;
+  margin-top: 2px;
+  padding: 4px 12px;
+  border: none;
+  background: transparent;
+  color: #9e2a1f;
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(158, 42, 31, 0.35);
+  text-underline-offset: 3px;
+}
+
+.account-logout-btn:active {
+  transform: scale(0.96);
+}
+
 /* ---------- 12-General Recipe Compendium inside Pause Modal ---------- */
 .modal-recipes-view {
   display: flex;
@@ -4128,6 +4560,41 @@ body {
 
   .lobby-topbar {
     padding-bottom: 7px;
+    gap: 4px;
+  }
+
+  .lobby-topbar-right {
+    gap: 4px;
+  }
+
+  .lobby-rank-pill {
+    gap: 4px;
+    padding: 2px 7px 2px 3px;
+  }
+
+  .lobby-rank-title {
+    font-size: 12px;
+  }
+
+  .lobby-res-pills {
+    gap: 4px;
+  }
+
+  .lobby-stat-chip {
+    padding: 2px 6px 2px 3px;
+    font-size: 11.5px;
+    gap: 3px;
+  }
+
+  .lobby-account-btn {
+    max-width: 92px;
+    padding: 2.5px 7px;
+    font-size: 11px;
+    gap: 4px;
+  }
+
+  .lobby-cloud-toast {
+    top: 42px;
   }
 
   .lobby-hero-head {
